@@ -20,6 +20,8 @@ files:
   - '!{.claude/**,.githooks/**,.github/**}'
   - '!AGENTS.md'
   - '!docs/**'
+  - '!.agy-runs/**'
+  - '!design-output/**'
   - '!tests/**'
   - '!updater/**'
   - '!ztools-api-types/**'

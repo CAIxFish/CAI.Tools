@@ -1,158 +1,149 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useDialogs } from './dialogs'
+import {
+  applyDraftResults,
+  buildMenuRows,
+  draftsToChanges,
+  filterMenuRows,
+  groupBackupBatches,
+  recheckDrafts,
+  reconcileDrafts,
+  stageDraft,
+  type DraftMap,
+  type MenuFilters,
+  type MenuRow
+} from './menuModel'
 import {
   CONTEXT_MENU_KIND_LABELS,
   CONTEXT_MENU_LOCATIONS,
-  CONTEXT_MENU_STATE_LABELS,
-  supportsState,
   type ContextMenuBackup,
   type ContextMenuEnvironment,
-  type ContextMenuResult,
-  type ContextMenuState,
-  type WindowsContextMenuEntry
+  type ContextMenuState
 } from '@shared/windowsContextMenu'
 
-interface EntryGroup {
-  name: string
-  items: WindowsContextMenuEntry[]
-  system: boolean
-  changed: number
-}
-
+type Page = 'organize' | 'history' | 'settings'
 const STATES: ContextMenuState[] = ['shown', 'extended', 'disabled']
-const STATUS_TEXT: Record<ContextMenuState, string> = {
-  shown: '显示中',
-  extended: '仅 Shift',
-  disabled: '已禁用'
+const PAGES: Array<{ id: Page; label: string }> = [
+  { id: 'organize', label: '菜单整理' },
+  { id: 'history', label: '修改记录' },
+  { id: 'settings', label: '菜单设置' }
+]
+const LOCATIONS: Array<{ id: MenuFilters['location']; label: string }> = [
+  { id: '', label: '全部' },
+  { id: 'files', label: '文件' },
+  { id: 'folders', label: '文件夹' },
+  { id: 'background', label: '空白处' }
+]
+const STATE_TEXT: Record<ContextMenuState, string> = {
+  shown: '已启用',
+  extended: '仅 Shift 时显示',
+  disabled: '已隐藏'
 }
-const ACTION_TEXT: Record<ContextMenuState, string> = {
-  shown: '显示',
-  extended: '设为仅 Shift 显示',
-  disabled: '禁用'
-}
-const RECORD_STATE_TEXT: Record<string, string> = {
-  shown: '显示',
-  extended: '仅 Shift',
-  disabled: '禁用',
-  on: '开启',
-  off: '关闭'
-}
-
-const { confirm, success, error, finish, dialog, notice } = useDialogs()
+const RECORD_STATE_TEXT: Record<string, string> = { ...STATE_TEXT, on: '开启', off: '关闭' }
+const { dialog, notice, confirm, finish, trapFocus, success, error, clearNotice } = useDialogs()
 const supported = ref(window.ztools.internal.getPlatform() === 'win32')
-const entries = ref<WindowsContextMenuEntry[]>([])
 const environment = ref<ContextMenuEnvironment | null>(null)
-const busy = ref(false)
-const loaded = ref(false)
-const query = ref('')
-const kind = ref('')
-const scope = ref('')
-const state = ref('')
-const source = ref('')
-const grouped = ref(true)
-const selected = ref(new Set<string>())
-const loadError = ref('')
-const listWarnings = ref<string[]>([])
-const historyError = ref('')
+const rows = ref<MenuRow[]>([])
 const backups = ref<ContextMenuBackup[]>([])
+const page = ref<Page>('organize')
+const busy = ref(false)
+const applying = ref(false)
+const loaded = ref(false)
+const loadError = ref('')
+const historyError = ref('')
+const warnings = ref<string[]>([])
 const needsRestart = ref(false)
-const historySection = ref<HTMLElement | null>(null)
-
-// 读取失败或记录损坏时禁止基于旧数据写入；后端也会再次拒绝。
-const writeLocked = computed(() => busy.value || !!loadError.value || !!historyError.value)
-const filtered = computed(() => {
-  const keyword = query.value.trim().toLowerCase()
-  return entries.value.filter(
-    (entry) =>
-      (!kind.value || entry.kind === kind.value) &&
-      (!scope.value || entry.locations.includes(scope.value)) &&
-      (!state.value || entry.state === state.value) &&
-      (!source.value || (source.value === 'system') === entry.system) &&
-      (!keyword ||
-        `${entry.name} ${entry.group} ${entry.command} ${entry.id}`.toLowerCase().includes(keyword))
-  )
+const refreshDismissed = ref(false)
+const draftMap = ref<DraftMap>({})
+const reviewChanges = ref<ReturnType<typeof draftsToChanges>>([])
+const details = ref(new Set<string>())
+const expandedGroups = ref(new Set<string>())
+const selected = ref(new Set<string>())
+const batchMode = ref(false)
+const filters = reactive<MenuFilters>({
+  query: '',
+  location: '',
+  preciseLocation: '',
+  kind: '',
+  state: '',
+  source: '',
+  showSystem: false
 })
-const groups = computed<EntryGroup[]>(() => {
-  const map = new Map<string, WindowsContextMenuEntry[]>()
-  for (const entry of filtered.value) {
-    const name = grouped.value ? entry.group : '全部菜单项'
-    map.set(name, [...(map.get(name) || []), entry])
-  }
-  // 第三方程序排在前面，系统组件放到最后，降低误操作概率。
+const advanced = ref(false)
+
+const drafts = computed(() => Object.values(draftMap.value))
+const conflicts = computed(() => drafts.value.filter((draft) => draft.conflict))
+const filtered = computed(() => filterMenuRows(rows.value, filters))
+const visibleIds = computed(() => new Set(filtered.value.map((row) => row.id)))
+const hiddenDrafts = computed(
+  () => drafts.value.filter((draft) => !visibleIds.value.has(draft.rowId)).length
+)
+const groups = computed(() => {
+  const map = new Map<string, MenuRow[]>()
+  for (const row of filtered.value) map.set(row.group, [...(map.get(row.group) || []), row])
   return [...map.entries()]
-    .map(([name, items]) => ({
-      name,
-      items,
-      system: items.every((item) => item.system),
-      changed: items.filter((item) => item.state !== 'shown').length
-    }))
+    .map(([name, items]) => ({ name, items, system: items.every((item) => item.system) }))
     .sort((a, b) => Number(a.system) - Number(b.system) || a.name.localeCompare(b.name, 'zh-CN'))
 })
-const selectedEntries = computed(() =>
-  entries.value.filter((entry) => selected.value.has(entry.id))
+const batches = computed(() => groupBackupBatches(backups.value))
+const reviewItems = computed(() =>
+  drafts.value.filter((draft) => reviewChanges.value.some((change) => change.id === draft.id))
 )
-const bulkCandidates = computed(() =>
-  filtered.value.filter(
-    (entry) => isSelectable(entry) && (source.value === 'system' || !entry.system)
-  )
+const candidates = computed(() =>
+  filtered.value.filter((row) => row.canEdit && !row.system && !draftMap.value[row.id]?.conflict)
+)
+const selectedRows = computed(() =>
+  rows.value.filter((row) => selected.value.has(row.id) && !draftMap.value[row.id]?.conflict)
 )
 const allSelected = computed(
-  () =>
-    bulkCandidates.value.length > 0 &&
-    bulkCandidates.value.every((entry) => selected.value.has(entry.id))
+  () => candidates.value.length > 0 && candidates.value.every((row) => selected.value.has(row.id))
 )
-const restorable = computed(() => backups.value.filter((backup) => backup.canRestore))
+const bulkEligible = computed(() => selectedRows.value.filter((row) => row.kind === 'verb'))
+const writeLocked = computed(
+  () => busy.value || applying.value || !!loadError.value || !!historyError.value
+)
 
 /**
- * 判断修改该项是否需要管理员权限且当前未提权。
- * @param entry 菜单项
- * @returns 是否因权限不足只读
+ * 把已读状态与草稿目标组合为选择器文字。
+ * @param row 菜单行
+ * @param state 目标或当前状态
+ * @returns 用户可读的状态文字
  */
-function adminOnly(entry: WindowsContextMenuEntry): boolean {
-  if (environment.value?.isAdmin) return false
-  return (entry.kind === 'verb' && entry.hive === 'HKLM') || !!entry.blockedBy?.includes('HKLM')
+function stateText(row: MenuRow, state: ContextMenuState): string {
+  return draftMap.value[row.id] && state !== row.state
+    ? `待应用：${STATE_TEXT[state]}`
+    : STATE_TEXT[state]
 }
 
 /**
- * 判断菜单项能否加入批量选择。
- * @param entry 菜单项
- * @returns 是否可选
+ * 将注册位置转换为可读文本，未知位置保留原始名称。
+ * @param locations 扫描得到的影响位置
+ * @returns 完整的影响范围，而非当前筛选范围
  */
-function isSelectable(entry: WindowsContextMenuEntry): boolean {
-  return !adminOnly(entry)
+function locationText(locations: string[]): string {
+  return locations
+    .map((item) => CONTEXT_MENU_LOCATIONS[item as keyof typeof CONTEXT_MENU_LOCATIONS] || item)
+    .join('、')
 }
 
 /**
- * 生成位置说明；文件类型较多时折叠显示。
- * @param entry 菜单项
- * @returns 可读的位置文本
+ * 说明注册来源和扩展管理方式。
+ * @param row 菜单行
+ * @returns 可读的来源文本
  */
-function locationText(entry: WindowsContextMenuEntry): string {
-  const labels = entry.locations.map(
-    (location) =>
-      CONTEXT_MENU_LOCATIONS[location as keyof typeof CONTEXT_MENU_LOCATIONS] || location
+function sourceText(row: MenuRow): string {
+  if (row.kind !== 'verb') return '当前用户屏蔽 · 整项扩展'
+  const scopes = new Set(
+    row.aliases.map((item) => (item.hive === 'HKLM' ? '所有用户' : '当前用户'))
   )
-  return labels.length > 3
-    ? `${labels.slice(0, 3).join('、')} 等 ${labels.length} 处`
-    : labels.join('、')
+  return [...scopes].join('、')
 }
 
 /**
- * 生成来源说明，区分注册范围与按 CLSID 屏蔽的扩展。
- * @param entry 菜单项
- * @returns 来源文本
- */
-function scopeText(entry: WindowsContextMenuEntry): string {
-  if (entry.kind === 'verb') return entry.hive === 'HKCU' ? '当前用户' : '所有用户'
-  if (entry.blockedBy?.includes('HKLM')) return '已由系统级策略屏蔽'
-  return '按扩展屏蔽'
-}
-
-/**
- * 将记录中的 ISO 时间转换为本地可读时间。
- * @param value ISO 时间字符串
- * @returns 本地时间文本；无法解析时返回原值
+ * 将 ISO 时间转换为本地时间供修改记录核对。
+ * @param value 记录时间
+ * @returns 本地时间；不可解析时返回原文本
  */
 function formatTime(value: string): string {
   const date = new Date(value)
@@ -160,79 +151,115 @@ function formatTime(value: string): string {
 }
 
 /**
- * 切换单个菜单项的选择状态。
- * @param entry 菜单项
+ * 生成历史记录的不可恢复原因，避免将已撤销与已有更新混为一谈。
+ * @param record 修改记录
+ * @returns 状态说明
+ */
+function recordStatus(record: ContextMenuBackup): string {
+  if (record.restoredAt) return `已于 ${formatTime(record.restoredAt)} 撤销`
+  return record.canRestore ? '可撤销' : '已有更新记录，不能覆盖'
+}
+
+/**
+ * 清空会限制列表的筛选条件，不触及任何草稿。
  * @returns 无返回值
  */
-function toggleSelect(entry: WindowsContextMenuEntry): void {
-  const next = new Set(selected.value)
-  if (next.has(entry.id)) next.delete(entry.id)
-  else next.add(entry.id)
-  selected.value = next
+function clearFilters(): void {
+  Object.assign(filters, {
+    query: '',
+    location: '',
+    preciseLocation: '',
+    kind: '',
+    state: '',
+    source: ''
+  })
+  selected.value = new Set()
 }
 
 /**
- * 批量加入或移除选择。
- * @param items 菜单项
- * @param checked 是否选中
+ * 筛选变化时清除批量选择，已生成的草稿始终保留。
  * @returns 无返回值
  */
-function setSelection(items: WindowsContextMenuEntry[], checked: boolean): void {
-  const next = new Set(selected.value)
-  for (const item of items) {
-    if (checked) next.add(item.id)
-    else next.delete(item.id)
-  }
-  selected.value = next
+function clearSelection(): void {
+  selected.value = new Set()
 }
 
 /**
- * 全选当前筛选结果；系统组件需显式筛选或逐项勾选。
+ * 设置常用位置筛选并清理过期批量选择，草稿保持不变。
+ * @param location 已定义的常用位置
  * @returns 无返回值
  */
-function toggleSelectAll(): void {
-  setSelection(bulkCandidates.value, !allSelected.value)
+function selectLocation(location: MenuFilters['location']): void {
+  filters.location = location
+  clearSelection()
 }
 
 /**
- * 判断分组内可选项是否已全部选中。
- * @param group 菜单分组
- * @returns 是否全选
+ * 主动切换批量模式，并清理不再适用的选择集合。
+ * @returns 无返回值
  */
-function groupSelected(group: EntryGroup): boolean {
-  const items = group.items.filter(isSelectable)
-  return items.length > 0 && items.every((item) => selected.value.has(item.id))
+function toggleBatchMode(): void {
+  batchMode.value = !batchMode.value
+  clearSelection()
 }
 
 /**
- * 刷新真实注册表状态和修改记录，失败时展示错误并允许重试。
- * @returns 刷新完成后结束的 Promise
+ * 切换软件分组的展开状态。
+ * @param name 软件分组名称
+ * @returns 无返回值
+ */
+function toggleGroup(name: string): void {
+  const next = new Set(expandedGroups.value)
+  if (next.has(name)) next.delete(name)
+  else next.add(name)
+  expandedGroups.value = next
+}
+
+/**
+ * 切换详情展示，不将技术信息长期放在主列表中。
+ * @param id 菜单行标识
+ * @returns 无返回值
+ */
+function toggleDetails(id: string): void {
+  const next = new Set(details.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  details.value = next
+}
+
+/**
+ * 从主进程读取真实菜单与历史，并对已有草稿做冲突对账。
+ * @returns 读取和对账完成后结束的 Promise
  */
 async function refresh(): Promise<void> {
-  if (busy.value) return
+  if (busy.value || applying.value) return
   supported.value = window.ztools.internal.getPlatform() === 'win32'
   if (!supported.value) return
   busy.value = true
   loadError.value = ''
   historyError.value = ''
   try {
-    const [result, history] = await Promise.all([
+    const [menu, history] = await Promise.all([
       window.ztools.internal.listWindowsContextMenus(),
       window.ztools.internal.getWindowsContextMenuBackups()
     ])
     if (history.success) {
       backups.value = history.backups || []
+      needsRestart.value = history.needsRestart === true
       historyError.value = history.warnings?.join('\n') || ''
-    } else historyError.value = history.error || '读取修改记录失败'
-    if (!result.success) throw new Error(result.error || '读取菜单失败')
-    entries.value = result.entries || []
-    environment.value = result.environment || null
-    listWarnings.value = result.warnings || []
-    // 仅保留仍存在且可操作的选择，避免对已消失的菜单项发起修改。
-    const available = new Set(entries.value.filter(isSelectable).map((entry) => entry.id))
-    selected.value = new Set([...selected.value].filter((id) => available.has(id)))
+      if (needsRestart.value) refreshDismissed.value = false
+    } else historyError.value = history.error || '读取修改记录失败。'
+    if (!menu.success) throw new Error(menu.error || '读取右键菜单失败。')
+    environment.value = menu.environment || null
+    rows.value = buildMenuRows(menu.entries || [], menu.environment?.isAdmin === true)
+    warnings.value = menu.warnings || []
+    draftMap.value = reconcileDrafts(draftMap.value, rows.value)
+    // 最新数据下仅保留仍可选的项目，切换页签不会清空草稿。
+    selected.value = new Set(
+      [...selected.value].filter((id) => rows.value.some((row) => row.id === id && row.canEdit))
+    )
   } catch (cause) {
-    // 保留旧列表便于查看，但错误状态下禁止基于旧数据执行修改。
+    // 读取失败保留可读旧列表，但锁定写入，防止基于过期信息操作。
     loadError.value = String(cause)
   } finally {
     loaded.value = true
@@ -241,135 +268,208 @@ async function refresh(): Promise<void> {
 }
 
 /**
- * 根据逐项结果汇总反馈，并清除已成功项的选择。
- * @param result 后端返回的批量结果
- * @param names 菜单项标识到名称的映射
- * @param verb 操作名称
+ * 调整一项的内存草稿，不改变注册表；失败草稿需重新检查后重试。
+ * @param row 被调整的菜单行
+ * @param target 目标状态
  * @returns 无返回值
- * @throws 后端未返回逐项结果且整体失败时抛错
  */
-function report(result: ContextMenuResult, names: Map<string, string>, verb: string): void {
-  const results = result.results || []
-  if (!results.length) {
-    if (!result.success) throw new Error(result.error || `${verb}失败`)
+function changeDraft(row: MenuRow, target: ContextMenuState): void {
+  if (writeLocked.value) return
+  if (draftMap.value[row.id]?.failure) {
+    error('该项上次修改未完成，请先点击「重新检查」核对当前状态。')
     return
   }
-  const failed = results.filter((item) => !item.success)
-  if (results.some((item) => item.success && item.changed !== false)) needsRestart.value = true
-  setSelection(
-    results
-      .filter((item) => item.success)
-      .map((item) => entries.value.find((entry) => entry.id === item.id))
-      .filter((entry): entry is WindowsContextMenuEntry => !!entry),
-    false
-  )
-  if (failed.length) {
-    error(
-      `${verb}完成 ${results.length - failed.length} 项，失败 ${failed.length} 项：\n` +
-        failed.map((item) => `${names.get(item.id) || item.id}：${item.error}`).join('\n')
-    )
-  } else success(`已${verb} ${results.length} 项。可在「修改记录」中撤销。`)
+  draftMap.value = stageDraft(draftMap.value, row, target)
+  clearNotice()
 }
 
 /**
- * 确认影响范围后批量设置状态，并重新读取注册表避免乐观状态误报。
- * @param targets 要修改的菜单项
- * @param target 目标状态
- * @returns 修改和刷新完成后结束的 Promise
+ * 将原生选择器事件转换为受支持状态，再写入内存草稿。
+ * @param row 当前菜单行
+ * @param event 原生选择事件
+ * @returns 无返回值
  */
-async function applyStates(
-  targets: WindowsContextMenuEntry[],
-  target: ContextMenuState
-): Promise<void> {
+function selectDraft(row: MenuRow, event: Event): void {
+  changeDraft(row, (event.target as HTMLSelectElement).value as ContextMenuState)
+}
+
+/**
+ * 勾选或取消勾选一个批量候选项，不立即生成修改。
+ * @param id 菜单行标识
+ * @returns 无返回值
+ */
+function toggleSelected(id: string): void {
+  const next = new Set(selected.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selected.value = next
+}
+
+/**
+ * 全选当前筛选内可修改的第三方项目，系统组件和只读项永不加入。
+ * @returns 无返回值
+ */
+function toggleSelectAll(): void {
+  selected.value = allSelected.value ? new Set() : new Set(candidates.value.map((row) => row.id))
+}
+
+/**
+ * 将批量选择按目标状态加入统一草稿，混合类型会报告未支持的项目。
+ * @param target 批量目标状态
+ * @returns 无返回值
+ */
+function stageSelected(target: ContextMenuState): void {
   if (writeLocked.value) return
-  const eligible = targets.filter((entry) => supportsState(entry.kind, target) && !adminOnly(entry))
-  const changes = eligible.filter((entry) => entry.state !== target)
-  const skipped = targets.length - eligible.length
-  if (!changes.length) {
-    success(
-      skipped
-        ? `所选项不支持「${ACTION_TEXT[target]}」、需要管理员权限或已处于该状态。`
-        : '所选项已处于该状态，无需修改。'
-    )
+  const eligible = target === 'extended' ? bulkEligible.value : selectedRows.value
+  const compatible = eligible.filter((row) => row.canEdit && !row.system && row.state !== target)
+  if (!compatible.length) {
+    error('所选项没有可加入该状态的修改；请查看权限、系统保护或目标状态支持范围。')
     return
   }
-  busy.value = true
+  let next = { ...draftMap.value }
+  for (const row of compatible) next = stageDraft(next, row, target)
+  draftMap.value = next
+  const skipped = selectedRows.value.length - compatible.length
+  success(
+    `已加入 ${compatible.length} 项草稿。${skipped ? `另有 ${skipped} 项不支持或已是目标状态，未加入。` : ''}`
+  )
+}
+
+/**
+ * 打开应用前检查清单，存在冲突时要求显式重新检查。
+ * @returns 无返回值
+ */
+function reviewDrafts(): void {
+  if (!drafts.value.length || conflicts.value.length || writeLocked.value) return
+  reviewChanges.value = draftsToChanges(draftMap.value)
+  void confirm({ title: '检查这次修改', confirmText: '备份并应用' }).then((accepted) => {
+    if (!accepted) reviewChanges.value = []
+  })
+}
+
+/**
+ * 关闭确认层并放弃尚未发送的检查快照，不清除正在编辑的草稿。
+ * @returns 无返回值
+ */
+function closeDialog(): void {
+  reviewChanges.value = []
+  finish(false)
+}
+
+/**
+ * 用户核对最新状态后更新冲突草稿基线，不自动重放旧修改。
+ * @returns 无返回值
+ */
+function recheck(): void {
+  const checked = recheckDrafts(draftMap.value, rows.value)
+  draftMap.value = checked.drafts
+  success(
+    checked.settled
+      ? `已重新检查；${checked.settled} 项已是目标状态，无需写入。`
+      : '已按最新状态重新检查，请再次核对后应用。'
+  )
+}
+
+/**
+ * 明确确认放弃当前会话草稿，不产生系统写入。
+ * @returns 用户选择完成后结束的 Promise
+ */
+async function discardDrafts(): Promise<void> {
+  if (!drafts.value.length) return
+  const accepted = await confirm({
+    title: '放弃全部待应用调整？',
+    message: `将放弃 ${drafts.value.length} 项尚未写入的调整。已经应用的修改记录不会删除。`,
+    confirmText: '放弃调整'
+  })
+  if (accepted) {
+    draftMap.value = {}
+    selected.value = new Set()
+    clearNotice()
+  }
+}
+
+/**
+ * 应用已检查的快照，成功后仅清除明确成功项并重新读取真实状态。
+ * @returns 应用、结果整理和刷新完成后结束的 Promise
+ */
+async function applyReview(): Promise<void> {
+  if (applying.value || !reviewChanges.value.length || conflicts.value.length) return
+  // Vue 响应式对象不能通过 Electron 的结构化克隆；请求只投影普通字段。
+  const changes = reviewChanges.value.map((change) => ({
+    id: change.id,
+    state: change.state,
+    label: change.label,
+    expectedState: change.expectedState
+  }))
+  const snapshot = { ...draftMap.value }
+  applying.value = true
+  reviewChanges.value = []
+  finish(true)
   try {
-    const lines = [
-      changes.length === 1
-        ? `${changes[0].name}\n${changes[0].id}`
-        : `共 ${changes.length} 项：${changes
-            .slice(0, 5)
-            .map((entry) => entry.name)
-            .join('、')}${changes.length > 5 ? ' 等' : ''}`
-    ]
-    if (skipped) lines.push(`另有 ${skipped} 项不支持该操作或需要管理员权限，已跳过。`)
-    lines.push('修改前逐项备份并保存修改记录，可随时撤销。')
-    if (changes.some((entry) => entry.kind === 'verb' && entry.hive === 'HKLM')) {
-      lines.push('包含所有用户（HKLM）项，需要以管理员身份运行 CAI.Tools。')
+    const result = await window.ztools.internal.applyWindowsContextMenuStates(changes)
+    if (result.results?.length) {
+      draftMap.value = applyDraftResults(snapshot, result.results)
+      const failed = result.results.filter((item) => !item.success)
+      const succeeded = result.results.length - failed.length
+      const failures = failed
+        .map(
+          (item) =>
+            `${snapshot[Object.keys(snapshot).find((key) => snapshot[key].id === item.id) || '']?.label || item.id}：${item.error}`
+        )
+        .join('\n')
+      if (failed.length) error(`已写入 ${succeeded} 项，失败 ${failed.length} 项。\n${failures}`)
+      else
+        success(
+          `已备份、写入并回读 ${succeeded} 项，可在「修改记录」中撤销。请重新打开实际菜单检查效果。`
+        )
+    } else {
+      // 没有逐项结果时不能推定任何草稿成功。
+      const reason = result.error || '后端未返回逐项结果，不能确认修改状态，请重新检查。'
+      for (const [id, draft] of Object.entries(snapshot)) {
+        draftMap.value[id] = { ...draft, failure: reason }
+      }
+      error(reason)
     }
-    if (changes.some((entry) => entry.kind !== 'verb')) {
-      lines.push('Shell 扩展与新式菜单按 CLSID 屏蔽（写入当前用户），同一扩展在所有位置同时生效。')
-    }
-    const system = changes.filter((entry) => entry.system).length
-    if (system && target !== 'shown') {
-      lines.push(`包含 ${system} 个 Windows 系统组件，禁用可能影响系统功能。`)
-    }
-    if (changes.some((entry) => entry.kind === 'packaged') && environment.value?.classicMenu) {
-      lines.push('当前已启用经典菜单，新式菜单项的变化需切回新式菜单后才能看到。')
-    }
-    const accepted = await confirm({
-      title: `${ACTION_TEXT[target]}右键菜单项`,
-      message: lines.join('\n'),
-      confirmText: `备份并${ACTION_TEXT[target]}`
-    })
-    if (!accepted) return
-    const result = await window.ztools.internal.applyWindowsContextMenuStates(
-      changes.map((entry) => ({ id: entry.id, state: target, label: entry.name }))
-    )
-    report(result, new Map(changes.map((entry) => [entry.id, entry.name])), ACTION_TEXT[target])
   } catch (cause) {
+    for (const [id, draft] of Object.entries(snapshot)) {
+      draftMap.value[id] = { ...draft, failure: String(cause) }
+    }
     error(String(cause))
   } finally {
-    // 无论写入成功与否都刷新，恢复列表与系统的实际状态一致。
-    busy.value = false
+    applying.value = false
+    selected.value = new Set()
     await refresh()
   }
 }
 
 /**
- * 根据持久化记录撤销修改，操作后重新读取菜单和记录。
- * @param items 要还原的记录
- * @returns 还原及刷新完成后结束的 Promise
+ * 通过原有受保护的还原接口撤销单项或一个批次中仍可撤销的记录。
+ * @param items 要撤销的已校验记录
+ * @returns 撤销和刷新完成后结束的 Promise
  */
 async function restore(items: ContextMenuBackup[]): Promise<void> {
-  if (busy.value || historyError.value || !items.length) return
+  const restorable = items.filter((item) => item.canRestore)
+  if (!restorable.length || busy.value || historyError.value) return
+  const skipped = items.length - restorable.length
+  const accepted = await confirm({
+    title: restorable.length === 1 ? '撤销这项修改' : '撤销本次可恢复修改',
+    message: `将恢复 ${restorable.length} 项到修改前状态。${skipped ? `另有 ${skipped} 项已撤销或已有更新记录，不会处理。` : ''}\n仅恢复本工具写入的值；外部修改或项目删除会停止该项，不覆盖现状。`,
+    confirmText: '确认还原'
+  })
+  if (!accepted) return
   busy.value = true
   try {
-    const single = items.length === 1 ? items[0] : null
-    const accepted = await confirm({
-      title: single ? '撤销此修改' : '还原全部可撤销的修改',
-      message: single
-        ? `${single.label}\n${single.entryId}\n恢复为「${RECORD_STATE_TEXT[single.fromState] || single.fromState}」。仅撤销本工具写入的值，被外部修改时停止还原。所有用户项仍需管理员权限。`
-        : `共 ${items.length} 条记录，将逐条恢复为修改前的状态。\n仅撤销本工具写入的值，被外部修改的记录会跳过并提示。`,
-      confirmText: '确认还原'
-    })
-    if (!accepted) return
     const result = await window.ztools.internal.restoreWindowsContextMenus(
-      items.map((item) => item.backupId)
+      restorable.map((item) => item.backupId)
     )
     const results = result.results || []
+    if (!results.length && !result.success) throw new Error(result.error || '撤销失败。')
     const failed = results.filter((item) => !item.success)
-    if (!results.length && !result.success) throw new Error(result.error || '还原失败')
-    if (results.length - failed.length > 0) needsRestart.value = true
     if (failed.length) {
-      const labels = new Map(items.map((item) => [item.backupId, item.label]))
-      throw new Error(
-        `还原完成 ${results.length - failed.length} 条，失败 ${failed.length} 条：\n` +
-          failed.map((item) => `${labels.get(item.id) || item.id}：${item.error}`).join('\n')
+      error(
+        `已撤销 ${results.length - failed.length} 项，失败 ${failed.length} 项：\n${failed.map((item) => item.error).join('\n')}`
       )
-    }
-    success(`已还原 ${results.length} 条修改，并通过回读校验。`)
+    } else success(`已撤销 ${results.length} 项并通过回读校验。请重新打开实际菜单检查效果。`)
   } catch (cause) {
     error(String(cause))
   } finally {
@@ -379,79 +479,60 @@ async function restore(items: ContextMenuBackup[]): Promise<void> {
 }
 
 /**
- * 切换 Windows 11 经典右键菜单。
- * @returns 修改及刷新完成后结束的 Promise
- */
-async function toggleClassic(): Promise<void> {
-  const env = environment.value
-  if (!env || writeLocked.value) return
-  const next = !env.classicMenu
-  busy.value = true
-  try {
-    const accepted = await confirm({
-      title: next ? '启用经典右键菜单' : '恢复 Windows 11 新式右键菜单',
-      message: next
-        ? '在当前用户下写入经典菜单开关：右键直接显示完整的传统菜单，新式菜单项不再出现。\n修改前保存修改记录；重启资源管理器后生效。'
-        : '删除当前用户的经典菜单开关，恢复 Windows 11 新式菜单。\n修改前保存修改记录；重启资源管理器后生效。',
-      confirmText: next ? '备份并启用' : '备份并恢复'
-    })
-    if (!accepted) return
-    const result = await window.ztools.internal.setWindowsClassicContextMenu(next)
-    if (!result.success) throw new Error(result.error || '修改失败')
-    needsRestart.value = true
-    success(next ? '已启用经典右键菜单。' : '已恢复新式右键菜单。')
-  } catch (cause) {
-    error(String(cause))
-  } finally {
-    busy.value = false
-    await refresh()
-  }
-}
-
-/**
- * 确认后重启资源管理器，使屏蔽列表与经典菜单修改生效。
- * @returns 重启完成后结束的 Promise
+ * 用户主动确认后重启资源管理器；成功状态仍来自下一次历史读取。
+ * @returns 重启及状态刷新完成后结束的 Promise
  */
 async function restartExplorer(): Promise<void> {
   if (busy.value || !supported.value) return
+  const accepted = await confirm({
+    title: '重启资源管理器',
+    message:
+      '已打开的文件夹窗口会关闭，任务栏和桌面会短暂消失后恢复，正在进行的文件复制等操作可能被中断。',
+    confirmText: '立即重启'
+  })
+  if (!accepted) return
   busy.value = true
   try {
-    const accepted = await confirm({
-      title: '重启资源管理器',
-      message:
-        '将结束并重新启动 explorer.exe：已打开的文件夹窗口会关闭，任务栏和桌面会短暂消失后恢复。\n正在进行的文件复制等操作可能被中断。',
-      confirmText: '立即重启'
-    })
-    if (!accepted) return
     const result = await window.ztools.internal.restartWindowsExplorer()
-    if (!result.success) throw new Error(result.error || '重启失败')
-    needsRestart.value = false
-    success('资源管理器已重启，请重新打开右键菜单查看效果。')
+    if (!result.success) throw new Error(result.error || '重启失败。')
+    success('资源管理器已重启，请重新打开实际右键菜单检查效果。')
   } catch (cause) {
     error(String(cause))
   } finally {
     busy.value = false
+    await refresh()
   }
 }
 
 /**
- * 从工具顶部直接跳转到修改记录，避免菜单长列表遮挡还原入口。
+ * 切页时保留草稿，并关闭不属于新页面的检查层。
+ * @param target 目标页签
  * @returns 无返回值
  */
-function showRestoreHistory(): void {
-  historySection.value?.scrollIntoView({ block: 'start' })
+function switchPage(target: Page): void {
+  page.value = target
+  reviewChanges.value = []
 }
 
 /**
- * 在确认框中使用 Escape 取消操作，防止误触发宿主退出。
- * @param event 当前按键事件
+ * 优先处理模态框 Escape；普通退出有草稿时先明确确认放弃。
+ * @param event 键盘事件
  * @returns 无返回值
  */
-function handleEscape(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && dialog.visible) {
+function handleKeys(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') {
+    trapFocus(event)
+    return
+  }
+  if (dialog.visible) {
     event.preventDefault()
     event.stopImmediatePropagation()
-    finish(false)
+    closeDialog()
+  } else if (drafts.value.length) {
+    // 宿主可能在捕获阶段处理 Escape；这里只能保护页面实际接收到的事件。
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    void discardDrafts()
   }
 }
 
@@ -461,437 +542,445 @@ window.ztools.onPluginEnter(() => {
   void refresh()
 })
 window.addEventListener('focus', refresh)
-window.addEventListener('keydown', handleEscape, true)
+window.addEventListener('keydown', handleKeys, true)
 onBeforeUnmount(() => {
   window.removeEventListener('focus', refresh)
-  window.removeEventListener('keydown', handleEscape, true)
+  window.removeEventListener('keydown', handleKeys, true)
   finish(false)
 })
 </script>
 
 <template>
-  <section class="context-menu-page">
-    <header>
+  <div class="context-menu-page">
+    <header class="app-header">
       <div>
-        <h2>Windows 右键菜单管理</h2>
-        <p>整理文件资源管理器的右键菜单、Shell 扩展和 Windows 11 新式菜单</p>
+        <h2>右键菜单管理</h2>
+        <p>按软件整理不常用的菜单，每次修改都有记录。</p>
       </div>
-      <div class="header-actions">
-        <button
-          :disabled="busy || !supported"
-          aria-label="查看修改记录"
-          @click="showRestoreHistory"
-        >
-          修改记录
-        </button>
-        <button :disabled="busy || !supported" @click="restartExplorer">重启资源管理器</button>
-        <button :disabled="busy || !supported" @click="refresh">
-          {{ busy ? '处理中…' : '刷新' }}
-        </button>
-      </div>
+      <button
+        class="quiet"
+        aria-label="重新读取菜单"
+        :disabled="busy || applying || !supported"
+        @click="refresh"
+      >
+        {{ busy ? '正在读取…' : '刷新' }}
+      </button>
     </header>
-    <p v-if="notice.message" class="feedback" :class="notice.type" role="status">
-      {{ notice.message }}
-    </p>
-    <div v-if="!supported" class="notice">此工具仅支持 Windows，请在 Windows 电脑上使用。</div>
+    <nav class="tabs" aria-label="右键菜单管理页面">
+      <button
+        v-for="item in PAGES"
+        :key="item.id"
+        :aria-current="page === item.id ? 'page' : undefined"
+        @click="switchPage(item.id)"
+      >
+        {{ item.label
+        }}<span v-if="item.id === 'history' && backups.length">（{{ backups.length }}）</span>
+      </button>
+    </nav>
+
+    <div v-if="notice.message" class="feedback" :class="notice.type" role="status">
+      <span>{{ notice.message }}</span>
+      <button class="quiet" aria-label="关闭结果提示" @click="clearNotice">知道了</button>
+    </div>
+    <p v-if="!supported" class="empty">此工具仅支持 Windows，请在 Windows 电脑上使用。</p>
     <template v-else>
-      <div v-if="needsRestart" class="restart-banner">
-        <span>修改已写入。Shell 扩展屏蔽和经典菜单需要重启资源管理器后生效。</span>
-        <button :disabled="busy" @click="restartExplorer">立即重启资源管理器</button>
+      <p v-if="loadError" class="feedback error" role="alert">
+        {{ loadError }}。旧列表仅供查看，请重新读取后再修改。
+      </p>
+      <p v-if="historyError" class="feedback error" role="alert">{{ historyError }}</p>
+      <div v-if="needsRestart && !refreshDismissed" class="restart-banner">
+        <div>
+          <strong>有修改待重启资源管理器</strong>
+          <p>记录来自本机修改历史；重开插件后仍会保留。实际菜单效果请重新打开右键确认。</p>
+        </div>
+        <div class="inline-actions">
+          <button :disabled="busy" @click="restartExplorer">重启资源管理器</button
+          ><button class="quiet" @click="refreshDismissed = true">稍后处理</button>
+        </div>
       </div>
-      <div class="notice">
-        菜单命令可设为显示、仅按住 Shift 显示或禁用；Shell
-        扩展和新式菜单通过当前用户的屏蔽列表禁用，不改动软件自身的注册项。所有修改前自动导出 .reg
-        备份并保存修改记录，可在下方逐条或全部撤销。暂不包含特定文件类型（如 .txt）专属的菜单命令。
-      </div>
-      <div v-if="environment" class="environment">
-        <div v-if="environment.win11" class="environment-row">
-          <div>
-            <strong>经典右键菜单</strong>
-            <span class="badge">{{ environment.classicMenu ? '已开启' : '已关闭' }}</span>
-            <p>开启后右键直接显示完整的传统菜单，Windows 11 新式菜单项不再出现。</p>
-          </div>
-          <button :disabled="writeLocked" @click="toggleClassic">
-            {{ environment.classicMenu ? '恢复新式菜单' : '启用经典菜单' }}
+
+      <main v-if="page === 'organize'" class="content">
+        <div class="search-box">
+          <input
+            v-model="filters.query"
+            aria-label="搜索菜单"
+            type="search"
+            placeholder="搜索菜单名称、软件、命令或路径"
+            @input="clearSelection"
+          />
+        </div>
+        <div class="location-filter" aria-label="常用菜单位置">
+          <button
+            v-for="item in LOCATIONS"
+            :key="item.id"
+            :aria-pressed="filters.location === item.id"
+            @click="selectLocation(item.id)"
+          >
+            {{ item.label }}
+          </button>
+          <span>位置用于查找，不改变实际影响范围</span>
+        </div>
+        <div class="filter-summary">
+          <label class="check-label"
+            ><input
+              v-model="filters.showSystem"
+              type="checkbox"
+              @change="clearSelection"
+            />查看系统组件（始终只读）</label
+          >
+          <button class="quiet" :aria-expanded="advanced" @click="advanced = !advanced">
+            更多筛选
           </button>
         </div>
-        <p v-if="!environment.isAdmin" class="hint">
-          当前未以管理员身份运行：所有用户（HKLM）的菜单命令和系统级屏蔽项为只读。
-        </p>
-      </div>
-      <div class="filters">
-        <input
-          v-model="query"
-          aria-label="搜索菜单"
-          placeholder="搜索名称、程序、命令或注册表路径"
-        />
-        <select v-model="kind" aria-label="菜单类型">
-          <option value="">全部类型</option>
-          <option v-for="(label, key) in CONTEXT_MENU_KIND_LABELS" :key="key" :value="key">
-            {{ label }}
-          </option>
-        </select>
-        <select v-model="scope" aria-label="菜单位置">
-          <option value="">全部位置</option>
-          <option v-for="(label, key) in CONTEXT_MENU_LOCATIONS" :key="key" :value="key">
-            {{ label }}
-          </option>
-        </select>
-        <select v-model="state" aria-label="菜单状态">
-          <option value="">全部状态</option>
-          <option v-for="item in STATES" :key="item" :value="item">
-            {{ STATUS_TEXT[item] }}
-          </option>
-        </select>
-        <select v-model="source" aria-label="菜单来源">
-          <option value="">全部来源</option>
-          <option value="third">第三方程序</option>
-          <option value="system">Windows 系统组件</option>
-        </select>
-        <label class="check">
-          <input v-model="grouped" type="checkbox" aria-label="按程序分组" />按程序分组
-        </label>
-      </div>
-      <p v-if="loadError" class="error" role="alert">{{ loadError }}。请检查读取权限后点击刷新。</p>
-      <p v-for="warning in listWarnings" :key="warning" class="hint">{{ warning }}</p>
-      <div class="toolbar">
-        <label class="check">
-          <input
-            type="checkbox"
-            aria-label="全选当前结果"
-            :checked="allSelected"
-            :disabled="writeLocked || !bulkCandidates.length"
-            @change="toggleSelectAll"
-          />全选当前结果<span class="muted">（不含系统组件）</span>
-        </label>
-        <span class="count">共 {{ entries.length }} 项，当前显示 {{ filtered.length }} 项</span>
-      </div>
-      <div v-if="selected.size" class="batch-bar" role="toolbar" aria-label="批量操作">
-        <strong>已选 {{ selected.size }} 项</strong>
-        <button :disabled="writeLocked" @click="applyStates(selectedEntries, 'disabled')">
-          批量禁用
-        </button>
-        <button :disabled="writeLocked" @click="applyStates(selectedEntries, 'extended')">
-          仅 Shift 显示
-        </button>
-        <button :disabled="writeLocked" @click="applyStates(selectedEntries, 'shown')">
-          批量显示
-        </button>
-        <button :disabled="busy" @click="selected = new Set()">清空选择</button>
-      </div>
-      <p v-if="busy && !loaded" class="empty">正在读取右键菜单（含新式菜单，约需数秒）…</p>
-      <p v-else-if="!busy && !loadError && !filtered.length" class="empty">未找到匹配的菜单项。</p>
-      <section v-for="group in groups" :key="group.name" class="group">
-        <h3 v-if="grouped" class="group-title">
-          <label class="check">
-            <input
-              type="checkbox"
-              :aria-label="`选择 ${group.name} 的全部菜单项`"
-              :checked="groupSelected(group)"
-              :disabled="writeLocked || !group.items.some(isSelectable)"
-              @change="setSelection(group.items.filter(isSelectable), !groupSelected(group))"
-            />{{ group.name }}
-          </label>
-          <span class="muted">
-            {{ group.items.length }} 项{{ group.changed ? `，${group.changed} 项已隐藏` : '' }}
-          </span>
-        </h3>
-        <article v-for="entry in group.items" :key="entry.id" class="entry">
-          <input
-            type="checkbox"
-            class="entry-check"
-            :aria-label="`选择 ${entry.name}`"
-            :checked="selected.has(entry.id)"
-            :disabled="writeLocked || !isSelectable(entry)"
-            :title="isSelectable(entry) ? '' : '需要以管理员身份运行 CAI.Tools'"
-            @change="toggleSelect(entry)"
-          />
-          <div class="entry-info">
-            <strong>{{ entry.name }}</strong>
-            <span class="badge">{{ CONTEXT_MENU_KIND_LABELS[entry.kind] }}</span>
-            <span class="badge">{{ locationText(entry) }}</span>
-            <span class="badge">{{ scopeText(entry) }}</span>
-            <span v-if="entry.system" class="badge warn">系统组件</span>
-            <span v-if="adminOnly(entry)" class="badge warn">需管理员</span>
-            <p>{{ entry.command || '无直接命令（可能为子菜单或委托执行项）' }}</p>
-            <code>{{ entry.id }}</code>
-          </div>
-          <div class="state-switch" role="group" :aria-label="`${entry.name} 的状态`">
-            <button
-              v-for="item in STATES.filter((value) => supportsState(entry.kind, value))"
-              :key="item"
-              :class="{ active: entry.state === item }"
-              :aria-pressed="entry.state === item"
-              :disabled="writeLocked || adminOnly(entry) || entry.state === item"
-              :aria-label="`${ACTION_TEXT[item]} ${entry.name}`"
-              @click="applyStates([entry], item)"
+        <div v-if="advanced" class="advanced-filters">
+          <select v-model="filters.kind" aria-label="菜单类型" @change="clearSelection">
+            <option value="">全部类型</option>
+            <option v-for="(label, key) in CONTEXT_MENU_KIND_LABELS" :key="key" :value="key">
+              {{ label }}
+            </option>
+          </select>
+          <select v-model="filters.state" aria-label="菜单状态" @change="clearSelection">
+            <option value="">全部状态</option>
+            <option v-for="state in STATES" :key="state" :value="state">
+              {{ STATE_TEXT[state] }}
+            </option>
+          </select>
+          <select v-model="filters.source" aria-label="菜单来源" @change="clearSelection">
+            <option value="">默认来源</option>
+            <option value="third">第三方与待确认来源</option>
+            <option value="system">Windows 系统组件</option>
+            <option value="unknown">来源待确认</option>
+          </select>
+          <select v-model="filters.preciseLocation" aria-label="精确位置" @change="clearSelection">
+            <option value="">全部精确位置</option>
+            <option v-for="(label, key) in CONTEXT_MENU_LOCATIONS" :key="key" :value="key">
+              {{ label }}
+            </option>
+          </select>
+        </div>
+        <p v-for="warning in warnings" :key="warning" class="warning">{{ warning }}</p>
+        <div class="list-toolbar">
+          <span>当前 {{ filtered.length }} 项 · 共 {{ rows.length }} 项</span
+          ><button class="quiet" :disabled="writeLocked" @click="toggleBatchMode">
+            {{ batchMode ? '收起批量' : '批量整理' }}
+          </button>
+        </div>
+        <p v-if="busy && !loaded" class="empty">正在读取右键菜单，新式菜单扫描可能需要数秒…</p>
+        <div v-else-if="loaded && !filtered.length" class="empty">
+          <p>{{ rows.length ? '当前筛选没有匹配的菜单项。' : '未扫描到支持管理的菜单项。' }}</p>
+          <button v-if="rows.length" @click="clearFilters">清除筛选</button>
+        </div>
+        <section v-for="group in groups" :key="group.name" class="menu-group">
+          <button
+            class="group-heading"
+            :aria-expanded="!expandedGroups.has(group.name)"
+            @click="toggleGroup(group.name)"
+          >
+            <span>{{ group.name }}</span
+            ><small
+              >{{ group.items.length }} 项{{ group.name === '其他' ? ' · 来源待确认' : '' }}</small
             >
-              {{ CONTEXT_MENU_STATE_LABELS[item] }}
+          </button>
+          <div v-show="!expandedGroups.has(group.name)">
+            <article v-for="row in group.items" :key="row.id" class="entry" :data-entry-id="row.id">
+              <input
+                v-if="batchMode"
+                class="entry-check"
+                type="checkbox"
+                :aria-label="`选择 ${row.name}`"
+                :checked="selected.has(row.id)"
+                :disabled="writeLocked || !row.canEdit || row.system"
+                @change="toggleSelected(row.id)"
+              />
+              <div class="entry-info">
+                <div class="entry-title">
+                  <strong>{{ row.name }}</strong
+                  ><span>{{
+                    row.kinds.map((item) => CONTEXT_MENU_KIND_LABELS[item]).join(' / ')
+                  }}</span>
+                </div>
+                <p class="entry-meta">{{ locationText(row.locations) }} · {{ sourceText(row) }}</p>
+                <p v-if="row.requiresRestart" class="entry-hint">
+                  修改整个扩展，同时影响以上 {{ row.locations.length }} 处，需刷新资源管理器。
+                </p>
+                <p v-if="row.readOnlyReason" class="entry-hint">{{ row.readOnlyReason }}</p>
+                <p
+                  v-if="draftMap[row.id]"
+                  class="draft-note"
+                  :class="{ error: draftMap[row.id].conflict || draftMap[row.id].failure }"
+                >
+                  <template v-if="draftMap[row.id].conflict">{{
+                    draftMap[row.id].conflict
+                  }}</template>
+                  <template v-else-if="draftMap[row.id].failure">{{
+                    draftMap[row.id].failure
+                  }}</template>
+                  <template v-else
+                    >待应用：{{ STATE_TEXT[row.state] }} →
+                    {{ STATE_TEXT[draftMap[row.id].targetState] }}</template
+                  >
+                </p>
+              </div>
+              <div class="entry-actions">
+                <select
+                  :aria-label="`${row.name} 的状态`"
+                  :value="draftMap[row.id]?.targetState || row.state"
+                  :disabled="
+                    writeLocked ||
+                    !row.canEdit ||
+                    !!draftMap[row.id]?.conflict ||
+                    !!draftMap[row.id]?.failure
+                  "
+                  @change="selectDraft(row, $event)"
+                >
+                  <option
+                    v-for="state in STATES.filter(
+                      (item) => item !== 'extended' || row.kind === 'verb'
+                    )"
+                    :key="state"
+                    :value="state"
+                  >
+                    {{ stateText(row, state) }}
+                  </option>
+                </select>
+                <button
+                  class="quiet"
+                  :aria-label="`${row.name} 的详情`"
+                  :aria-expanded="details.has(row.id)"
+                  @click="toggleDetails(row.id)"
+                >
+                  详情
+                </button>
+              </div>
+              <div v-if="details.has(row.id)" class="entry-details">
+                <p>
+                  <strong>管理方式：</strong
+                  >{{
+                    row.kind === 'verb'
+                      ? '修改该注册单元的菜单标记'
+                      : '按 CLSID 修改当前用户屏蔽列表；同一扩展不能逐个子菜单独立控制'
+                  }}
+                </p>
+                <p>
+                  <strong>当前注册状态：</strong
+                  >{{
+                    STATE_TEXT[row.state]
+                  }}。已启用不代表实际菜单一定出现，仍受软件、系统策略与选中对象影响。
+                </p>
+                <p><strong>实际影响位置：</strong>{{ locationText(row.locations) }}</p>
+                <p v-if="row.readOnlyReason"><strong>只读原因：</strong>{{ row.readOnlyReason }}</p>
+                <template v-for="alias in row.aliases" :key="alias.id"
+                  ><p>
+                    <strong>{{ alias.kind === 'packaged' ? '包名' : '命令 / DLL' }}：</strong
+                    ><code>{{ alias.command || '无直接命令，可能为子菜单或委托执行项' }}</code>
+                  </p>
+                  <p>
+                    <strong>注册标识：</strong><code>{{ alias.id }}</code>
+                  </p></template
+                >
+              </div>
+            </article>
+          </div>
+        </section>
+        <div v-if="batchMode" class="batch-toolbar">
+          <p>已选 {{ selectedRows.length }} 项；全选不含系统组件、只读项和冲突草稿。</p>
+          <div class="inline-actions">
+            <button :disabled="!candidates.length" @click="toggleSelectAll">
+              {{ allSelected ? '取消全选' : '全选当前可修改项' }}</button
+            ><button
+              :disabled="writeLocked || !selectedRows.length"
+              @click="stageSelected('shown')"
+            >
+              加入显示清单</button
+            ><button
+              :disabled="writeLocked || !bulkEligible.length"
+              @click="stageSelected('extended')"
+            >
+              仅 Shift 可用于 {{ bulkEligible.length }}/{{ selectedRows.length }} 项</button
+            ><button
+              :disabled="writeLocked || !selectedRows.length"
+              @click="stageSelected('disabled')"
+            >
+              加入隐藏清单
             </button>
           </div>
-          <span class="status">{{ STATUS_TEXT[entry.state] }}</span>
-        </article>
-      </section>
-      <section ref="historySection" class="restore-history">
-        <div class="history-title">
-          <h3>修改记录</h3>
+        </div>
+      </main>
+
+      <main v-else-if="page === 'history'" class="content">
+        <div class="section-heading">
+          <div>
+            <h3>修改记录</h3>
+            <p>一次应用为一个批次；撤销只恢复本工具写入的值，不覆盖外部变化。</p>
+          </div>
+        </div>
+        <p v-if="!backups.length && !historyError" class="empty">
+          暂无修改记录。旧版 .reg 备份仍保留在原位置。
+        </p>
+        <section
+          v-for="batch in batches"
+          :key="batch.id"
+          class="history-batch"
+          :data-batch-id="batch.id"
+        >
+          <div class="batch-heading">
+            <div>
+              <strong>{{ formatTime(batch.createdAt) }} · {{ batch.records.length }} 项</strong>
+              <p v-if="!batch.records[0].batchId">旧版记录，单独作为一个批次。</p>
+              <p v-else-if="!batch.restorable.length">本批次已无可恢复修改。</p>
+              <p v-else-if="batch.restorable.length !== batch.records.length">
+                部分项目已撤销或已有更新记录，将被跳过。
+              </p>
+            </div>
+            <button
+              :disabled="busy || !!historyError || !batch.restorable.length"
+              @click="restore(batch.records)"
+            >
+              撤销本次可恢复修改
+            </button>
+          </div>
+          <article v-for="record in batch.records" :key="record.backupId" class="history-entry">
+            <div>
+              <strong>{{ record.label }}</strong>
+              <p>
+                {{ RECORD_STATE_TEXT[record.fromState] || record.fromState }} →
+                {{ RECORD_STATE_TEXT[record.toState] || record.toState }} ·
+                {{ recordStatus(record) }}
+              </p>
+              <code>{{ record.entryId }}</code>
+              <p class="backup-path">备份：{{ record.backupPath }}</p>
+            </div>
+            <button
+              class="quiet"
+              :disabled="busy || !!historyError || !record.canRestore"
+              :aria-label="`撤销 ${record.label}`"
+              @click="restore([record])"
+            >
+              撤销
+            </button>
+          </article>
+        </section>
+      </main>
+
+      <main v-else class="content settings-page">
+        <section>
+          <h3>当前权限与读取范围</h3>
+          <p>软件归属根据注册信息推断；「来源待确认」不代表不安全，分组也不构成安全认证。</p>
+          <p>
+            {{
+              environment?.isAdmin
+                ? '当前以管理员身份运行。'
+                : '当前未以管理员身份运行；所有用户项目及系统级屏蔽项保持只读。'
+            }}
+          </p>
+          <p>支持常用文件、文件夹和空白位置。不包含特定文件类型专属命令及 32 位独立注册表视图。</p>
+        </section>
+        <section>
+          <h3>Windows 原生菜单设置</h3>
+          <p>当前版本没有已验证的原生菜单设置入口，不提供猜测的系统链接。</p>
+        </section>
+        <section>
+          <h3>经典菜单兼容设置 <span class="tag">未验证</span></h3>
+          <p>
+            当前注册表开关：{{
+              environment?.win11
+                ? environment.classicMenu
+                  ? '已开启'
+                  : '已关闭'
+                : '当前系统未报告 Windows 11'
+            }}。
+          </p>
+          <p>
+            本机适用性尚未验证，暂不开放切换。注册表状态不等于实际菜单效果；已有经典菜单修改仍可在「修改记录」中撤销。
+          </p>
+        </section>
+        <section>
+          <h3>资源管理器维护</h3>
+          <p v-if="needsRestart">有待刷新的扩展或经典菜单修改，可在方便时重启资源管理器。</p>
+          <p v-else>当前没有待刷新的扩展或经典菜单修改。</p>
+          <button v-if="needsRestart" :disabled="busy" @click="restartExplorer">
+            重启资源管理器
+          </button>
+          <p>只在你明确确认后执行；不会自动结束资源管理器进程。</p>
+        </section>
+      </main>
+
+      <footer v-if="page === 'organize'" class="draft-bar">
+        <div data-testid="draft-count">
+          <strong v-if="drafts.length">待应用 {{ drafts.length }} 项</strong
+          ><span v-else>调整状态后，统一检查并应用</span
+          ><small v-if="hiddenDrafts">{{ hiddenDrafts }} 项在当前筛选外，草稿仍保留</small>
+        </div>
+        <div class="inline-actions">
           <button
-            :disabled="busy || !!historyError || !restorable.length"
-            @click="restore(restorable)"
+            v-if="drafts.some((item) => item.conflict || item.failure)"
+            :disabled="writeLocked"
+            @click="recheck"
           >
-            还原全部（{{ restorable.length }}）
+            重新检查</button
+          ><button v-if="drafts.length" class="quiet" :disabled="applying" @click="discardDrafts">
+            放弃调整</button
+          ><button
+            class="primary"
+            :disabled="
+              !drafts.length ||
+              !!conflicts.length ||
+              drafts.some((item) => item.failure) ||
+              writeLocked
+            "
+            @click="reviewDrafts"
+          >
+            检查并应用
           </button>
         </div>
-        <p>
-          撤销只恢复本工具写入的值，不覆盖命令或重新创建已删除的菜单项；值被外部修改时停止还原。同一菜单项只能撤销最近一次修改。
-        </p>
-        <p v-if="historyError" class="error" role="alert">{{ historyError }}</p>
-        <p v-if="!backups.length && !historyError">暂无修改记录。旧版 .reg 备份仍可手动导入。</p>
-        <article v-for="backup in backups" :key="backup.backupId" class="entry">
-          <div class="entry-info">
-            <strong>{{ backup.label }}</strong>
-            <span class="badge">
-              {{ RECORD_STATE_TEXT[backup.fromState] || backup.fromState }} →
-              {{ RECORD_STATE_TEXT[backup.toState] || backup.toState }}
-            </span>
-            <p>
-              {{ formatTime(backup.createdAt) }} ·
-              {{
-                backup.restoredAt
-                  ? `已于 ${formatTime(backup.restoredAt)} 还原`
-                  : backup.canRestore
-                    ? '可还原'
-                    : '已有更新记录'
-              }}
-            </p>
-            <code>{{ backup.entryId }}</code>
-            <p>{{ backup.backupPath }}</p>
-          </div>
-          <button
-            :disabled="busy || !!historyError || !backup.canRestore"
-            :aria-label="`还原 ${backup.label}`"
-            @click="restore([backup])"
-          >
-            还原
-          </button>
-        </article>
-      </section>
+      </footer>
     </template>
-  </section>
-  <div v-if="dialog.visible" class="modal-overlay">
+  </div>
+
+  <div v-if="dialog.visible" class="modal-overlay" @click.self="closeDialog">
     <section class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
       <h3 id="confirm-title">{{ dialog.title }}</h3>
-      <p>{{ dialog.message }}</p>
+      <div v-if="reviewItems.length" class="review-content">
+        <p>修改前逐项备份，写入后回读。每项独立完成，不承诺整批原子事务。</p>
+        <ul>
+          <li v-for="draft in reviewItems" :key="draft.rowId">
+            <strong>{{ draft.label }}</strong>
+            <p>{{ STATE_TEXT[draft.expectedState] }} → {{ STATE_TEXT[draft.targetState] }}</p>
+            <p>
+              影响：{{ locationText(draft.locations)
+              }}{{ draft.kind !== 'verb' ? '；整个扩展一起修改' : '' }}
+            </p>
+            <small
+              >{{
+                draft.requiresRestart
+                  ? '需重启资源管理器后检查实际效果。'
+                  : '重新打开实际菜单检查效果。'
+              }}
+              权限：{{
+                draft.id.startsWith('HKLM') ||
+                rows
+                  .find((row) => row.id === draft.rowId)
+                  ?.aliases.some((entry) => entry.blockedBy?.includes('HKLM'))
+                  ? '需要管理员'
+                  : '当前用户'
+              }}；后端将重新检查权限。</small
+            >
+          </li>
+        </ul>
+      </div>
+      <p v-else class="dialog-message">{{ dialog.message }}</p>
       <footer>
-        <button @click="finish(false)">取消</button
-        ><button @click="finish(true)">{{ dialog.confirmText }}</button>
+        <button data-dialog-cancel :disabled="applying" @click="closeDialog">
+          {{ reviewItems.length ? '继续调整' : '取消' }}</button
+        ><button
+          v-if="reviewItems.length"
+          class="primary"
+          :disabled="applying"
+          @click="applyReview"
+        >
+          备份并应用 {{ reviewChanges.length }} 项</button
+        ><button v-else class="primary" @click="finish(true)">{{ dialog.confirmText }}</button>
       </footer>
     </section>
   </div>
 </template>
-
-<style scoped>
-.context-menu-page {
-  height: 100%;
-  box-sizing: border-box;
-  overflow-y: auto;
-  padding: 24px;
-  background: var(--bg-color);
-  color: var(--text-color);
-}
-header,
-.header-actions,
-.filters,
-.toolbar,
-.batch-bar,
-.entry,
-.environment-row,
-.history-title,
-.restart-banner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-header {
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-h2 {
-  margin: 0 0 8px;
-  font-size: 20px;
-}
-p {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-header p {
-  margin: 0;
-}
-.notice,
-.environment {
-  padding: 10px 14px;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  font-size: 12px;
-  line-height: 1.6;
-}
-.environment {
-  margin-top: 12px;
-}
-.environment-row {
-  justify-content: space-between;
-}
-.environment p,
-.hint {
-  margin: 2px 0 0;
-  font-size: 12px;
-}
-.restart-banner {
-  justify-content: space-between;
-  margin-bottom: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--accent-color);
-  border-radius: 8px;
-  font-size: 13px;
-}
-.filters {
-  margin-top: 20px;
-  flex-wrap: wrap;
-}
-input,
-select,
-button {
-  padding: 8px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-color);
-  color: var(--text-color);
-}
-.filters > input {
-  flex: 1;
-  min-width: 170px;
-}
-input[type='checkbox'] {
-  padding: 0;
-  margin: 0;
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent-color);
-}
-.check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  cursor: pointer;
-}
-button {
-  cursor: pointer;
-  white-space: nowrap;
-}
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.toolbar {
-  justify-content: space-between;
-  margin-top: 16px;
-}
-.batch-bar {
-  position: sticky;
-  top: -24px;
-  z-index: 1;
-  flex-wrap: wrap;
-  margin-top: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--accent-color);
-  border-radius: 8px;
-  background: var(--bg-color);
-}
-.group-title {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin: 20px 0 0;
-  padding-bottom: 8px;
-  border-bottom: 2px solid var(--border-color);
-  font-size: 15px;
-}
-.entry {
-  padding: 16px 0;
-  border-bottom: 1px solid var(--border-color);
-}
-.entry-info {
-  min-width: 0;
-  flex: 1;
-}
-.entry-check {
-  align-self: flex-start;
-  margin-top: 4px;
-}
-.entry p,
-code,
-.backup {
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-code {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-.badge {
-  display: inline-block;
-  margin: 4px 0 0 8px;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-.badge.warn {
-  color: var(--danger-color);
-}
-.muted,
-.count {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.state-switch {
-  display: inline-flex;
-}
-.state-switch button {
-  padding: 6px 10px;
-  border-radius: 0;
-  font-size: 12px;
-}
-.state-switch button + button {
-  border-left: none;
-}
-.state-switch button:first-child {
-  border-radius: 6px 0 0 6px;
-}
-.state-switch button:last-child {
-  border-radius: 0 6px 6px 0;
-}
-.state-switch button.active {
-  background: var(--accent-color);
-  border-color: var(--accent-color);
-  color: #fff;
-  opacity: 1;
-}
-.status {
-  min-width: 48px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.restore-history {
-  margin-top: 28px;
-}
-.history-title {
-  justify-content: space-between;
-}
-.error {
-  color: var(--danger-color);
-}
-.empty {
-  padding: 36px 0;
-  text-align: center;
-}
-</style>

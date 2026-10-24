@@ -19,3 +19,6 @@ test-results
 .pnpm-store/*
 _*
 /.sanshu-memory
+
+# 本地 agy 委派快照、会话和验收副本不进入版本控制。
+/.agy-runs/

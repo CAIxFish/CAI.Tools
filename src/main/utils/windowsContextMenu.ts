@@ -20,6 +20,7 @@ import {
 } from '../../shared/windowsContextMenu'
 
 const backupIdPattern = /^\d{13}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const batchIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const recordStates = new Set(['shown', 'extended', 'disabled', 'on', 'off'])
 const verbMarkers = new Set(['LegacyDisable', 'Extended'])
 const DEFAULT_CLASSIC_KEY = `Software\\Classes\\CLSID\\${CLASSIC_MENU_CLSID}`
@@ -455,9 +456,13 @@ function Invoke-Apply {
     $applied = @()
     try {
       $plan = if ($item.kind -eq 'verb') { Get-VerbPlan $item } else { Get-BlockPlan $item }
+      # 草稿不能覆盖其他程序的修改；即使目标已是当前状态，也必须先核对原状态。
+      if ($null -ne $item.expectedState -and [string]$item.expectedState -cne [string]$plan.fromState) {
+        throw ('菜单状态已变化：读取时为 ' + [string]$item.expectedState + '，当前为 ' + [string]$plan.fromState + '。请刷新后重新检查，未备份或修改该项。')
+      }
       if ($plan.changes.Count -eq 0) { $results += @{ id = $item.id; success = $true; changed = $false }; continue }
       $record = @{
-        version = 2; op = $plan.op; backupId = $item.backupId; entryId = $item.id; label = [string]$item.label
+        version = 2; op = $plan.op; backupId = $item.backupId; batchId = $item.batchId; entryId = $item.id; label = [string]$item.label
         createdAt = $item.createdAt; fromState = $plan.fromState; toState = $plan.toState; changes = @($plan.changes)
       }
       # 备份与记录都落盘后才写注册表；任一步失败均不修改菜单。
@@ -539,7 +544,7 @@ function Invoke-Classic {
   $from = if ($info.state) { 'on' } else { 'off' }
   $to = if ($enabled) { 'on' } else { 'off' }
   $record = @{
-    version = 2; op = 'classic-menu'; backupId = $request.backupId; entryId = $request.entryId; label = 'Windows 11 经典右键菜单'
+    version = 2; op = 'classic-menu'; backupId = $request.backupId; batchId = $request.batchId; entryId = $request.entryId; label = 'Windows 11 经典右键菜单'
     createdAt = $request.createdAt; fromState = $from; toState = $to; before = [bool]$info.state; after = $enabled
   }
   Save-Backup $request '' $undo $record
@@ -764,6 +769,12 @@ function normalizeRecord(
     }
   }
   if (raw.version !== 2) invalid()
+  // 批次号仅用于分组展示，绝不参与备份路径的构造。
+  if (
+    raw.batchId !== undefined &&
+    (typeof raw.batchId !== 'string' || !batchIdPattern.test(raw.batchId))
+  )
+    invalid()
   const op = raw.op as ContextMenuRecordOp
   if (
     typeof raw.fromState !== 'string' ||
@@ -778,7 +789,8 @@ function normalizeRecord(
     op,
     label: (raw.label as string) || entryId.split('\\').pop() || entryId,
     fromState: raw.fromState as string,
-    toState: raw.toState as string
+    toState: raw.toState as string,
+    batchId: raw.batchId as string | undefined
   }
   if (op === 'classic-menu') {
     if (
@@ -931,7 +943,18 @@ export class WindowsContextMenuManager {
     if (this.platform !== 'win32') return { success: false, error: '此工具仅支持 Windows。' }
     try {
       const { records, warnings } = await this.loadRecords()
-      return { success: true, backups: records.map((record) => record.backup), warnings }
+      const refresh = await this.readExplorerRefresh()
+      return {
+        success: true,
+        backups: records.map((record) => record.backup),
+        needsRestart:
+          refresh.warnings.length > 0 ||
+          needsExplorerRefresh(
+            records.map((record) => record.backup),
+            refresh.restartedAt
+          ),
+        warnings: [...warnings, ...refresh.warnings]
+      }
     } catch (error) {
       return { success: false, error: String(error) }
     }
@@ -982,8 +1005,8 @@ export class WindowsContextMenuManager {
   }
 
   /**
-   * 批量设置菜单项状态；每项单独备份和记录，失败项不影响其他项。
-   * @param changes 菜单项标识与目标状态列表
+   * 批量设置菜单项状态；逐项核对预期原状态、备份及记录，失败项不影响其他项。
+   * @param changes 菜单项标识、目标状态与可选的预期原状态列表
    * @returns 整体结果及逐项结果
    */
   async apply(changes: unknown): Promise<ContextMenuResult> {
@@ -995,9 +1018,14 @@ export class WindowsContextMenuManager {
     const items: Array<Record<string, unknown>> = []
     const ids = new Set<string>()
     for (const change of changes) {
-      const { id, state, label } = (change || {}) as Record<string, unknown>
+      const { id, state, label, expectedState } = (change || {}) as Record<string, unknown>
       const parsed = parseContextMenuId(id)
-      if (!parsed || !supportsState(parsed.kind, state) || ids.has(id as string)) {
+      if (
+        !parsed ||
+        !supportsState(parsed.kind, state) ||
+        (expectedState !== undefined && !supportsState(parsed.kind, expectedState)) ||
+        ids.has(id as string)
+      ) {
         return { success: false, error: '无效的菜单项或状态。' }
       }
       ids.add(id as string)
@@ -1006,13 +1034,20 @@ export class WindowsContextMenuManager {
         kind: parsed.kind,
         clsid: parsed.clsid,
         state: state as ContextMenuState,
+        expectedState: expectedState as ContextMenuState | undefined,
         // eslint-disable-next-line no-control-regex
         label: typeof label === 'string' ? label.replace(/[\x00-\x1f]/g, ' ').slice(0, 120) : ''
       })
     }
     return this.withWriteLock(async () => {
       await this.assertHistoryHealthy()
-      const prepared = items.map((item, index) => ({ ...item, ...this.allocateBackup(index) }))
+      // 批次标识由主进程生成，调用方不能指定历史分组或任何持久化路径。
+      const batchId = randomUUID()
+      const prepared = items.map((item, index) => ({
+        ...item,
+        ...this.allocateBackup(index),
+        batchId
+      }))
       const timeout = Math.min(30_000 + prepared.length * 1_500, 330_000)
       const result = await this.execute(
         this.request({ action: 'apply', changes: prepared }),
@@ -1106,25 +1141,102 @@ export class WindowsContextMenuManager {
     if (typeof enabled !== 'boolean') return { success: false, error: '无效的经典菜单状态。' }
     return this.withWriteLock(async () => {
       await this.assertHistoryHealthy()
+      const batchId = randomUUID()
       return this.execute(
         this.request({
           action: 'classic',
           enabled,
           entryId: CLASSIC_MENU_ENTRY_ID,
-          ...this.allocateBackup(0)
+          ...this.allocateBackup(0),
+          batchId
         })
       )
     })
   }
 
   /**
-   * 重启资源管理器使菜单修改立即生效；与注册表写入互斥。
+   * 读取最近一次已确认完成的资源管理器重启时间。
+   * @returns 重启时间及状态文件损坏警告
+   */
+  private async readExplorerRefresh(): Promise<{ restartedAt?: string; warnings: string[] }> {
+    const file = path.join(this.backupDirectory, 'explorer-refresh.state')
+    try {
+      const raw: unknown = JSON.parse(await readFile(file, 'utf8'))
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('格式无效')
+      const record = raw as Record<string, unknown>
+      if (
+        record.version !== 1 ||
+        typeof record.restartedAt !== 'string' ||
+        !Number.isFinite(Date.parse(record.restartedAt))
+      ) {
+        throw new Error('格式无效')
+      }
+      return { restartedAt: record.restartedAt, warnings: [] }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { warnings: [] }
+      // 状态不可信时保守保留提示，不能把损坏文件解释成已经刷新。
+      return { warnings: ['资源管理器刷新状态无法读取，已保留待刷新提示。请重新确认刷新。'] }
+    }
+  }
+
+  /**
+   * 在资源管理器成功重启后原子记录时间，供后续插件会话判断生效状态。
+   * @returns 保存完成后的 Promise
+   * @throws 状态无法持久化时抛错，由调用方区分已经发生的重启与记录失败
+   */
+  private async saveExplorerRefresh(): Promise<void> {
+    await mkdir(this.backupDirectory, { recursive: true })
+    const destination = path.join(this.backupDirectory, 'explorer-refresh.state')
+    const temporary = path.join(this.backupDirectory, `explorer-refresh.${randomUUID()}.tmp`)
+    try {
+      await writeFile(
+        temporary,
+        JSON.stringify({ version: 1, restartedAt: new Date().toISOString() }),
+        { encoding: 'utf8', flag: 'wx', flush: true }
+      )
+      await rename(temporary, destination)
+    } finally {
+      await rm(temporary, { force: true }).catch(() => undefined)
+    }
+  }
+
+  /**
+   * 请求重启资源管理器并记录完成时间；与写入互斥，不代表已验证实际菜单效果。
    * @returns 重启结果
    */
   async restartExplorer(): Promise<ContextMenuResult> {
     if (this.platform !== 'win32') return { success: false, error: '此工具仅支持 Windows。' }
-    return this.withWriteLock(() =>
-      this.execute(this.request({ action: 'restart-explorer' }), 30_000)
-    )
+    return this.withWriteLock(async () => {
+      const result = await this.execute(this.request({ action: 'restart-explorer' }), 30_000)
+      if (!result.success) return result
+      try {
+        // 只有固定脚本确认成功后才记录刷新，失败或超时不能伪造刷新时间。
+        await this.saveExplorerRefresh()
+        return { ...result, needsRestart: false }
+      } catch (error) {
+        return {
+          ...result,
+          success: false,
+          needsRestart: true,
+          error: `资源管理器已重启，但刷新状态保存失败。请重试刷新。${String(error)}`
+        }
+      }
+    })
   }
+}
+
+/**
+ * 根据扩展和经典菜单的修改及撤销记录判断是否仍待刷新。
+ * @param records 已校验的修改记录
+ * @param restartedAt 最近一次成功重启的时间；缺失表示从未确认刷新
+ * @returns 是否存在重启之后发生的修改或还原
+ */
+function needsExplorerRefresh(records: ContextMenuBackup[], restartedAt?: string): boolean {
+  const refreshTime = restartedAt ? Date.parse(restartedAt) : Number.NEGATIVE_INFINITY
+  return records.some((record) => {
+    if (record.op !== 'block' && record.op !== 'classic-menu') return false
+    if (Date.parse(record.createdAt) > refreshTime) return true
+    // 扩展和经典菜单的还原也需要刷新；普通命令不参与该判断。
+    return !!record.restoredAt && Date.parse(record.restoredAt) > refreshTime
+  })
 }

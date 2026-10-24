@@ -67,6 +67,8 @@ export interface ContextMenuChange {
   id: string
   state: ContextMenuState
   label?: string
+  /** 本次草稿读取到的原状态；后端在备份及写入前重新核对。 */
+  expectedState?: ContextMenuState
 }
 
 export interface ContextMenuItemResult {
@@ -86,6 +88,8 @@ export interface ContextMenuResult {
   backups?: ContextMenuBackup[]
   warnings?: string[]
   results?: ContextMenuItemResult[]
+  /** 是否存在尚未通过成功重启资源管理器刷新的扩展或经典菜单修改。 */
+  needsRestart?: boolean
 }
 
 export type ContextMenuRecordOp = 'verb-state' | 'block' | 'classic-menu'
@@ -101,6 +105,8 @@ export interface ContextMenuBackup {
   toState: string
   restoredAt?: string
   canRestore?: boolean
+  /** 同一次应用产生的修改共享该标识；旧记录可能没有。 */
+  batchId?: string
 }
 
 export interface ParsedContextMenuId {

@@ -1,0 +1,656 @@
+<style>
+  #cm-design {
+    --cm-bg: light-dark(#fafafa, #202124);
+    --cm-surface: light-dark(#ffffff, #282a2d);
+    --cm-text: light-dark(#25262a, #ededee);
+    --cm-muted: light-dark(#656971, #b2b7c0);
+    --cm-line: light-dark(#e4e6e9, #41444b);
+    --cm-fill: light-dark(#f0f2f5, #33363d);
+    --cm-accent: light-dark(#285bc5, #a6c3ff);
+    --cm-accent-bg: light-dark(#edf3ff, #26374f);
+    --cm-warn: light-dark(#7c5508, #f0ce84);
+    --cm-warn-bg: light-dark(#fff8e7, #3c3322);
+    font:
+      14px/1.55 'Segoe UI',
+      'Microsoft YaHei',
+      sans-serif;
+    color: var(--cm-text);
+    color-scheme: light dark;
+    background: var(--cm-bg);
+    border: 1px solid var(--cm-line);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  #cm-design * {
+    box-sizing: border-box;
+  }
+  #cm-design [hidden] {
+    display: none !important;
+  }
+  #cm-design button,
+  #cm-design select,
+  #cm-design input {
+    font: inherit;
+    color: inherit;
+    max-width: 100%;
+  }
+  #cm-design button,
+  #cm-design select {
+    background: var(--cm-surface);
+    border: 1px solid var(--cm-line);
+    border-radius: 7px;
+    padding: 6px 11px;
+    min-height: 34px;
+  }
+  #cm-design button:disabled,
+  #cm-design select:disabled {
+    opacity: 0.55;
+  }
+  #cm-design button.cm-primary {
+    background: var(--cm-accent);
+    color: light-dark(#ffffff, #172c50);
+    border-color: var(--cm-accent);
+  }
+  #cm-design button.cm-quiet {
+    border-color: transparent;
+    background: transparent;
+    color: var(--cm-muted);
+  }
+  #cm-design h2,
+  #cm-design h3,
+  #cm-design p {
+    margin: 0;
+  }
+  #cm-design h2 {
+    font-size: 20px;
+    font-weight: 500;
+  }
+  #cm-design h3 {
+    font-size: 15px;
+    font-weight: 500;
+  }
+  #cm-design small {
+    font-size: 12px;
+    color: var(--cm-muted);
+  }
+  #cm-design .cm-head {
+    padding: 22px 24px 14px;
+  }
+  #cm-design .cm-topline {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+    padding-right: 70px;
+    margin-bottom: 4px;
+  }
+  #cm-design .cm-tag {
+    font-size: 11px;
+    color: var(--cm-muted);
+    border: 1px solid var(--cm-line);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+  #cm-design .cm-tabs {
+    display: flex;
+    gap: 22px;
+    border-bottom: 1px solid var(--cm-line);
+    padding: 0 24px;
+  }
+  #cm-design .cm-tabs button {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 10px 0;
+    color: var(--cm-muted);
+    border-bottom: 2px solid transparent;
+  }
+  #cm-design .cm-tabs button[aria-current='page'] {
+    border-bottom-color: var(--cm-accent);
+    color: var(--cm-text);
+  }
+  #cm-design .cm-content {
+    padding: 20px 24px;
+  }
+  #cm-design .cm-search {
+    width: 100%;
+    padding: 9px 12px;
+    background: var(--cm-surface);
+    border: 1px solid var(--cm-line);
+    border-radius: 8px;
+  }
+  #cm-design .cm-locations {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    align-items: center;
+  }
+  #cm-design .cm-locations button {
+    background: transparent;
+    border-color: transparent;
+    min-height: 30px;
+    padding: 4px 10px;
+  }
+  #cm-design .cm-locations button[aria-pressed='true'] {
+    color: var(--cm-accent);
+    background: var(--cm-accent-bg);
+  }
+  #cm-design .cm-summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 17px 0 7px;
+    color: var(--cm-muted);
+    font-size: 12px;
+  }
+  #cm-design .cm-group {
+    margin-top: 9px;
+  }
+  #cm-design .cm-group-title {
+    padding: 8px 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 500;
+  }
+  #cm-design .cm-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 0;
+    border-top: 1px solid var(--cm-line);
+  }
+  #cm-design .cm-row p {
+    overflow-wrap: anywhere;
+  }
+  #cm-design .cm-row small {
+    display: block;
+    margin-top: 2px;
+  }
+  #cm-design .cm-pending {
+    display: block;
+    color: var(--cm-accent);
+    font-size: 12px;
+    margin-top: 3px;
+  }
+  #cm-design .cm-details {
+    background: var(--cm-fill);
+    border-radius: 7px;
+    padding: 12px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    margin-bottom: 8px;
+  }
+  #cm-design .cm-details p + p {
+    margin-top: 5px;
+  }
+  #cm-design .cm-bottom {
+    border-top: 1px solid var(--cm-line);
+    padding: 13px 24px;
+    background: var(--cm-surface);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  #cm-design .cm-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  #cm-design .cm-review {
+    margin: 0 24px 20px;
+    padding: 16px;
+    border: 1px solid var(--cm-line);
+    border-radius: 9px;
+    background: var(--cm-surface);
+  }
+  #cm-design .cm-review ul {
+    padding-left: 20px;
+    margin: 12px 0;
+    overflow-wrap: anywhere;
+  }
+  #cm-design .cm-review li {
+    margin-bottom: 8px;
+  }
+  #cm-design .cm-notice {
+    margin-top: 12px;
+    padding: 11px 13px;
+    border-radius: 8px;
+    color: var(--cm-warn);
+    background: var(--cm-warn-bg);
+    font-size: 12px;
+  }
+  #cm-design .cm-history-row {
+    border-top: 1px solid var(--cm-line);
+    padding: 13px 0;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: center;
+  }
+  #cm-design .cm-space {
+    margin-top: 16px;
+  }
+  #cm-design .cm-status {
+    padding: 0 24px 13px;
+    font-size: 12px;
+    color: var(--cm-accent);
+  }
+  #cm-design .cm-settings-item {
+    padding: 17px 0;
+    border-bottom: 1px solid var(--cm-line);
+  }
+  @media (max-width: 520px) {
+    #cm-design .cm-head,
+    #cm-design .cm-content {
+      padding: 16px;
+    }
+    #cm-design .cm-tabs {
+      padding: 0 16px;
+    }
+    #cm-design .cm-topline {
+      padding-right: 0;
+    }
+    #cm-design .cm-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+    }
+    #cm-design .cm-row .cm-info {
+      grid-column: 1/-1;
+    }
+    #cm-design .cm-row select {
+      width: 100%;
+    }
+    #cm-design .cm-bottom {
+      padding: 12px 16px;
+    }
+    #cm-design .cm-review {
+      margin: 0 16px 16px;
+    }
+  }
+  @media (pointer: coarse) {
+    #cm-design button,
+    #cm-design select,
+    #cm-design .cm-locations button {
+      min-height: 44px;
+    }
+  }
+</style>
+<div id="cm-design" aria-label="右键菜单管理交互原型">
+  <div class="cm-head">
+    <div class="cm-topline">
+      <h2>右键菜单管理</h2>
+      <span class="cm-tag">交互原型 · 示例数据</span>
+    </div>
+    <small>按软件整理不常用的菜单，每次修改都有记录。</small>
+  </div>
+  <nav class="cm-tabs" aria-label="右键菜单管理页面">
+    <button type="button" data-page="organize" aria-current="page">菜单整理</button>
+    <button type="button" data-page="history">修改记录 <span id="cm-history-count"></span></button>
+    <button type="button" data-page="settings">菜单设置</button>
+  </nav>
+  <section class="cm-content" data-panel="organize" aria-label="菜单整理">
+    <input
+      class="cm-search"
+      id="cm-search"
+      type="search"
+      aria-label="搜索菜单名称或软件"
+      placeholder="搜索菜单名称或软件"
+    />
+    <div class="cm-locations" aria-label="适用位置">
+      <button type="button" data-location="全部" aria-pressed="true">全部</button>
+      <button type="button" data-location="文件" aria-pressed="false">文件</button>
+      <button type="button" data-location="文件夹" aria-pressed="false">文件夹</button>
+      <button type="button" data-location="空白处" aria-pressed="false">空白处</button>
+    </div>
+    <div class="cm-summary">
+      <span id="cm-list-count"></span
+      ><label><input id="cm-show-system" type="checkbox" /> 查看系统组件</label>
+    </div>
+    <div id="cm-list"></div>
+    <div class="cm-notice" id="cm-refresh-note" hidden>
+      示例修改已写入并回读。扩展屏蔽仍需重启资源管理器后检查效果，可稍后处理。
+    </div>
+  </section>
+  <section class="cm-content" data-panel="history" aria-label="修改记录" hidden>
+    <h3>本次应用</h3>
+    <small>撤销恢复到修改前状态；真实系统中，外部修改会阻止覆盖。</small>
+    <div id="cm-history" class="cm-space"></div>
+  </section>
+  <section class="cm-content" data-panel="settings" aria-label="菜单设置" hidden>
+    <div class="cm-settings-item">
+      <h3>Windows 原生菜单设置</h3>
+      <p class="cm-space">部分新版系统已提供自定义设置。</p>
+      <small>接入后检测本机能力，确认可用才展示打开入口。</small>
+    </div>
+    <div class="cm-settings-item">
+      <h3>经典菜单兼容设置</h3>
+      <p class="cm-space">根据系统版本与验证结果提供。</p>
+      <small>需要说明对新式扩展的影响；注册表开关不等于实际菜单已经改变。</small>
+    </div>
+    <div class="cm-settings-item">
+      <h3>资源管理器</h3>
+      <p class="cm-space">修改后按需提示刷新，由你决定何时重启。</p>
+      <small>实际操作前说明文件夹窗口关闭与文件操作可能中断。</small>
+    </div>
+  </section>
+  <div class="cm-bottom" id="cm-draft-bar">
+    <span id="cm-draft-summary"><small>调整状态后，统一检查并应用</small></span>
+    <div class="cm-actions">
+      <button type="button" id="cm-discard" class="cm-quiet" hidden>放弃调整</button
+      ><button type="button" id="cm-review-button" class="cm-primary" disabled>检查并应用</button>
+    </div>
+  </div>
+  <section class="cm-review" id="cm-review" aria-label="检查待应用修改" hidden>
+    <h3>检查这次修改</h3>
+    <ul id="cm-review-list"></ul>
+    <small>真实操作需先成功备份，再写入并回读；每项单独报告结果。</small>
+    <div class="cm-actions cm-space">
+      <button type="button" id="cm-cancel">继续调整</button
+      ><button type="button" id="cm-apply" class="cm-primary">模拟备份并应用</button>
+    </div>
+  </section>
+  <p class="cm-status" id="cm-status" role="status" aria-live="polite">
+    所有交互仅作用于示例数据，不修改 Windows。
+  </p>
+</div>
+<script>
+  ;(() => {
+    const root = document.getElementById('cm-design')
+    const entries = [
+      {
+        id: 'editor',
+        app: 'Visual Studio Code',
+        name: '通过 Code 打开',
+        locations: ['文件', '文件夹'],
+        state: '启用',
+        kind: '命令',
+        scope: '当前用户',
+        detail: '示例普通菜单命令；按注册单元修改。'
+      },
+      {
+        id: 'zip',
+        app: '7-Zip',
+        name: '7-Zip 菜单扩展',
+        locations: ['文件', '文件夹', '空白处'],
+        state: '启用',
+        kind: '扩展',
+        scope: '当前用户屏蔽',
+        detail: '示例扩展；隐藏会同时影响以上 3 处，可能包含多个子菜单。'
+      },
+      {
+        id: 'git',
+        app: 'Git',
+        name: 'Git Bash Here',
+        locations: ['文件夹', '空白处'],
+        state: '启用',
+        kind: '命令',
+        scope: '当前用户',
+        detail: '示例普通菜单命令；支持仅按住 Shift 时显示。'
+      },
+      {
+        id: 'git-admin',
+        app: 'Git',
+        name: 'Git GUI Here',
+        locations: ['文件夹'],
+        state: '启用',
+        kind: '命令',
+        scope: '所有用户',
+        locked: true,
+        detail: '示例所有用户注册项；当前权限只读，需要以管理员身份运行。'
+      },
+      {
+        id: 'system',
+        app: 'Windows 组件',
+        name: '示例系统菜单项',
+        locations: ['文件夹'],
+        state: '启用',
+        kind: '命令',
+        scope: '系统组件',
+        locked: true,
+        system: true,
+        detail: '首版默认保护，不提供系统组件批量修改。'
+      }
+    ]
+    let draft = {}
+    let history = []
+    let location = '全部'
+    let page = 'organize'
+    let refreshNeeded = false
+    let showDetails = new Set()
+    const labels = { 启用: '已启用', 隐藏: '已隐藏', 仅Shift: '仅 Shift 时显示' }
+    /**
+     * 将示例文本转换为安全的 HTML 文本。
+     * @param {string} value 要显示的文本。
+     * @returns {string} 转义后的文本。
+     */
+    function escapeText(value) {
+      return String(value).replace(
+        /[&<>"']/g,
+        (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]
+      )
+    }
+    /**
+     * 根据当前搜索与位置筛选示例项目。
+     * @returns {Array<object>} 当前可见项目。
+     */
+    function visibleEntries() {
+      const query = root.querySelector('#cm-search').value.trim().toLowerCase()
+      return entries.filter(
+        (entry) =>
+          (!entry.system || root.querySelector('#cm-show-system').checked) &&
+          (location === '全部' || entry.locations.includes(location)) &&
+          (entry.name + entry.app).toLowerCase().includes(query)
+      )
+    }
+    /**
+     * 保存原型选择，便于对话内恢复；不包含系统数据。
+     * @returns {void} 无返回值。
+     */
+    function remember() {
+      // 主机缺少状态能力时仍保持完整的本地演示。
+      if (window.openai?.setWidgetState)
+        window.openai
+          .setWidgetState({
+            modelContent: { design: '右键菜单管理', page, location },
+            privateContent: {
+              draft,
+              history,
+              states: entries.map((entry) => [entry.id, entry.state]),
+              refreshNeeded,
+              query: root.querySelector('#cm-search').value,
+              showSystem: root.querySelector('#cm-show-system').checked
+            }
+          })
+          .catch(() => {})
+    }
+    /**
+     * 绘制分组列表、草稿数量和历史记录。
+     * @returns {void} 无返回值。
+     */
+    function render() {
+      const items = visibleEntries()
+      const apps = [...new Set(items.map((entry) => entry.app))]
+      // 状态选择只调整草稿，不触发任何系统写入。
+      root.querySelector('#cm-list-count').textContent = `当前 ${items.length} 项 · 按软件分组`
+      root.querySelector('#cm-list').innerHTML = apps.length
+        ? apps
+            .map(
+              (app) =>
+                `<section class="cm-group"><div class="cm-group-title">${escapeText(app)}<small>${items.filter((entry) => entry.app === app).length} 项</small></div>${items
+                  .filter((entry) => entry.app === app)
+                  .map(
+                    (entry) =>
+                      `<div class="cm-row"><div class="cm-info"><p>${escapeText(entry.name)}</p><small>${escapeText(entry.locations.join('、'))} · ${escapeText(entry.scope)}${entry.locked ? ' · ' + (entry.system ? '默认保护' : '需管理员权限') : ''}</small>${entry.kind === '扩展' ? '<small>隐藏整个扩展，同时影响以上 3 处</small>' : ''}${draft[entry.id] ? `<span class="cm-pending">待应用：${labels[entry.state]} → ${labels[draft[entry.id]]}</span>` : ''}</div><select aria-label="${escapeText(entry.name)}的状态" data-state="${entry.id}" ${entry.locked ? 'disabled' : ''}>${(entry.kind === '扩展' ? ['启用', '隐藏'] : ['启用', '仅Shift', '隐藏']).map((state) => `<option value="${state}" ${(draft[entry.id] || entry.state) === state ? 'selected' : ''}>${labels[state]}</option>`).join('')}</select><button type="button" class="cm-quiet" data-detail="${entry.id}" aria-expanded="${showDetails.has(entry.id)}">详情</button></div>${showDetails.has(entry.id) ? `<div class="cm-details"><p>${escapeText(entry.detail)}</p><p>管理方式：${entry.kind === '扩展' ? '按 CLSID 屏蔽整个扩展' : '修改该命令的启用标记'}。</p><p>当前状态：${labels[entry.state]}。启用不保证实际菜单一定出现。</p></div>` : ''}`
+                  )
+                  .join('')}</section>`
+            )
+            .join('')
+        : '<p class="cm-space">当前筛选没有匹配项，可调整位置或搜索词。</p>'
+      const ids = Object.keys(draft)
+      const hiddenCount = ids.filter((id) => !items.some((entry) => entry.id === id)).length
+      root.querySelector('#cm-draft-summary').textContent = ids.length
+        ? `待应用 ${ids.length} 项${hiddenCount ? `（${hiddenCount} 项在当前筛选外）` : ''}`
+        : '调整状态后，统一检查并应用'
+      root.querySelector('#cm-discard').hidden = !ids.length
+      root.querySelector('#cm-review-button').disabled = !ids.length
+      root.querySelector('#cm-draft-bar').hidden = page !== 'organize'
+      root.querySelector('#cm-refresh-note').hidden = !refreshNeeded
+      root.querySelector('#cm-history-count').textContent = history.length
+        ? `(${history.length})`
+        : ''
+      root.querySelector('#cm-history').innerHTML = history.length
+        ? history
+            .map(
+              (record) =>
+                `<div class="cm-history-row"><div><p>${escapeText(record.name)}</p><small>${labels[record.from]} → ${labels[record.to]} · ${record.restored ? '已撤销' : '本次模拟应用'}</small></div><button type="button" data-undo="${record.id}" ${record.restored ? 'disabled' : ''}>${record.restored ? '已撤销' : '模拟撤销'}</button></div>`
+            )
+            .join('')
+        : '<p>暂无修改记录。应用示例修改后可在这里撤销。</p>'
+      root.querySelectorAll('[data-page]').forEach((button) => {
+        if (button.dataset.page === page) button.setAttribute('aria-current', 'page')
+        else button.removeAttribute('aria-current')
+      })
+      root.querySelectorAll('[data-panel]').forEach((panel) => {
+        panel.hidden = panel.dataset.panel !== page
+      })
+      root
+        .querySelectorAll('[data-location]')
+        .forEach((button) =>
+          button.setAttribute('aria-pressed', String(button.dataset.location === location))
+        )
+    }
+    /**
+     * 从受控主机状态中恢复原型数据。
+     * @param {object} saved 保存的原型状态。
+     * @returns {void} 无返回值。
+     */
+    function hydrate(saved) {
+      if (!saved?.privateContent) return
+      const data = saved.privateContent
+      // 仅接受已知标识和已定义的原型状态。
+      draft = Object.fromEntries(
+        Object.entries(data.draft || {}).filter(
+          ([id, state]) =>
+            entries.some((entry) => entry.id === id && !entry.locked) && labels[state]
+        )
+      )
+      if (Array.isArray(data.states))
+        data.states.forEach(([id, state]) => {
+          const entry = entries.find((item) => item.id === id)
+          if (entry && labels[state]) entry.state = state
+        })
+      history = Array.isArray(data.history)
+        ? data.history
+            .slice(0, 30)
+            .filter(
+              (record) =>
+                entries.some((entry) => entry.id === record.entryId) &&
+                labels[record.from] &&
+                labels[record.to]
+            )
+        : []
+      page = ['organize', 'history', 'settings'].includes(saved.modelContent?.page)
+        ? saved.modelContent.page
+        : 'organize'
+      location = ['全部', '文件', '文件夹', '空白处'].includes(saved.modelContent?.location)
+        ? saved.modelContent.location
+        : '全部'
+      refreshNeeded = Boolean(data.refreshNeeded)
+      root.querySelector('#cm-search').value = typeof data.query === 'string' ? data.query : ''
+      root.querySelector('#cm-show-system').checked = Boolean(data.showSystem)
+    }
+    root.addEventListener('change', (event) => {
+      const id = event.target.dataset.state
+      if (id) {
+        const entry = entries.find((item) => item.id === id)
+        if (!entry || entry.locked) return
+        // 改回原状态时撤销草稿，避免产生无效变更。
+        if (event.target.value === entry.state) delete draft[id]
+        else draft[id] = event.target.value
+        root.querySelector('#cm-review').hidden = true
+      }
+      render()
+      remember()
+    })
+    root.querySelector('#cm-search').addEventListener('input', () => {
+      render()
+      remember()
+    })
+    root.addEventListener('click', (event) => {
+      const button = event.target.closest('button')
+      if (!button) return
+      if (button.dataset.page) {
+        page = button.dataset.page
+        root.querySelector('#cm-review').hidden = true
+      }
+      if (button.dataset.location) location = button.dataset.location
+      if (button.dataset.detail) {
+        const id = button.dataset.detail
+        if (showDetails.has(id)) showDetails.delete(id)
+        else showDetails.add(id)
+      }
+      if (button.id === 'cm-discard') {
+        draft = {}
+        root.querySelector('#cm-review').hidden = true
+      }
+      if (button.id === 'cm-review-button') {
+        root.querySelector('#cm-review-list').innerHTML = Object.entries(draft)
+          .map(([id, state]) => {
+            const entry = entries.find((item) => item.id === id)
+            return `<li>${escapeText(entry.name)}：${labels[entry.state]} → ${labels[state]}<br><small>影响：${escapeText(entry.locations.join('、'))}${entry.kind === '扩展' ? '；整个扩展一起修改，需刷新资源管理器' : '；修改后重新打开实际菜单检查'}</small></li>`
+          })
+          .join('')
+        root.querySelector('#cm-review').hidden = false
+      }
+      if (button.id === 'cm-cancel') root.querySelector('#cm-review').hidden = true
+      if (button.id === 'cm-apply') {
+        // 仅模拟结果与历史；不调用宿主或系统写入 API。
+        Object.entries(draft).forEach(([id, state]) => {
+          const entry = entries.find((item) => item.id === id)
+          history = history.filter((record) => record.entryId !== id)
+          history.unshift({
+            id: 'record-' + id,
+            entryId: id,
+            name: entry.name,
+            from: entry.state,
+            to: state,
+            restored: false
+          })
+          entry.state = state
+          if (entry.kind === '扩展') refreshNeeded = true
+        })
+        const count = Object.keys(draft).length
+        draft = {}
+        root.querySelector('#cm-review').hidden = true
+        root.querySelector('#cm-status').textContent =
+          `已模拟应用 ${count} 项，可到「修改记录」撤销。Windows 未被修改。`
+      }
+      if (button.dataset.undo) {
+        const record = history.find((item) => item.id === button.dataset.undo)
+        if (!record || record.restored) return
+        entries.find((entry) => entry.id === record.entryId).state = record.from
+        delete draft[record.entryId]
+        record.restored = true
+        root.querySelector('#cm-status').textContent =
+          `已模拟撤销「${record.name}」，恢复为${labels[record.from]}。Windows 未被修改。`
+      }
+      render()
+      remember()
+    })
+    hydrate(window.openai?.widgetState)
+    render()
+    window.addEventListener('openai:set_globals', (event) => {
+      if (event.detail?.globals?.widgetState) {
+        hydrate(event.detail.globals.widgetState)
+        render()
+      }
+    })
+  })()
+</script>

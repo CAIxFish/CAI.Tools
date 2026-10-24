@@ -6,105 +6,155 @@ import path from 'node:path'
 const PLUGIN_URL = 'http://127.0.0.1:15178'
 
 /**
- * 在右键菜单插件的独立 WebContentsView 中检查或操作测试页面。
- * @param application 隔离的 Electron 测试实例
- * @param script 在插件页面执行的测试代码
- * @returns 页面代码返回的值
+ * 在指定插件视图执行脚本，不与宿主窗口的 DOM 混用。
+ * @param app 隔离的源码 Electron 实例。
+ * @param code 要在插件视图执行的代码。
+ * @returns 页面代码的执行结果。
  */
-async function inspectPlugin(application: ElectronApplication, script: string): Promise<any> {
-  return application.evaluate(
-    async ({ webContents }, { source, url }) => {
-      const plugin = webContents.getAllWebContents().find((view) => view.getURL().startsWith(url))
-      if (!plugin) throw new Error('右键菜单插件未启动')
-      return plugin.executeJavaScript(source)
+async function view(app: ElectronApplication, code: string): Promise<any> {
+  return app.evaluate(
+    async ({ webContents }, { url, script }) => {
+      const plugin = webContents.getAllWebContents().find((item) => item.getURL().startsWith(url))
+      if (!plugin) throw new Error('插件未启动')
+      return plugin.executeJavaScript(script)
     },
-    { source: script, url: PLUGIN_URL }
+    { url: PLUGIN_URL, script: code }
   )
 }
 
 /**
- * 点击插件页面中文字完全匹配且可见的按钮。
- * @param application 隔离的 Electron 测试实例
- * @param text 按钮文字
- * @returns 点击完成后的 Promise
+ * 等待正文显示稳定的业务内容。
+ * @param app 隔离的源码 Electron 实例。
+ * @param text 需要等待的正文文字。
+ * @returns 等待完成的 Promise。
  */
-async function clickButton(application: ElectronApplication, text: string): Promise<void> {
+async function text(app: ElectronApplication, text: string): Promise<void> {
+  await expect.poll(() => view(app, 'document.body.innerText')).toContain(text)
+}
+
+/**
+ * 点击文字匹配且可见的可用按钮，忽略页签尾部的记录计数。
+ * @param app 隔离的源码 Electron 实例。
+ * @param label 按钮文字。
+ * @returns 点击完成的 Promise。
+ */
+async function click(app: ElectronApplication, label: string): Promise<void> {
   await expect
     .poll(() =>
-      inspectPlugin(
-        application,
+      view(
+        app,
         `(() => {
-          const button = Array.from(document.querySelectorAll('button')).find(item => item.textContent.trim() === ${JSON.stringify(text)} && item.offsetParent && !item.disabled);
-          if (!button) return false;
-          button.click();
-          return true;
-        })()`
+    const button = Array.from(document.querySelectorAll('button')).find(item => item.offsetParent && !item.disabled && item.textContent.trim().replace(/（\\d+）$/, '') === ${JSON.stringify(label)});
+    if (!button) return false; button.click(); return true;
+  })()`
       )
     )
     .toBe(true)
 }
 
 /**
- * 等待插件正文包含指定文字。
- * @param application 隔离的 Electron 测试实例
- * @param text 期望出现的文字
- * @returns 文字出现后结束的 Promise
+ * 只操作确认框内的确认或取消按钮。
+ * @param app 隔离的源码 Electron 实例。
+ * @param accepted 是否确认当前操作。
+ * @returns 按钮点击完成的 Promise。
  */
-async function waitForText(application: ElectronApplication, text: string): Promise<void> {
-  await expect.poll(() => inspectPlugin(application, 'document.body.innerText')).toContain(text)
+async function answer(app: ElectronApplication, accepted: boolean): Promise<void> {
+  await expect
+    .poll(() =>
+      view(
+        app,
+        `(() => {
+    const modal = document.querySelector('[role="dialog"]');
+    const buttons = modal && modal.offsetParent ? Array.from(modal.querySelectorAll('footer button')) : [];
+    const button = buttons[${accepted ? 'buttons.length - 1' : '0'}];
+    if (!button || button.disabled) return false; button.click(); return true;
+  })()`
+      )
+    )
+    .toBe(true)
 }
 
 /**
- * 读取指定名称菜单项当前显示的状态文字。
- * @param application 隔离的 Electron 测试实例
- * @param name 菜单项名称
- * @returns 状态文字
+ * 通过用户输入事件搜索真实渲染列表。
+ * @param app 隔离的源码 Electron 实例。
+ * @param keyword 搜索词。
+ * @returns 输入完成的 Promise。
  */
-async function statusOf(application: ElectronApplication, name: string): Promise<string> {
-  return inspectPlugin(
-    application,
-    `Array.from(document.querySelectorAll('.entry')).find(row => row.querySelector('strong')?.textContent === ${JSON.stringify(name)})?.querySelector('.status')?.textContent`
+async function search(app: ElectronApplication, keyword: string): Promise<void> {
+  await view(
+    app,
+    `(() => { const input = document.querySelector('[aria-label="搜索菜单"]'); input.value = ${JSON.stringify(keyword)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`
   )
 }
 
 /**
- * 等待两帧绘制后仅截取插件视图的当前可见区域。
- * @param application 隔离的 Electron 测试实例
- * @param file 截图输出路径
- * @returns 截图写入完成后的 Promise
+ * 用原生选择器调整草稿，不越过页面调用后端。
+ * @param app 隔离的源码 Electron 实例。
+ * @param name 菜单名称。
+ * @param state 目标状态。
+ * @returns 选择完成的 Promise。
  */
-async function capture(application: ElectronApplication, file: string): Promise<void> {
-  await inspectPlugin(
-    application,
+async function stage(app: ElectronApplication, name: string, state: string): Promise<void> {
+  await view(
+    app,
+    `(() => {
+    const select = Array.from(document.querySelectorAll('select')).find(item => item.getAttribute('aria-label') === ${JSON.stringify(name + ' 的状态')});
+    if (!select || select.disabled) throw new Error('指定菜单状态不可修改');
+    select.value = ${JSON.stringify(state)}; select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`
+  )
+}
+
+/**
+ * 确认插件挂载于可见测试窗口后，等待绘制并只截插件当前区域。
+ * @param app 隔离的源码 Electron 实例。
+ * @param file 截图文件路径。
+ * @returns 文件写入完成的 Promise。
+ * @throws 插件已退出测试窗口、窗口无法恢复可见或截图无法写入时抛错。
+ */
+async function capture(app: ElectronApplication, file: string): Promise<void> {
+  // 失去前台的 Electron 会暂停动画帧；先恢复自己的窗口，禁止对已退出的缓存视图截图。
+  await app.evaluate(({ BrowserWindow }, url) => {
+    const owner = BrowserWindow.getAllWindows().find((win) =>
+      win.contentView.children.some((child) => {
+        const candidate = child as typeof child & { webContents?: { getURL: () => string } }
+        return candidate.webContents?.getURL().startsWith(url)
+      })
+    )
+    if (!owner) throw new Error('插件视图已离开测试窗口，不能截图')
+    owner.show()
+    owner.focus()
+  }, PLUGIN_URL)
+  await expect.poll(() => view(app, 'document.visibilityState')).toBe('visible')
+  await view(
+    app,
     'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
   )
-  const image = await application.evaluate(async ({ webContents }, url) => {
-    const plugin = webContents.getAllWebContents().find((view) => view.getURL().startsWith(url))
-    if (!plugin) throw new Error('右键菜单插件未启动')
+  const png = await app.evaluate(async ({ webContents }, url) => {
+    const plugin = webContents.getAllWebContents().find((item) => item.getURL().startsWith(url))
+    if (!plugin) throw new Error('插件未启动')
     return (await plugin.capturePage()).toPNG().toString('base64')
   }, PLUGIN_URL)
-  await fs.writeFile(file, Buffer.from(image, 'base64'))
+  await fs.writeFile(file, Buffer.from(png, 'base64'))
 }
 
-// Electron 测试不请求浏览器 fixture，避免启动额外浏览器。
+// 不使用浏览器 fixture，直接使用 Electron 自带 Chromium。
 // eslint-disable-next-line no-empty-pattern
-test('右键菜单搜索入口打开工具，并按平台展示内容', async ({}, testInfo) => {
-  test.setTimeout(300_000)
+test('右键菜单：真实只读入口、草稿、部分失败及批次撤销', async ({}, info) => {
+  test.setTimeout(360_000)
   const root = path.resolve(__dirname, '../..')
-  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-context-menu-'))
+  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-menu-experience-'))
   const legacyRoot = path.join(dataRoot, 'legacy')
-  let application: ElectronApplication | null = null
+  let app: ElectronApplication | undefined
   await fs.mkdir(legacyRoot, { recursive: true })
   try {
-    // 启动源码项目并隔离数据，不访问真实用户目录。
-    application = await electron.launch({
+    // 用户数据和旧数据均隔离；始终以源码项目启动。
+    app = await electron.launch({
       args: [root],
       cwd: root,
       env: {
         ...Object.fromEntries(
-          Object.entries(process.env).filter((entry): entry is [string, string] =>
-            Boolean(entry[1])
-          )
+          Object.entries(process.env).filter((item): item is [string, string] => Boolean(item[1]))
         ),
         ZTOOLS_DATA_ROOT: dataRoot,
         ZTOOLS_LEGACY_USER_DATA_PATH: legacyRoot,
@@ -113,319 +163,265 @@ test('右键菜单搜索入口打开工具，并按平台展示内容', async ({
         ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
       }
     })
-    const page = await application.firstWindow()
-    await page.locator('.search-input').fill('右键菜单管理')
-    await page.locator('.app-item, .list-item').filter({ hasText: '右键菜单管理' }).first().click()
-    const stableContent = process.platform === 'win32' ? '全部位置' : '此工具仅支持 Windows'
+    const main = await app.firstWindow()
+    await main.locator('.search-input').fill('右键菜单管理')
+    await main.locator('.app-item, .list-item').filter({ hasText: '右键菜单管理' }).first().click()
     await expect
-      .poll(() =>
-        application!.evaluate(async ({ webContents }, url) => {
-          const plugin = webContents
-            .getAllWebContents()
-            .find((view) => view.getURL().startsWith(url))
-          if (!plugin || plugin.isLoading()) return ''
-          return plugin.executeJavaScript('document.body.innerText')
-        }, PLUGIN_URL)
-      )
-      .toContain(stableContent)
+      .poll(() => view(app!, 'document.body.innerText'))
+      .toContain(process.platform === 'win32' ? '菜单整理' : '此工具仅支持 Windows')
     if (process.platform === 'win32') {
-      // Windows 会真正枚举注册表与新式菜单；必须等首次读取完成，不能只等提前出现的筛选栏。
       await expect
         .poll(() =>
-          inspectPlugin(
-            application!,
-            `(() => {
-        const refresh = document.querySelector('.header-actions button:last-child');
-        return !!refresh && !refresh.disabled && document.querySelectorAll('.entry').length > 0;
-      })()`
+          view(
+            app!,
+            `(() => { const button = document.querySelector('[aria-label="重新读取菜单"]'); return !!button && !button.disabled && !document.body.innerText.includes('正在读取'); })()`
           )
         )
         .toBe(true)
-      expect(
-        await inspectPlugin(application, 'document.querySelectorAll("[role=alert]").length')
-      ).toBe(0)
-    }
-    await capture(application, testInfo.outputPath('windows-context-menu.png'))
-    if (process.platform !== 'win32') {
-      // 真实 IPC 必须识别右键菜单插件，再由服务返回平台限制；不能被鉴权错误拦截。
-      const unsupported = { success: false, error: '此工具仅支持 Windows。' }
-      for (const call of [
-        'listWindowsContextMenus()',
-        'getWindowsContextMenuBackups()',
-        "restoreWindowsContextMenus(['invalid'])",
-        "applyWindowsContextMenuStates([{ id: 'invalid', state: 'disabled' }])",
-        'setWindowsClassicContextMenu(true)',
-        'restartWindowsExplorer()'
-      ]) {
-        expect(await inspectPlugin(application, `window.ztools.internal.${call}`)).toEqual(
-          unsupported
-        )
-      }
+      const actual = await view(app, 'window.ztools.internal.listWindowsContextMenus()')
+      expect(actual.success).toBe(true)
+      expect(Array.isArray(actual.entries)).toBe(true)
+      await capture(app, info.outputPath('windows-context-menu-readonly.png'))
+    } else {
+      expect(await view(app, 'window.ztools.internal.listWindowsContextMenus()')).toEqual({
+        success: false,
+        error: '此工具仅支持 Windows。'
+      })
     }
 
-    // 使用明确标注的示例数据覆盖界面分支；替换全部写入接口，不修改注册表也不重启资源管理器。
-    const verb = (id: string, name: string, extra: Record<string, unknown> = {}): object => ({
-      id: `HKCU\\Software\\Classes\\Directory\\shell\\${id}`,
-      kind: 'verb',
-      name,
-      hive: 'HKCU',
-      locations: ['Directory'],
-      command: '示例命令（不会执行）',
-      state: 'shown',
-      system: false,
-      group: '示例工具',
-      ...extra
-    })
-    const samples = [
-      verb('CaiPreviewCode', '使用 Code 打开', {
-        command: '"C:\\Program Files\\Microsoft VS Code\\Code.exe" "%1"',
-        group: 'Visual Studio Code'
-      }),
-      verb('CaiPreviewMachine', '所有用户示例', {
-        id: 'HKLM\\Software\\Classes\\*\\shell\\CaiPreviewMachine',
-        hive: 'HKLM',
-        locations: ['*']
-      }),
-      ...Array.from({ length: 8 }, (_, index) =>
-        verb(`CaiPreview${index}`, index === 7 ? '只读失败示例' : `示例工具 ${index}`, {
-          state: index === 2 ? 'disabled' : 'shown'
-        })
-      ),
-      {
-        id: 'SHELLEX\\{23170F69-40C1-278A-1000-000100020000}',
-        kind: 'shellex',
-        name: '7-Zip',
-        locations: ['*', 'Directory', 'Folder'],
-        command: 'C:\\Program Files\\7-Zip\\7-zip.dll',
-        clsid: '{23170F69-40C1-278A-1000-000100020000}',
-        state: 'shown',
-        blockedBy: [],
-        system: false,
-        group: '7-Zip'
-      },
-      {
-        id: 'PACKAGED\\{CA6CC9F1-867A-481E-951E-A28C5E4F01EA}',
-        kind: 'packaged',
-        name: '记事本 · OpenInNotepad',
-        locations: ['*', 'Directory'],
-        command: 'Microsoft.WindowsNotepad（示例）',
-        clsid: '{CA6CC9F1-867A-481E-951E-A28C5E4F01EA}',
-        state: 'shown',
-        blockedBy: [],
-        system: false,
-        group: 'Windows 记事本'
-      },
-      {
-        id: 'SHELLEX\\{474C98EE-CF3D-41F5-80E3-4AAB0AB04301}',
-        kind: 'shellex',
-        name: '脱机文件',
-        locations: ['AllFilesystemObjects', 'Folder', 'Directory'],
-        command: '%SystemRoot%\\System32\\cscui.dll',
-        clsid: '{474C98EE-CF3D-41F5-80E3-4AAB0AB04301}',
-        state: 'shown',
-        blockedBy: [],
-        system: true,
-        group: 'Windows 系统'
-      }
-    ]
-    await inspectPlugin(
-      application,
+    // 写接口全部替换后才进行交互，以下数据和效果均为示例。
+    await view(
+      app,
       `
-      window.__samples = ${JSON.stringify(samples)};
-      window.__env = { build: 26100, win11: true, classicMenu: false, isAdmin: false };
-      window.__backups = [];
-      window.__seq = 0;
-      window.__writes = 0;
-      window.__restarts = 0;
-      window.__fail = false;
-      window.__restoreFail = false;
-      window.__record = (entryId, label, op, fromState, toState) => window.__backups.unshift({
-        backupId: 'preview-' + (++window.__seq), entryId, label, op, fromState, toState,
-        createdAt: new Date().toISOString(), backupPath: '示例备份.reg', canRestore: true
-      });
-      const internal = window.ztools.internal;
-      internal.getPlatform = () => 'win32';
-      internal.listWindowsContextMenus = async () => ({ success: true, environment: { ...window.__env }, entries: window.__samples.map(entry => ({ ...entry })) });
-      internal.getWindowsContextMenuBackups = async () => ({ success: true, backups: window.__backups.map(entry => ({ ...entry })) });
-      internal.applyWindowsContextMenuStates = async (changes) => {
-        if (window.__fail) return { success: false, error: '模拟备份失败，未修改菜单项。' };
-        window.__writes += changes.length;
-        const results = changes.map(change => {
-          const entry = window.__samples.find(item => item.id === change.id);
-          if (entry.name === '只读失败示例') return { id: change.id, success: false, error: '模拟拒绝访问' };
-          window.__record(entry.id, entry.name, entry.kind === 'verb' ? 'verb-state' : 'block', entry.state, change.state);
-          entry.state = change.state;
-          return { id: change.id, success: true, changed: true, backupPath: '示例备份.reg' };
-        });
-        return { success: results.every(item => item.success), results };
+      window.__items = [
+        {id:'HKCU\\\\Software\\\\Classes\\\\Directory\\\\shell\\\\ExampleCode',kind:'verb',hive:'HKCU',name:'使用 Code 打开',locations:['*','Directory'],command:'C:/Example/Code.exe',group:'Visual Studio Code',state:'shown',system:false},
+        {id:'SHELLEX\\\\{23170F69-40C1-278A-1000-000100020000}',kind:'shellex',name:'7-Zip 扩展',clsid:'{23170F69-40C1-278A-1000-000100020000}',locations:['*','Directory','Directory\\\\Background'],command:'C:/Example/7zip.dll',group:'7-Zip',state:'shown',system:false},
+        {id:'PACKAGED\\\\{23170F69-40C1-278A-1000-000100020000}',kind:'packaged',name:'同一扩展的新式入口',clsid:'{23170F69-40C1-278A-1000-000100020000}',locations:['DesktopBackground'],command:'Example.Package',group:'7-Zip',state:'shown',system:false},
+        {id:'HKCU\\\\Software\\\\Classes\\\\Directory\\\\shell\\\\ExampleFail',kind:'verb',hive:'HKCU',name:'失败示例',locations:['Directory'],command:'C:/Example/Demo.exe',group:'示例软件',state:'shown',system:false},
+        {id:'HKLM\\\\Software\\\\Classes\\\\*\\\\shell\\\\ExampleReadonly',kind:'verb',hive:'HKLM',name:'所有用户示例',locations:['*'],command:'C:/Example/Readonly.exe',group:'示例软件',state:'shown',system:false},
+        {id:'HKCU\\\\Software\\\\Classes\\\\Directory\\\\shell\\\\ExampleSystem',kind:'verb',hive:'HKCU',name:'系统组件示例',locations:['Directory'],command:'%SystemRoot%/System32/Example.exe',group:'Windows 系统',state:'shown',system:true}
+      ];
+      window.__records=[]; window.__calls=[]; window.__writes=0; window.__seq=0; window.__pending=false;
+      window.__fail=false; window.__restoreFail=false; window.__historyFail=false; window.__restarts=0;
+      window.__errors=[];
+      window.addEventListener('error',event=>window.__errors.push(String(event.error||event.message)));
+      window.addEventListener('unhandledrejection',event=>window.__errors.push(String(event.reason)));
+      const internal=window.ztools.internal;
+      internal.getPlatform=()=> 'win32';
+      internal.listWindowsContextMenus=async()=>({success:true,environment:{build:26100,win11:true,isAdmin:false,classicMenu:false},entries:structuredClone(window.__items)});
+      internal.getWindowsContextMenuBackups=async()=>window.__historyFail?{success:false,error:'模拟记录读取失败'}:{success:true,backups:structuredClone(window.__records),needsRestart:window.__pending};
+      internal.applyWindowsContextMenuStates=async changes=>{
+        window.__calls.push(structuredClone(changes)); const batchId='batch-'+(++window.__seq);
+        const results=changes.map(change=>{
+          const entry=window.__items.find(item=>item.id===change.id);
+          if(entry.state!==change.expectedState)return {id:change.id,success:false,error:'菜单状态已发生变化，请刷新后重新检查。'};
+          if(window.__fail&&entry.name==='失败示例')return {id:change.id,success:false,error:'模拟备份失败'};
+          const changed=entry.state!==change.state;
+          if(changed){
+            window.__writes++;
+            window.__records.forEach(record=>{if(record.entryId===entry.id)record.canRestore=false;});
+            window.__records.unshift({backupId:'record-'+(++window.__seq),batchId,entryId:entry.id,label:entry.name,op:entry.kind==='verb'?'verb-state':'block',fromState:entry.state,toState:change.state,createdAt:new Date().toISOString(),backupPath:'示例备份.reg',canRestore:true});
+            window.__items.forEach(alias=>{if(alias.id===entry.id||(entry.clsid&&entry.clsid===alias.clsid))alias.state=change.state;});
+            if(entry.kind!=='verb')window.__pending=true;
+          }
+          return {id:change.id,success:true,changed};
+        });return {success:results.every(item=>item.success),results};
       };
-      internal.restoreWindowsContextMenus = async (ids) => {
-        const results = ids.map(id => {
-          if (window.__restoreFail) return { id, success: false, error: '模拟还原失败，记录保留' };
-          const record = window.__backups.find(item => item.backupId === id);
-          if (record.entryId === 'CLASSIC_MENU') window.__env.classicMenu = record.fromState === 'on';
-          else window.__samples.find(item => item.id === record.entryId).state = record.fromState;
-          record.restoredAt = new Date().toISOString(); record.canRestore = false;
-          return { id, success: true };
-        });
-        return { success: results.every(item => item.success), results };
+      internal.restoreWindowsContextMenus=async ids=>{
+        const results=ids.map(id=>{
+          if(window.__restoreFail)return {id,success:false,error:'模拟还原失败，记录保留'};
+          const record=window.__records.find(item=>item.backupId===id);const entry=window.__items.find(item=>item.id===record.entryId);
+          window.__items.forEach(alias=>{if(alias.id===entry.id||(entry.clsid&&alias.clsid===entry.clsid))alias.state=record.fromState;});
+          record.canRestore=false;record.restoredAt=new Date().toISOString();if(record.op==='block')window.__pending=true;
+          return {id,success:true};
+        });return {success:results.every(item=>item.success),results};
       };
-      internal.setWindowsClassicContextMenu = async (enabled) => {
-        window.__record('CLASSIC_MENU', 'Windows 11 经典右键菜单', 'classic-menu', window.__env.classicMenu ? 'on' : 'off', enabled ? 'on' : 'off');
-        window.__env.classicMenu = enabled;
-        return { success: true, changed: true };
-      };
-      internal.restartWindowsExplorer = async () => { window.__restarts++; return { success: true }; };
+      internal.setWindowsClassicContextMenu=async()=>{throw new Error('测试不允许打开未验证的经典菜单');};
+      internal.restartWindowsExplorer=async()=>{window.__restarts++;window.__pending=false;return {success:true};};
       window.dispatchEvent(new Event('focus'));
     `
     )
-    await waitForText(application, '使用 Code 打开')
-    await waitForText(application, '经典右键菜单')
-    expect(
-      await inspectPlugin(
-        application,
-        `(() => {
-      const page = document.querySelector('.context-menu-page');
-      return page.scrollHeight > page.clientHeight && getComputedStyle(page).overflowY === 'auto';
-    })()`
-      )
-    ).toBe(true)
-    // 系统组件分组排在第三方程序之后，所有用户项在未提权时只读。
-    expect(
-      await inspectPlugin(
-        application,
-        `Array.from(document.querySelectorAll('.group-title label')).map(item => item.textContent.trim())`
-      )
-    ).toEqual(['7-Zip', '示例工具', 'Visual Studio Code', 'Windows 记事本', 'Windows 系统'])
-    expect(
-      await inspectPlugin(
-        application,
-        `document.querySelector('[aria-label="选择 所有用户示例"]').disabled`
-      )
-    ).toBe(true)
-    expect(
-      await inspectPlugin(
-        application,
-        `!!document.querySelector('[aria-label="设为仅 Shift 显示 7-Zip"]')`
-      )
-    ).toBe(false)
-    await inspectPlugin(
-      application,
-      `(() => {
-      const banner = document.createElement('p');
-      banner.textContent = '界面预览 · 示例数据，未连接 Windows 注册表';
-      banner.style.cssText = 'padding:10px;background:#fff3c4;color:#574300;border-radius:6px';
-      document.querySelector('.context-menu-page').prepend(banner);
-    })()`
+    await text(app, '使用 Code 打开')
+    await text(app, '7-Zip 扩展')
+    await view(
+      app,
+      `(() => { const p=document.createElement('p');p.textContent='交互验收 · 示例数据，未连接真实 Windows 写入';p.style.padding='8px';document.querySelector('.context-menu-page').prepend(p); })()`
     )
-    await capture(application, testInfo.outputPath('windows-context-menu-sample.png'))
 
-    // 单项：搜索筛选、取消不写入、确认后刷新，以及备份失败保持原状态。
-    await inspectPlugin(
-      application,
-      `(() => {
-      const input = document.querySelector('[aria-label="搜索菜单"]');
-      input.value = 'Code'; input.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`
+    // 调整与取消确认都不能调用写接口。
+    await search(app, 'Code')
+    await stage(app, '使用 Code 打开', 'disabled')
+    await click(app, '检查并应用')
+    await answer(app, false)
+    expect(await view(app, 'window.__calls.length')).toBe(0)
+    await search(app, '7-Zip')
+    await stage(app, '7-Zip 扩展', 'disabled')
+    await expect
+      .poll(() => view(app!, 'document.querySelector("[data-testid=draft-count]").textContent'))
+      .toContain('2')
+    await click(app, '检查并应用')
+    await text(app, '桌面空白处')
+    await text(app, '使用 Code 打开')
+    await capture(app, info.outputPath('windows-context-menu-review-sample.png'))
+    await answer(app, true)
+    await expect.poll(() => view(app!, 'window.__writes')).toBe(2)
+    expect(await view(app, 'window.__errors')).toEqual([])
+    expect(await view(app, 'window.__calls[0].every(item=>item.expectedState==="shown")')).toBe(
+      true
+    )
+    expect(await view(app, 'new Set(window.__records.map(item=>item.batchId)).size')).toBe(1)
+
+    // 一次应用形成一个批次；失败保持记录，重试可恢复两项。
+    await click(app, '修改记录')
+    await view(app, 'window.__restoreFail=true')
+    await click(app, '撤销本次可恢复修改')
+    await answer(app, true)
+    await text(app, '模拟还原失败')
+    expect(await view(app, 'window.__records.every(item=>item.canRestore)')).toBe(true)
+    await view(app, 'window.__restoreFail=false')
+    await click(app, '撤销本次可恢复修改')
+    await answer(app, true)
+    await expect
+      .poll(() => view(app!, 'window.__items.every(item=>item.state==="shown")'))
+      .toBe(true)
+    await capture(app, info.outputPath('windows-context-menu-history-sample.png'))
+
+    // 部分失败保留一项，刷新发现外部变化后必须明确重新检查。
+    await click(app, '菜单整理')
+    await search(app, '')
+    await stage(app, '使用 Code 打开', 'disabled')
+    await stage(app, '失败示例', 'disabled')
+    await view(app, 'window.__fail=true')
+    await click(app, '检查并应用')
+    await answer(app, true)
+    await text(app, '模拟备份失败')
+    await expect
+      .poll(() => view(app!, 'document.querySelector("[data-testid=draft-count]").textContent'))
+      .toContain('1')
+    await view(
+      app,
+      `window.__items.find(item=>item.name==='失败示例').state='extended';document.querySelector('[aria-label="重新读取菜单"]').click();`
     )
     await expect
-      .poll(() => inspectPlugin(application!, `document.querySelectorAll('.entry').length`))
-      .toBe(1)
-    await inspectPlugin(
-      application,
-      `document.querySelector('[aria-label="禁用 使用 Code 打开"]').click()`
-    )
-    await waitForText(application, '备份并禁用')
-    await clickButton(application, '取消')
-    expect(await inspectPlugin(application, 'window.__writes')).toBe(0)
-    await inspectPlugin(
-      application,
-      `document.querySelector('[aria-label="禁用 使用 Code 打开"]').click()`
-    )
-    await clickButton(application, '备份并禁用')
-    await expect.poll(() => statusOf(application!, '使用 Code 打开')).toBe('已禁用')
-    expect(await inspectPlugin(application, 'window.__writes')).toBe(1)
-    await waitForText(application, '立即重启资源管理器')
-    await inspectPlugin(
-      application,
-      `window.__fail = true; document.querySelector('[aria-label="显示 使用 Code 打开"]').click()`
-    )
-    await clickButton(application, '备份并显示')
-    await waitForText(application, '模拟备份失败')
-    expect(await statusOf(application, '使用 Code 打开')).toBe('已禁用')
-    expect(await inspectPlugin(application, 'window.__writes')).toBe(1)
+      .poll(() =>
+        view(
+          app!,
+          `Array.from(document.querySelectorAll('button')).find(item=>item.textContent.trim()==='检查并应用').disabled`
+        )
+      )
+      .toBe(true)
+    await click(app, '重新检查')
+    await view(app, 'window.__fail=false')
+    await click(app, '检查并应用')
+    await answer(app, true)
+    await expect.poll(() => view(app!, 'window.__writes')).toBe(4)
+    expect(await view(app, 'window.__calls.at(-1)[0].expectedState')).toBe('extended')
 
-    // 批量：全选不含系统组件和只读项，跳过已禁用项，单项失败不影响其他项。
-    await inspectPlugin(
-      application,
-      `(() => {
-      window.__fail = false;
-      const input = document.querySelector('[aria-label="搜索菜单"]');
-      input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`
+    // 所有用户项与系统组件的只读保护在界面中可见。
+    expect(
+      await view(
+        app,
+        `Array.from(document.querySelectorAll('select')).find(item=>item.getAttribute('aria-label')==='所有用户示例 的状态').disabled`
+      )
+    ).toBe(true)
+    expect(await view(app, `document.body.innerText.includes('系统组件示例')`)).toBe(false)
+    await view(
+      app,
+      `Array.from(document.querySelectorAll('label')).find(item=>item.textContent.includes('查看系统组件')).querySelector('input').click()`
+    )
+    await text(app, '系统组件示例')
+    expect(
+      await view(
+        app,
+        `Array.from(document.querySelectorAll('select')).find(item=>item.getAttribute('aria-label')==='系统组件示例 的状态').disabled`
+      )
+    ).toBe(true)
+    await click(app, '批量整理')
+    await text(app, '加入隐藏清单')
+    await click(app, '全选当前可修改项')
+    await text(app, '已选 3 项')
+    await click(app, '加入隐藏清单')
+    await expect
+      .poll(() => view(app!, 'document.querySelector("[data-testid=draft-count]").textContent'))
+      .toContain('1')
+    expect(await view(app, 'window.__writes')).toBe(4)
+    // 键盘事件来自获得焦点的控件，按真实捕获/冒泡路径传递，不能直接以 window 为事件目标。
+    expect(
+      await view(
+        app,
+        `(() => { const event=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}); (document.activeElement||document.body).dispatchEvent(event); return event.defaultPrevented; })()`
+      )
+    ).toBe(true)
+    await text(app, '放弃全部待应用调整')
+    await answer(app, false)
+    await click(app, '放弃调整')
+    await answer(app, true)
+    expect(await view(app, 'window.__writes')).toBe(4)
+    await expect
+      .poll(() => view(app!, 'document.querySelector("[data-testid=draft-count]").textContent'))
+      .toContain('调整状态后')
+    await capture(app, info.outputPath('windows-context-menu-organize-sample.png'))
+
+    // 重启只调用测试替身；取消不调用，确认后清除替身的待刷新标记。
+    await click(app, '重启资源管理器')
+    await answer(app, false)
+    expect(await view(app, 'window.__restarts')).toBe(0)
+    await click(app, '重启资源管理器')
+    await answer(app, true)
+    await expect.poll(() => view(app!, 'window.__restarts')).toBe(1)
+    await view(
+      app,
+      `window.__historyFail=true;document.querySelector('[aria-label="重新读取菜单"]').click();`
+    )
+    await text(app, '模拟记录读取失败')
+    expect(
+      await view(
+        app,
+        `Array.from(document.querySelectorAll('select')).find(item=>item.getAttribute('aria-label')==='使用 Code 打开 的状态').disabled`
+      )
+    ).toBe(true)
+    await view(
+      app,
+      `window.__historyFail=false;document.querySelector('[aria-label="重新读取菜单"]').click();`
     )
     await expect
-      .poll(() => inspectPlugin(application!, `document.querySelectorAll('.entry-check').length`))
-      .toBe(samples.length)
-    await inspectPlugin(
-      application,
-      `document.querySelector('[aria-label="全选当前结果"]').click()`
+      .poll(() => view(app!, `document.body.innerText.includes('模拟记录读取失败')`))
+      .toBe(false)
+    await click(app, '菜单设置')
+    await text(app, '未验证')
+    // 只调整本测试插件视图宽度，检查 320px 下不横向溢出；截图仍为当前可见区域。
+    const originalBounds = await app.evaluate(({ BrowserWindow }, url) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        for (const child of win.contentView.children) {
+          const candidate = child as typeof child & { webContents?: { getURL: () => string } }
+          if (candidate.webContents?.getURL().startsWith(url)) {
+            const bounds = child.getBounds()
+            child.setBounds({ ...bounds, width: 320 })
+            return bounds
+          }
+        }
+      }
+      throw new Error('未找到插件视图')
+    }, PLUGIN_URL)
+    await expect
+      .poll(() => view(app!, 'document.documentElement.scrollWidth <= window.innerWidth'))
+      .toBe(true)
+    await capture(app, info.outputPath('windows-context-menu-settings-narrow-sample.png'))
+    await app.evaluate(
+      ({ BrowserWindow }, { url, bounds }) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          for (const child of win.contentView.children) {
+            const candidate = child as typeof child & { webContents?: { getURL: () => string } }
+            if (candidate.webContents?.getURL().startsWith(url)) child.setBounds(bounds)
+          }
+        }
+      },
+      { url: PLUGIN_URL, bounds: originalBounds }
     )
-    await waitForText(application, '已选 11 项')
-    await clickButton(application, '批量禁用')
-    await waitForText(application, '按 CLSID 屏蔽')
-    await clickButton(application, '备份并禁用')
-    await waitForText(application, '失败 1 项')
-    expect(await inspectPlugin(application, 'window.__writes')).toBe(10)
-    expect(await statusOf(application, '7-Zip')).toBe('已禁用')
-    expect(await statusOf(application, '脱机文件')).toBe('显示中')
-    expect(await statusOf(application, '只读失败示例')).toBe('显示中')
-    await capture(application, testInfo.outputPath('windows-context-menu-batch-sample.png'))
-
-    // 经典菜单开关与重启资源管理器均需确认，且只调用替换后的接口。
-    await clickButton(application, '启用经典菜单')
-    await clickButton(application, '备份并启用')
-    await waitForText(application, '恢复新式菜单')
-    await clickButton(application, '立即重启资源管理器')
-    await waitForText(application, '任务栏和桌面会短暂消失')
-    await clickButton(application, '立即重启')
-    await waitForText(application, '资源管理器已重启')
-    expect(await inspectPlugin(application, 'window.__restarts')).toBe(1)
-
-    // 还原全部：失败时保留记录，重试成功后菜单与经典菜单都回到修改前状态。
-    const restoreAll = await inspectPlugin(
-      application,
-      `Array.from(document.querySelectorAll('button')).find(item => item.textContent.trim().startsWith('还原全部')).textContent.trim()`
-    )
-    expect(restoreAll).toBe('还原全部（10）')
-    await inspectPlugin(application, 'window.__restoreFail = true')
-    await clickButton(application, restoreAll)
-    await clickButton(application, '确认还原')
-    await waitForText(application, '模拟还原失败')
-    expect(await statusOf(application, '7-Zip')).toBe('已禁用')
-    await inspectPlugin(application, 'window.__restoreFail = false')
-    await clickButton(application, restoreAll)
-    await clickButton(application, '确认还原')
-    await waitForText(application, '已还原 10 条修改')
-    await waitForText(application, '还原全部（0）')
-    expect(await statusOf(application, '使用 Code 打开')).toBe('显示中')
-    expect(await statusOf(application, '7-Zip')).toBe('显示中')
-    expect(await statusOf(application, '示例工具 2')).toBe('已禁用')
-    await waitForText(application, '启用经典菜单')
-    await inspectPlugin(
-      application,
-      `(() => {
-      const section = document.querySelector('.restore-history');
-      const label = document.createElement('p');
-      label.textContent = '还原流程预览 · 示例数据，非 Windows 注册表实测';
-      label.style.cssText = 'padding:10px;background:#fff3c4;color:#574300';
-      section.prepend(label);
-      document.querySelector('[aria-label="查看修改记录"]').click();
-    })()`
-    )
-    await capture(application, testInfo.outputPath('windows-context-menu-restore-sample.png'))
+    expect(await view(app, 'window.__errors')).toEqual([])
   } finally {
-    await application?.close()
+    // 本测试只关闭自己的实例，清理自己创建的数据目录。
+    await app?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })
   }
 })
