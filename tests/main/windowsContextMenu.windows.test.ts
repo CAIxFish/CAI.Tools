@@ -74,6 +74,10 @@ async function latestRecord(manager: WindowsContextMenuManager, entryId: string)
 
 it.skipIf(process.platform !== 'win32')(
   'Windows 实机：三态切换、批量部分失败、扩展屏蔽、经典菜单及跨实例还原',
+  /**
+   * 验证真实注册表中的三态切换、部分失败及跨实例还原，始终清理唯一测试项。
+   * @returns 验证与资源清理完成的 Promise。
+   */
   async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'cai-context-menu-registry-'))
     const id = `HKCU\\Software\\Classes\\*\\shell\\CAIToolsTest_${randomUUID()}`

@@ -12,6 +12,19 @@ const execute = promisify(execFile)
 const repository = 'https://github.com/Caicy/CAI.Tools'
 
 /**
+ * 每次读取磁盘上的真实安装版本，避免归档替换后复用旧 ASAR 文件头。
+ * @param {string} installRoot 正在验收的安装目录。
+ * @returns {string} 当前安装包声明的版本。
+ * @throws {Error} 安装器正在替换归档或内容无效时抛错，交由轮询重试。
+ */
+function readInstalledVersion(installRoot) {
+  const archive = path.join(installRoot, 'resources/app.asar')
+  // NSIS 会原地替换同一路径的归档；缓存中的偏移不能用于新的归档。
+  asar.uncache(archive)
+  return JSON.parse(asar.extractFile(archive, 'package.json').toString()).version
+}
+
+/**
  * 禁止在日常电脑或自托管 runner 上安装验收包。
  * @param {NodeJS.ProcessEnv} env 当前进程环境。
  * @param {string} platform 当前操作系统。
@@ -330,6 +343,26 @@ async function main() {
     application.process().once('exit', () => {
       baselineExited = true
     })
+    // Playwright 的 Node inspector 会让进程在正常退出时等待调试器，阻止 NSIS 替换。
+    // 仅在应用自己进入退出流程后释放测试连接，不代替更新器发起退出或安装。
+    await application.evaluate(
+      /**
+       * 在真实退出事件中释放验收工具持有的调试连接。
+       * @param {object} electron Electron 主进程模块。
+       * @returns {void} 退出监听注册完成后结束。
+       */
+      ({ app }) => {
+        const inspector = process.getBuiltinModule('inspector')
+        app.once(
+          'will-quit',
+          /**
+           * 允许已主动退出的进程结束，交还安装器文件访问权。
+           * @returns {void} 无返回值。
+           */
+          () => inspector.close()
+        )
+      }
+    )
     // 首次真实下载立即取消，确认应用仍停留在基线版本且能够重新开始下载。
     await updateWindow.getByRole('button', { name: '下载并安装' }).click()
     await updateWindow.getByRole('button', { name: '取消下载' }).click()
@@ -348,10 +381,7 @@ async function main() {
           })
         }
       }
-      const pkg = JSON.parse(
-        asar.extractFile(path.join(installRoot, 'resources/app.asar'), 'package.json').toString()
-      )
-      return pkg.version === target
+      return readInstalledVersion(installRoot) === target
     }, 600000)
     report.checks.installerReplacedApplication = true
     await waitFor(() => baselineExited)
@@ -399,7 +429,7 @@ async function main() {
   }
 }
 
-module.exports = { assertHostedWindows, validateVersion }
+module.exports = { assertHostedWindows, validateVersion, readInstalledVersion }
 if (require.main === module)
   main().catch((error) => {
     console.error(error)

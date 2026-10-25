@@ -17,6 +17,7 @@ import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import { clampPetBounds } from './desktopPet/windowGeometry'
 import { RunnerGameManager } from './desktopPet/runnerGameManager'
 import { PetIdleCycle } from './desktopPet/idleCycle'
+import { CompanionManager } from './desktopPet/companionManager'
 import {
   normalizeDesktopPetConfig,
   type DesktopPetConfig,
@@ -56,7 +57,20 @@ class FloatingBallManager {
   private deliveries = new Set<ReturnType<typeof setTimeout>>()
   private authorizeSettings: ((event: PetEvent) => boolean) | null = null
   private quitting = false
+  private companion = new CompanionManager()
   private runner = new RunnerGameManager({
+    /**
+     * 将实际结算交给桌宠台词服务。
+     * @param distance 本局距离。
+     * @param bestBefore 之前纪录。
+     * @returns 结算台词 Promise。
+     */
+    review: (distance, bestBefore) => this.companion.review(distance, bestBefore),
+    /**
+     * 新一局或退出时立即结束旧短评。
+     * @returns 无返回值。
+     */
+    cancelReview: () => this.companion.cancel(),
     /**
      * 游戏准备完成后释放宠物手势并临时隐藏，不保存开关。
      * @returns 无返回值。
@@ -846,7 +860,7 @@ class FloatingBallManager {
   }
 
   /**
-   * 显示桌宠操作与游戏入口，菜单期间保持鼠标事件。
+   * 显示游戏及窗口管理入口，菜单期间保持鼠标事件。
    * @returns 无返回值。
    */
   private showContextMenu(): void {
@@ -854,6 +868,7 @@ class FloatingBallManager {
     this.dragging = null
     this.menuOpen = true
     this.setIgnoring(false)
+    // 情感互动由动作和行为触发，菜单只提供功能入口。
     const menu = Menu.buildFromTemplate([
       {
         label: '开始桌面快跑',
@@ -910,6 +925,7 @@ class FloatingBallManager {
     else {
       // 先关闭开关再结束游戏，阻止恢复回调重新显示宠物。
       this.runner.close()
+      this.companion.cancel()
       this.destroyBallWindow()
     }
     return { success: true }
@@ -978,6 +994,7 @@ class FloatingBallManager {
   public cleanup(): void {
     this.quitting = true
     this.runner.close()
+    this.companion.cleanup()
     this.destroyBallWindow()
     screen.removeListener('display-added', this.onDisplaysChanged)
     screen.removeListener('display-removed', this.onDisplaysChanged)
@@ -997,6 +1014,7 @@ class FloatingBallManager {
       this.config.mode !== 'pet'
     )
       return
+    this.companion.cancel()
     this.runner.open(this.ballWindow.getBounds())
   }
 }
