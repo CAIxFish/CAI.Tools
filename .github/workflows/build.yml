@@ -6,7 +6,7 @@ on:
       version:
         description: '试用版本号（须与此分支 package.json 一致）'
         required: true
-        default: '3.2.0-local.18'
+        default: '3.2.0-local.19'
       publish_release:
         description: '发布 Windows 安装包和 ZIP 到 GitHub Release'
         type: boolean
@@ -114,8 +114,8 @@ jobs:
           ZTOOLS_TARGET_PLATFORM: win32
         run: pnpm build
 
-      - name: Verify context menu plugin with source Electron
-        run: pnpm test:e2e tests/e2e/windows-context-menu.spec.ts
+      - name: Verify context menu and natural pet interactions with source Electron
+        run: pnpm test:e2e tests/e2e/windows-context-menu.spec.ts tests/e2e/desktop-pet-natural.spec.ts
 
       - name: Upload context menu verification evidence
         if: always()

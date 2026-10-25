@@ -4,12 +4,14 @@ import type {
   PetAction,
   PetManifest,
   PetIdleState,
+  PetNaturalEvent,
   PetSnapshot
 } from '../../../shared/desktopPetTypes'
 import { validatePetManifest, PET_ACTIONS } from '../../../shared/desktopPetManifest'
 import { getPetFrame } from './player'
 import { getSleepSway } from './sleepMotion'
 import { PetClickArbiter } from './interaction'
+import { drawNaturalFeedback, getNaturalFeedbackFrame } from './naturalFeedback'
 import manifestData from './assets/manifest.json'
 import atlasUrl from './assets/atlas.png?url'
 
@@ -37,6 +39,8 @@ let action: PetAction = 'idle'
 let idleState: PetIdleState = { action: 'idle', drink: 0, cycle: 0 }
 let playingCoffee: PetIdleState | null = null
 let reacting = false
+let naturalFeedback: { kind: PetNaturalEvent; elapsed: number } | null = null
+let resetActionOnResume = false
 let elapsed = 0
 let lastTime = performance.now()
 let lastFrame = -1
@@ -125,15 +129,27 @@ async function loadAtlas(): Promise<void> {
 }
 
 /**
- * 按时钟绘制动作，互动播放完释放优先权；空闲咖啡完成后确认，睡眠连续倾摆。
+ * 按时钟绘制动作和自然反馈，暂停冻结两种时钟，结束后擦除装饰并释放优先权。
  * @returns 无返回值。
  */
 function render(): void {
   clearTimeout(timer)
   if (!atlas || !isPetMode() || document.hidden) return
   const now = performance.now()
-  if (!snapshot.config.paused && action !== 'idle') elapsed += Math.max(0, now - lastTime)
+  const delta = Math.max(0, now - lastTime)
+  if (!snapshot.config.paused) {
+    if (action !== 'idle') elapsed += delta
+    if (naturalFeedback) naturalFeedback.elapsed += delta
+  }
   lastTime = now
+  const feedbackFrame = naturalFeedback
+    ? getNaturalFeedbackFrame(naturalFeedback.kind, naturalFeedback.elapsed)
+    : null
+  const feedbackEnded = !!naturalFeedback && !feedbackFrame
+  if (feedbackEnded) {
+    naturalFeedback = null
+    canvas.dataset.natural = ''
+  }
   let selected = getPetFrame(manifest.clips[action], action === 'idle' ? 0 : elapsed)
   if (selected.done) {
     reacting = false
@@ -156,7 +172,13 @@ function render(): void {
   const index = manifest.clips[action].row * manifest.columns + selected.frame
   const frontFacing = action === 'idle' || action === 'waving'
   // 睡眠每次重绘，文字漂浮时钟独立于离散的呼吸帧。
-  if (index !== lastFrame || (frontFacing && gazeDirty) || action === 'sleeping') {
+  if (
+    index !== lastFrame ||
+    (frontFacing && gazeDirty) ||
+    action === 'sleeping' ||
+    feedbackFrame ||
+    feedbackEnded
+  ) {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     if (action === 'sleeping') drawSleepingFrame(selected.frame)
     else
@@ -176,6 +198,8 @@ function render(): void {
     // 咖啡面部与睡眠眼罩不使用旧眼睛坐标，避免重绘出多余眼睛。
     if (action === 'sleeping') drawSleepZzz()
     else canvas.dataset.zzz = 'false'
+    if (naturalFeedback && feedbackFrame)
+      drawNaturalFeedback(ctx, canvas.width, canvas.height, naturalFeedback.kind, feedbackFrame)
     gazeDirty = false
     lastFrame = index
     canvas.dataset.frame = String(index)
@@ -186,8 +210,11 @@ function render(): void {
       canvas.dataset.sentFrame = String(index)
     }
   }
-  if (!snapshot.config.paused && action !== 'idle')
-    timer = setTimeout(render, action === 'sleeping' ? 50 : Math.max(16, selected.remainingMs))
+  if (!snapshot.config.paused && (action !== 'idle' || naturalFeedback))
+    timer = setTimeout(
+      render,
+      naturalFeedback ? 16 : action === 'sleeping' ? 50 : Math.max(16, selected.remainingMs)
+    )
 }
 
 /**
@@ -328,17 +355,65 @@ function resize(): void {
  * @returns 无返回值。
  */
 function cancelGesture(): void {
+  cancelNaturalFeedback()
   reacting = false
+  resetActionOnResume = false
+  cancelPendingInput()
+  setAction('idle')
+  render()
+}
+
+/**
+ * 释放输入和原生捕获但不改变当前动画或反馈时钟，供暂停冻结使用。
+ * @returns 无返回值。
+ */
+function cancelPendingInput(): void {
   clicks.cancel()
   bridge.send({ type: 'press', active: false })
   bridge.send({ type: 'fileHover', active: false })
-  if (gesture?.dragging) bridge.send({ type: 'dragEnd' })
+  if (gesture?.dragging) bridge.send({ type: 'dragEnd', cancelled: true })
   const pointer = gesture?.pointer
   gesture = null
   if (pointer !== undefined && surface.hasPointerCapture(pointer))
     surface.releasePointerCapture(pointer)
   surface.classList.remove('file-hover')
-  setAction('idle')
+}
+
+/**
+ * 清除短暂装饰并强制下一帧恢复原图，防止打断后残留心形或光圈。
+ * @returns 无返回值。
+ */
+function cancelNaturalFeedback(): void {
+  naturalFeedback = null
+  canvas.dataset.natural = ''
+  lastFrame = -1
+}
+
+/**
+ * 为宿主确认的自然动作给出反馈，保持用户手势优先且不改变窗口位置。
+ * @param kind 已经过 preload 白名单校验的事件。
+ * @returns 无返回值。
+ */
+function applyNaturalFeedback(kind: PetNaturalEvent): void {
+  if (
+    !isPetMode() ||
+    snapshot.config.paused ||
+    document.hidden ||
+    (gesture && (kind !== 'wake' || gesture.dragging))
+  )
+    return
+  playingCoffee = null
+  naturalFeedback = { kind, elapsed: 0 }
+  canvas.dataset.natural = kind
+  canvas.dataset.naturalCount = String(Number(canvas.dataset.naturalCount || 0) + 1)
+  reacting = kind !== 'settle'
+  // 只复用现有动作；落定装饰不拉伸身体，也不触发任何主窗口操作。
+  action = 'idle'
+  elapsed = 0
+  lastTime = performance.now()
+  lastFrame = -1
+  setAction(kind === 'settle' ? 'idle' : 'waving')
+  render()
 }
 
 /**
@@ -348,7 +423,7 @@ function cancelGesture(): void {
  */
 async function applySnapshot(next: PetSnapshot): Promise<void> {
   const current = ++revision
-  // 暂停只冻结时钟；切换外观或尺寸才终止手势，避免暂停把动作重置为待机。
+  // 进入暂停时释放未交付输入，但保留当前画面；已取消拖动在恢复后回到空闲动作。
   if (
     !snapshot ||
     snapshot.config.mode !== next.config.mode ||
@@ -356,10 +431,24 @@ async function applySnapshot(next: PetSnapshot): Promise<void> {
     next.error
   ) {
     cancelGesture()
-  } else if (!snapshot.config.paused) {
-    elapsed += Math.max(0, performance.now() - lastTime)
+  } else {
+    if (!snapshot.config.paused && next.config.paused) {
+      resetActionOnResume = gesture?.dragging === true
+      cancelPendingInput()
+    }
+    if (!snapshot.config.paused) {
+      const delta = Math.max(0, performance.now() - lastTime)
+      elapsed += delta
+      if (naturalFeedback) naturalFeedback.elapsed += delta
+    } else if (!next.config.paused && resetActionOnResume) {
+      resetActionOnResume = false
+      action = 'idle'
+      elapsed = 0
+      lastFrame = -1
+    }
   }
   snapshot = next
+  canvas.dataset.paused = String(next.config.paused)
   // 初始快照覆盖订阅前丢失的空闲消息；暂停只保存状态，不切换当前画面。
   applyIdleState(next.idle)
   lastTime = performance.now()
@@ -399,6 +488,7 @@ surface.addEventListener(
    */
   (event) => {
     if (event.button !== 0) return
+    cancelNaturalFeedback()
     // 指针接管轻互动后必须释放优先权，后续空闲循环才能恢复。
     if (reacting) {
       reacting = false
@@ -419,6 +509,7 @@ surface.addEventListener(
       dragging: false
     }
     surface.setPointerCapture(event.pointerId)
+    render()
   }
 )
 surface.addEventListener(
@@ -431,6 +522,8 @@ surface.addEventListener(
   (event) => {
     if (!gesture) return
     if (!gesture.dragging && Math.hypot(event.screenX - gesture.x, event.screenY - gesture.y) > 5) {
+      cancelNaturalFeedback()
+      reacting = false
       gesture.dragging = true
       clicks.cancel()
       bridge.send({ type: 'dragStart', x: gesture.x, y: gesture.y })
@@ -510,6 +603,8 @@ surface.addEventListener(
    */
   (event) => {
     event.preventDefault()
+    // 文件拖入优先于装饰和未完成点击，避免投递文件时出现轻抚反馈。
+    cancelGesture()
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
     bridge.send({ type: 'fileHover', active: true })
     surface.classList.add('file-hover')
@@ -575,6 +670,8 @@ const unsubscribe = bridge.onSnapshot(
   }
 )
 const unsubscribeIdle = bridge.onIdle(applyIdleState)
+const unsubscribeNatural = bridge.onNatural(applyNaturalFeedback)
+const unsubscribeInputReset = bridge.onInputReset(cancelGesture)
 const unsubscribeReaction = bridge.onReaction(
   /**
    * 播放本地互动动作；不把主动喂食计入系统空闲咖啡循环。
@@ -618,6 +715,8 @@ window.addEventListener(
     unsubscribe()
     unsubscribeIdle()
     unsubscribeReaction()
+    unsubscribeNatural()
+    unsubscribeInputReset()
     unsubscribeGaze()
     atlas?.close()
   }

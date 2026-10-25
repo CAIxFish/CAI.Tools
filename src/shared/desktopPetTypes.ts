@@ -1,6 +1,7 @@
 import type { PetUtterance } from './desktopPetCompanionTypes'
 
 export type PetAction = 'idle' | 'running-right' | 'running-left' | 'waving' | 'coffee' | 'sleeping'
+export type PetNaturalEvent = 'stroke' | 'settle' | 'wake'
 
 export interface PetIdleState {
   action: 'idle' | 'coffee' | 'sleeping'
@@ -45,7 +46,8 @@ export interface PetSnapshot {
 export type PetIntent =
   | { type: 'press'; active: boolean }
   | { type: 'fileHover'; active: boolean }
-  | { type: 'click' | 'doubleClick' | 'dragEnd' | 'contextMenu' }
+  | { type: 'click' | 'doubleClick' | 'contextMenu' }
+  | { type: 'dragEnd'; cancelled?: boolean }
   | { type: 'dragStart'; x: number; y: number }
   | { type: 'frame'; index: number }
   | { type: 'coffeeFinished'; cycle: number; drink: number }
@@ -60,6 +62,8 @@ export interface DesktopPetBridge {
   onIdle(callback: (state: PetIdleState) => void): () => void
   onGaze(callback: (point: { x: number; y: number }) => void): () => void
   onReaction(callback: (line: PetUtterance) => void): () => void
+  onNatural(callback: (event: PetNaturalEvent) => void): () => void
+  onInputReset(callback: () => void): () => void
 }
 
 export const DEFAULT_DESKTOP_PET_CONFIG: DesktopPetConfig = {

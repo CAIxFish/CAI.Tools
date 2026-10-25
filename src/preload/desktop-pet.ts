@@ -1,8 +1,53 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { DesktopPetBridge, PetIdleState, PetSnapshot } from '../shared/desktopPetTypes'
+import type {
+  DesktopPetBridge,
+  PetIdleState,
+  PetNaturalEvent,
+  PetSnapshot
+} from '../shared/desktopPetTypes'
 import type { PetUtterance } from '../shared/desktopPetCompanionTypes'
 
 const bridge: DesktopPetBridge = {
+  /**
+   * 接收宿主强制释放输入的信号，避免快速隐藏时浏览器可见性事件合并。
+   * @param callback 输入与短暂反馈清理器。
+   * @returns 解除订阅的函数。
+   */
+  onInputReset: (callback) => {
+    /**
+     * 不将 Electron 事件传入页面。
+     * @returns 无返回值。
+     */
+    const listener = (): void => callback()
+    ipcRenderer.on('desktop-pet:reset-input', listener)
+    /**
+     * 释放本次页面订阅。
+     * @returns 无返回值。
+     */
+    return () => ipcRenderer.removeListener('desktop-pet:reset-input', listener)
+  },
+  /**
+   * 接收宿主根据实际动作产生的自然反馈，不暴露鼠标坐标或可调用入口。
+   * @param callback 白名单自然事件接收器。
+   * @returns 解除本次订阅的函数。
+   */
+  onNatural: (callback) => {
+    /**
+     * 过滤未知事件再交付页面。
+     * @param _event IPC 事件。
+     * @param kind 受控自然事件。
+     * @returns 无返回值。
+     */
+    const listener = (_event: Electron.IpcRendererEvent, kind: PetNaturalEvent): void => {
+      if (kind === 'stroke' || kind === 'settle' || kind === 'wake') callback(kind)
+    }
+    ipcRenderer.on('desktop-pet:natural', listener)
+    /**
+     * 释放旧窗口订阅，避免重建后重复回应。
+     * @returns 无返回值。
+     */
+    return () => ipcRenderer.removeListener('desktop-pet:natural', listener)
+  },
   /**
    * 订阅主进程产生的互动台词与白名单动作。
    * @param callback 受控互动接收器。

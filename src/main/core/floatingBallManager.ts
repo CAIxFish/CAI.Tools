@@ -17,11 +17,13 @@ import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import { clampPetBounds } from './desktopPet/windowGeometry'
 import { RunnerGameManager } from './desktopPet/runnerGameManager'
 import { PetIdleCycle } from './desktopPet/idleCycle'
+import { PetStrokeRecognizer } from './desktopPet/naturalInteraction'
 import { CompanionManager } from './desktopPet/companionManager'
 import {
   normalizeDesktopPetConfig,
   type DesktopPetConfig,
   type PetIntent,
+  type PetNaturalEvent,
   type PetSnapshot
 } from '../../shared/desktopPetTypes'
 
@@ -43,6 +45,7 @@ class FloatingBallManager {
   private masks: Uint8Array[] = []
   private frame = 0
   private lastGaze = ''
+  private stroke = new PetStrokeRecognizer()
   private ignoring = false
   private poll: ReturnType<typeof setTimeout> | undefined
   private idlePoll: ReturnType<typeof setTimeout> | undefined
@@ -318,17 +321,22 @@ class FloatingBallManager {
   private handleIntent(intent: PetIntent): void {
     if (!intent || typeof intent !== 'object' || !this.ballWindow) return
     switch (intent.type) {
-      case 'press':
+      case 'press': {
         this.pressed = intent.active === true
         if (this.pressed) {
+          const resting = this.idleCycle.snapshot().action !== 'idle'
+          this.interruptStroke()
           // 合成手势也视作明确的交互，取消尚未确认的饮用动作。
           this.idleCycle.reset()
           this.publishIdle()
           this.setIgnoring(false)
+          if (resting) this.emitNatural('wake')
         }
         break
+      }
       case 'fileHover':
         this.fileHover = intent.active === true
+        if (this.fileHover) this.interruptStroke()
         if (this.fileHover) this.setIgnoring(false)
         break
       case 'click':
@@ -338,21 +346,26 @@ class FloatingBallManager {
         this.handleBallDoubleClick()
         break
       case 'contextMenu':
+        this.interruptStroke()
         this.showContextMenu()
         break
       case 'dragStart': {
         if (!Number.isFinite(intent.x) || !Number.isFinite(intent.y)) return
         const bounds = this.ballWindow.getBounds()
         this.dragging = { x: intent.x - bounds.x, y: intent.y - bounds.y }
+        this.interruptStroke()
         this.setIgnoring(false)
         break
       }
-      case 'dragEnd':
+      case 'dragEnd': {
+        const moved = this.dragging !== null
         this.pressed = false
         this.dragging = null
         this.fitWindow()
         this.savePosition()
+        if (moved && intent.cancelled !== true) this.emitNatural('settle')
         break
+      }
       case 'frame':
         if (Number.isInteger(intent.index) && intent.index >= 0 && intent.index < this.masks.length)
           this.frame = intent.index
@@ -425,6 +438,7 @@ class FloatingBallManager {
       this.config.mode !== next.mode || this.config.size !== next.size || this.error !== null
     this.persist({ desktopPet: next })
     this.config = next
+    this.interruptStroke()
     this.error = null
     if (geometryChanged) {
       this.dragging = null
@@ -469,6 +483,23 @@ class FloatingBallManager {
   }
 
   /**
+   * 丢弃未完成的轻抚轨迹但保留冷却，避免状态切换拼接旧手势。
+   * @returns 无返回值。
+   */
+  private interruptStroke(): void {
+    this.stroke.sample(0, 0, performance.now(), false)
+  }
+
+  /**
+   * 只向当前有效宠物发送受控事件，不创建窗口、网络请求或声音。
+   * @param kind 已由真实动作或状态变化确认的事件。
+   * @returns 无返回值。
+   */
+  private emitNatural(kind: PetNaturalEvent): void {
+    if (this.canPollIdle()) this.ballWindow?.webContents.send('desktop-pet:natural', kind)
+  }
+
+  /**
    * 在有效宠物窗口中每 750ms 采样一次，冻结期间不调用 powerMonitor。
    * @returns 无返回值。
    */
@@ -480,7 +511,14 @@ class FloatingBallManager {
     }
     // 拖动、按压和原生菜单优先于自动动作；结束后重新积累空闲时间。
     if (this.pressed || this.dragging || this.menuOpen || this.fileHover) this.idleCycle.suspend()
-    else if (this.idleCycle.sample()) this.publishIdle()
+    else {
+      const previous = this.idleCycle.snapshot().action
+      if (this.idleCycle.sample()) {
+        this.publishIdle()
+        if (previous !== 'idle' && this.idleCycle.snapshot().action === 'idle')
+          this.emitNatural('wake')
+      }
+    }
     this.idlePoll = setTimeout(this.updateIdlePolling, 750)
   }
 
@@ -574,12 +612,16 @@ class FloatingBallManager {
     win.on(
       'hide',
       /**
-       * 处理 hide 事件，维护对应的窗口或页面状态。
+       * 隐藏时立即中断手势与采样，不把跨隐藏边界的光标轨迹拼接为轻抚。
        * @returns 无返回值。
        */
       () => {
         clearTimeout(this.poll)
         clearTimeout(this.idlePoll)
+        this.interruptStroke()
+        this.pressed = this.fileHover = this.menuOpen = false
+        // 显式清理不依赖 visibilitychange；快速隐藏再显示也不能留下待交付点击。
+        win.webContents.send('desktop-pet:reset-input')
         // 隐藏（包括游戏）不推进循环；恢复时从正常待机重新开始。
         this.idleCycle.reset()
         this.idleCycle.suspend()
@@ -644,6 +686,7 @@ class FloatingBallManager {
    * @returns 无返回值。
    */
   private onDisplaysChanged = (): void => {
+    this.interruptStroke()
     this.fitWindow()
     this.savePosition()
   }
@@ -694,7 +737,10 @@ class FloatingBallManager {
   private sampleCursor = (): void => {
     clearTimeout(this.poll)
     const win = this.ballWindow
-    if (!win || win.isDestroyed() || !win.isVisible()) return
+    if (!win || win.isDestroyed() || !win.isVisible()) {
+      this.interruptStroke()
+      return
+    }
     const cursor = screen.getCursorScreenPoint()
     if (this.dragging) {
       const current = win.getBounds()
@@ -752,6 +798,28 @@ class FloatingBallManager {
           }
         }
       }
+    }
+    // 用实际 alpha 命中和静止正面动作采样，不从透明区域或拖动轨迹识别轻抚。
+    const eligible =
+      hit &&
+      !!this.masks[this.frame] &&
+      this.canPollIdle() &&
+      this.frame < 8 &&
+      !this.pressed &&
+      !this.dragging &&
+      !this.menuOpen &&
+      !this.fileHover
+    if (
+      this.stroke.sample(
+        (x * 192) / bounds.width,
+        (y * 256) / bounds.height,
+        performance.now(),
+        eligible
+      )
+    ) {
+      this.idleCycle.reset()
+      this.publishIdle()
+      this.emitNatural('stroke')
     }
     // 按下与系统拖放悬停期间固定命中，避免动画轮廓变化打断手势。
     this.setIgnoring(!(hit || this.dragging || this.menuOpen || this.pressed || this.fileHover))
@@ -966,6 +1034,7 @@ class FloatingBallManager {
     // 先停止两种采样，销毁后的窗口不能接收旧循环消息。
     clearTimeout(this.poll)
     clearTimeout(this.idlePoll)
+    this.stroke.reset()
     this.idleCycle.reset()
     for (const timer of this.deliveries) clearTimeout(timer)
     this.deliveries.clear()
