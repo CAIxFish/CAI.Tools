@@ -9,11 +9,13 @@ import type {
 } from '../../../shared/desktopPetTypes'
 import { validatePetManifest, PET_ACTIONS } from '../../../shared/desktopPetManifest'
 import { getPetFrame } from './player'
-import { getSleepSway } from './sleepMotion'
+import { drawPetRig } from './rig'
+import { isRunning, MOTION_DURATION, nextActionElapsed, runningRate } from './motion'
 import { PetClickArbiter } from './interaction'
 import { drawNaturalFeedback, getNaturalFeedbackFrame } from './naturalFeedback'
 import manifestData from './assets/manifest.json'
 import atlasUrl from './assets/atlas.png?url'
+import partsUrl from './assets/parts.png?url'
 
 declare global {
   interface Window {
@@ -31,6 +33,7 @@ const clicks = new PetClickArbiter()
 let snapshot: PetSnapshot
 let manifest: PetManifest
 let atlas: ImageBitmap | null = null
+let parts: ImageBitmap | null = null
 let loading: Promise<void> | null = null
 let revision = 0
 let gaze = { x: 0, y: 0 }
@@ -44,6 +47,9 @@ let resetActionOnResume = false
 let elapsed = 0
 let lastTime = performance.now()
 let lastFrame = -1
+let sleepMix = 0
+let runRate = 1
+let lastDragTime = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 let gesture: { pointer: number; x: number; y: number; lastX: number; dragging: boolean } | null =
   null
@@ -62,13 +68,20 @@ function isPetMode(): boolean {
  * @throws 图片或帧数据不合法时抛错。
  */
 async function loadAtlas(): Promise<void> {
-  if (atlas) return
+  if (atlas && parts) return
   const response = await fetch(atlasUrl)
   if (!response.ok) throw new Error('宠物图片读取失败')
   const blob = await response.blob()
   if (blob.size > 20 * 1024 * 1024) throw new Error('宠物图片超过大小限制')
   const image = await createImageBitmap(blob)
+  let partImage: ImageBitmap | null = null
   try {
+    // 图集负责命中掩码，分层原画负责连续呈现；二者必须同时加载成功。
+    const partResponse = await fetch(partsUrl)
+    if (!partResponse.ok) throw new Error('宠物分层图片读取失败')
+    partImage = await createImageBitmap(await partResponse.blob())
+    if (partImage.width !== 1254 || partImage.height !== 1254)
+      throw new Error('宠物分层图片尺寸不匹配')
     manifest = validatePetManifest(manifestData, image.width, image.height)
     const maskCanvas = document.createElement('canvas')
     maskCanvas.width = 48
@@ -89,6 +102,23 @@ async function loadAtlas(): Promise<void> {
           48,
           64
         )
+        // 连续关节动作会经过两个采样帧之间的位置，命中区域合并相邻姿势以免手脚闪穿。
+        const clip = Object.values(manifest.clips).find(
+          /**
+           * 根据素材行查找所属动作。
+           * @param candidate 动作清单项。
+           * @returns 是否属于当前行。
+           */
+          (candidate) => candidate.row === row
+        )
+        if (clip && col < clip.frames) {
+          for (const offset of [-1, 1]) {
+            const adjacent = clip.loop
+              ? (col + offset + clip.frames) % clip.frames
+              : Math.max(0, Math.min(clip.frames - 1, col + offset))
+            maskContext.drawImage(image, adjacent * 192, row * 256, 192, 256, 0, 0, 48, 64)
+          }
+        }
         const pixels = maskContext.getImageData(0, 0, 48, 64).data
         const mask = new Uint8Array(48 * 64)
         for (let i = 0; i < mask.length; i++) mask[i] = pixels[i * 4 + 3] > 16 ? 1 : 0
@@ -122,8 +152,10 @@ async function loadAtlas(): Promise<void> {
     }
     bridge.masks(masks, 48, 64)
     atlas = image
+    parts = partImage
   } catch (error) {
     image.close()
+    partImage?.close()
     throw error
   }
 }
@@ -134,12 +166,17 @@ async function loadAtlas(): Promise<void> {
  */
 function render(): void {
   clearTimeout(timer)
-  if (!atlas || !isPetMode() || document.hidden) return
+  if (!atlas || !parts || !isPetMode() || document.hidden) return
   const now = performance.now()
   const delta = Math.max(0, now - lastTime)
   if (!snapshot.config.paused) {
-    if (action !== 'idle') elapsed += delta
+    elapsed += delta * (isRunning(action) ? runRate : 1)
     if (naturalFeedback) naturalFeedback.elapsed += delta
+    // 同一圆壳内完成睡眠换装；暂停冻结进度，打断时从当前位置反向恢复。
+    const target = action === 'sleeping' ? 1 : 0
+    const change = delta / MOTION_DURATION.transition
+    sleepMix =
+      target > sleepMix ? Math.min(target, sleepMix + change) : Math.max(target, sleepMix - change)
   }
   lastTime = now
   const feedbackFrame = naturalFeedback
@@ -149,6 +186,8 @@ function render(): void {
   if (feedbackEnded) {
     naturalFeedback = null
     canvas.dataset.natural = ''
+    reacting = false
+    if (!gesture) applyIdleState(idleState)
   }
   let selected = getPetFrame(manifest.clips[action], action === 'idle' ? 0 : elapsed)
   if (selected.done) {
@@ -170,32 +209,24 @@ function render(): void {
     selected = getPetFrame(manifest.clips[action], 0)
   }
   const index = manifest.clips[action].row * manifest.columns + selected.frame
-  const frontFacing = action === 'idle' || action === 'waving'
-  // 睡眠每次重绘，文字漂浮时钟独立于离散的呼吸帧。
-  if (
-    index !== lastFrame ||
-    (frontFacing && gazeDirty) ||
-    action === 'sleeping' ||
-    feedbackFrame ||
-    feedbackEnded
-  ) {
+  // 连续绘制复用同一圆壳与关节，不再在独立原画帧间切换造型。
+  if (index !== lastFrame || gazeDirty || !snapshot.config.paused || feedbackEnded) {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    if (action === 'sleeping') drawSleepingFrame(selected.frame)
-    else
-      ctx.drawImage(
-        atlas,
-        selected.frame * manifest.cell.width,
-        manifest.clips[action].row * manifest.cell.height,
-        manifest.cell.width,
-        manifest.cell.height,
-        0,
-        0,
-        canvas.width,
-        canvas.height
-      )
-    // 已对齐的正面动作复用当前视线，避免点击时眼睛回正再跳回。
-    if (frontFacing) drawGaze()
-    // 咖啡面部与睡眠眼罩不使用旧眼睛坐标，避免重绘出多余眼睛。
+    ctx.save()
+    ctx.scale(canvas.width / 192, canvas.height / 256)
+    drawPetRig(ctx, parts, {
+      action,
+      elapsed,
+      gaze,
+      sleepMix,
+      natural: naturalFeedback?.kind,
+      naturalElapsed: naturalFeedback?.elapsed
+    })
+    ctx.restore()
+    canvas.dataset.gazeX = String(gaze.x)
+    canvas.dataset.gazeY = String(gaze.y)
+    canvas.dataset.sleepMix = String(sleepMix)
+    canvas.dataset.phase = String(elapsed)
     if (action === 'sleeping') drawSleepZzz()
     else canvas.dataset.zzz = 'false'
     if (naturalFeedback && feedbackFrame)
@@ -210,48 +241,8 @@ function render(): void {
       canvas.dataset.sentFrame = String(index)
     }
   }
-  if (!snapshot.config.paused && (action !== 'idle' || naturalFeedback))
-    timer = setTimeout(
-      render,
-      naturalFeedback ? 16 : action === 'sleeping' ? 50 : Math.max(16, selected.remainingMs)
-    )
-}
-
-/**
- * 将睡眠帧分为身体与天线上缘，连续倾摆且在根部保持接合。
- * @param frame 当前睡眠呼吸帧。
- * @returns 无返回值。
- */
-function drawSleepingFrame(frame: number): void {
-  if (!atlas) return
-  const { slope, antennaRootY, antennaCounterRatio } = getSleepSway(elapsed)
-  const width = manifest.cell.width
-  const height = manifest.cell.height
-  const sourceX = frame * width
-  const sourceY = manifest.clips.sleeping.row * height
-  ctx.save()
-  ctx.scale(canvas.width / width, canvas.height / height)
-  // 身体以下缘为锚左右倾摆，幅度限制在约四像素，保持圆形观感。
-  ctx.save()
-  ctx.transform(1, 0, -slope, 1, 230 * slope, 0)
-  ctx.drawImage(
-    atlas,
-    sourceX,
-    sourceY + antennaRootY,
-    width,
-    height - antennaRootY,
-    0,
-    antennaRootY,
-    width,
-    height - antennaRootY
-  )
-  ctx.restore()
-  // 根部位移与身体一致；越接近天线尖端，反向偏移越明显。
-  const rootOffset = (230 - antennaRootY) * slope
-  const antennaSlope = slope * antennaCounterRatio
-  ctx.transform(1, 0, antennaSlope, 1, rootOffset - antennaRootY * antennaSlope, 0)
-  ctx.drawImage(atlas, sourceX, sourceY, width, antennaRootY, 0, 0, width, antennaRootY)
-  ctx.restore()
+  if (!snapshot.config.paused)
+    timer = setTimeout(render, action === 'idle' && !naturalFeedback && sleepMix === 0 ? 50 : 16)
 }
 
 /**
@@ -299,32 +290,14 @@ function applyIdleState(state: PetIdleState): void {
 }
 
 /**
- * 在固定正面帧上移动眼睛，限制偏移始终留在面部内。
- * @returns 无返回值。
- */
-function drawGaze(): void {
-  if (!atlas) return
-  ctx.save()
-  ctx.scale(canvas.width / 192, canvas.height / 256)
-  for (const x of [82, 126]) {
-    // 用面部邻近的背景条覆盖原眼睛，再移动原图眼睛以保留画风。
-    ctx.drawImage(atlas, x - 10, 135, 20, 5, x - 10, 141, 20, 32)
-    ctx.drawImage(atlas, x - 7, 144, 14, 26, x - 7 + gaze.x * 5, 144 + gaze.y * 4, 14, 26)
-  }
-  ctx.restore()
-  canvas.dataset.gazeX = String(gaze.x)
-  canvas.dataset.gazeY = String(gaze.y)
-}
-
-/**
- * 切换动作并从第一帧开始，已选中动作不重置。
+ * 切换动作；双向跑动保留步态，其他动作从准备姿态开始。
  * @param next 下一动作。
  * @returns 无返回值。
  */
 function setAction(next: PetAction): void {
   if (action === next) return
+  elapsed = nextActionElapsed(action, next, elapsed)
   action = next
-  elapsed = 0
   lastTime = performance.now()
   render()
 }
@@ -407,12 +380,11 @@ function applyNaturalFeedback(kind: PetNaturalEvent): void {
   canvas.dataset.natural = kind
   canvas.dataset.naturalCount = String(Number(canvas.dataset.naturalCount || 0) + 1)
   reacting = kind !== 'settle'
-  // 只复用现有动作；落定装饰不拉伸身体，也不触发任何主窗口操作。
+  // 轻抚与唤醒用各自的眼睑/姿态反馈，不再一律挥手；圆壳始终不拉伸。
   action = 'idle'
   elapsed = 0
   lastTime = performance.now()
   lastFrame = -1
-  setAction(kind === 'settle' ? 'idle' : 'waving')
   render()
 }
 
@@ -529,8 +501,12 @@ surface.addEventListener(
       bridge.send({ type: 'dragStart', x: gesture.x, y: gesture.y })
       // 纯垂直拖动也进入跑步，避免必须先横向移动才能播放动画。
       setAction(event.screenX < gesture.x ? 'running-left' : 'running-right')
+      lastDragTime = performance.now()
     }
     if (gesture.dragging && Math.abs(event.screenX - gesture.lastX) > 2) {
+      const now = performance.now()
+      runRate = runningRate(event.screenX - gesture.lastX, now - lastDragTime)
+      lastDragTime = now
       setAction(event.screenX > gesture.lastX ? 'running-right' : 'running-left')
       gesture.lastX = event.screenX
     }
@@ -719,6 +695,7 @@ window.addEventListener(
     unsubscribeInputReset()
     unsubscribeGaze()
     atlas?.close()
+    parts?.close()
   }
 )
 void bridge.ready().then(applySnapshot)

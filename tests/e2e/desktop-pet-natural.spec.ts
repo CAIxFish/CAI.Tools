@@ -321,7 +321,7 @@ test('自然动作：区域轻抚、冷却、放下、暂停、唤醒与重建�
     await cursor(app, -50, -50)
     await motion(app, pet, path)
     await expect(canvas).toHaveAttribute('data-natural', 'stroke')
-    await expect(canvas).toHaveAttribute('data-action', 'waving')
+    await expect(canvas).toHaveAttribute('data-action', 'idle')
     await expect(canvas).toHaveAttribute('data-natural-count', '1')
     expect(await bounds(app)).toEqual(initial)
     await pet.screenshot({ path: testInfo.outputPath('natural-stroke.png') })

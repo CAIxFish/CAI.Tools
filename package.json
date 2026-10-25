@@ -1,6 +1,6 @@
 {
   "name": "CAI.Tools",
-  "version": "3.2.0-local.19",
+  "version": "3.2.0-local.20",
   "description": "CAI.Tools 本地工具箱",
   "main": "./out/main/index.js",
   "author": "Caicy",

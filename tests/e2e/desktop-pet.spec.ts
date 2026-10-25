@@ -43,6 +43,8 @@ async function getPetPageState(app: ElectronApplication): Promise<{
   ready: boolean
   action: string
   frame: string
+  phase: string
+  sleepMix: string
   gazeX: string
   gazeY: string
   drink: string
@@ -58,6 +60,8 @@ async function getPetPageState(app: ElectronApplication): Promise<{
       ready: document.querySelector('#pet')?.dataset.ready === 'true',
       action: document.querySelector('#pet')?.dataset.action || '',
       frame: document.querySelector('#pet')?.dataset.frame || '',
+      phase: document.querySelector('#pet')?.dataset.phase || '',
+      sleepMix: document.querySelector('#pet')?.dataset.sleepMix || '',
       gazeX: document.querySelector('#pet')?.dataset.gazeX || '',
       gazeY: document.querySelector('#pet')?.dataset.gazeY || '',
       drink: document.querySelector('#pet')?.dataset.drink || '0',
@@ -453,8 +457,9 @@ async function openGeneralSettings(app: ElectronApplication): Promise<void> {
   const command = host.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first()
   await expect(command).toBeVisible()
   await command.click()
+  // 独立 Vite 首次编译可能超过 15 秒；等待正文而非提前出现的宿主标题。
   await expect
-    .poll(() => inSettings(app, 'document.body.innerText'), { timeout: 15_000 })
+    .poll(() => inSettings(app, 'document.body.innerText'), { timeout: 60_000 })
     .toContain('小薄荷 · 桌面宠物')
 }
 
@@ -481,6 +486,8 @@ async function waitForAnimation(milliseconds: number): Promise<void> {
 }
 
 test('桌面宠物配置、待机视线和交互动画在隔离源码 Electron 实例中工作', async ({}, testInfo) => {
+  // 本用例包含三次源码 Electron 启动和持久化回读，单独保留冷启动与退出清理预算。
+  test.setTimeout(240_000)
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-desktop-pet-'))
   let app: ElectronApplication | null = null
 
@@ -779,6 +786,8 @@ test('桌面宠物配置、待机视线和交互动画在隔离源码 Electron �
     await waitForAnimation(500)
     const pausedFrameAfterWait = await getPetPageState(app)
     expect(pausedFrameAfterWait?.frame).toBe(pausedFrame?.frame)
+    expect(pausedFrameAfterWait?.phase).toBe(pausedFrame?.phase)
+    expect(pausedFrameAfterWait?.sleepMix).toBe(pausedFrame?.sleepMix)
 
     // 恢复后仍保持固定待机首帧，并将最终配置恢复为可重启状态。
     const resumedSnapshot = await inSettings(
@@ -962,7 +971,12 @@ test('系统空闲三杯咖啡后睡眠，zzz 可见，输入唤醒且暂停和�
     const paused = await getPetPageState(app)
     const reads = await idleReads(app)
     await waitForAnimation(1200)
-    expect(await getPetPageState(app)).toMatchObject({ action: 'coffee', frame: paused!.frame })
+    expect(await getPetPageState(app)).toMatchObject({
+      action: 'coffee',
+      frame: paused!.frame,
+      phase: paused!.phase,
+      sleepMix: paused!.sleepMix
+    })
     expect(await idleReads(app)).toBe(reads)
     await inSettings(
       app,
@@ -987,7 +1001,7 @@ test('系统空闲三杯咖啡后睡眠，zzz 可见，输入唤醒且暂停和�
          */ () => getPetPageState(app!),
         { intervals: [50], timeout: 15_000 }
       )
-      .toMatchObject({ action: 'sleeping', drink: '3', zzz: true })
+      .toMatchObject({ action: 'sleeping', drink: '3', zzz: true, sleepMix: '1' })
     expect(await zzzPixels(app)).toBeGreaterThan(20)
     await capturePetView(app, testInfo, 'sleep-with-zzz')
     await waitForAnimation(1000)
@@ -1001,7 +1015,7 @@ test('系统空闲三杯咖啡后睡眠，zzz 可见，输入唤醒且暂停和�
          * @returns 宠物页面状态。
          */ () => getPetPageState(app!)
       )
-      .toMatchObject({ action: 'idle', drink: '0', zzz: false })
+      .toMatchObject({ action: 'idle', drink: '0', zzz: false, sleepMix: '0' })
     await app.evaluate(
       /**
        * 注入宿主轻互动，随后立即用真实页面手势打断动画。
