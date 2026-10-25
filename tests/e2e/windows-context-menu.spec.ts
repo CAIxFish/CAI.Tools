@@ -166,8 +166,14 @@ test('右键菜单：真实只读入口、草稿、部分失败及批次撤销',
     const main = await app.firstWindow()
     await main.locator('.search-input').fill('右键菜单管理')
     await main.locator('.app-item, .list-item').filter({ hasText: '右键菜单管理' }).first().click()
+    // 正常启动不会预先打开插件；仅重试视图尚未创建的瞬时状态，其他错误仍立即报告。
     await expect
-      .poll(() => view(app!, 'document.body.innerText'))
+      .poll(() =>
+        view(app!, 'document.body.innerText').catch((cause) => {
+          if (String(cause).includes('插件未启动')) return ''
+          throw cause
+        })
+      )
       .toContain(process.platform === 'win32' ? '菜单整理' : '此工具仅支持 Windows')
     if (process.platform === 'win32') {
       await expect
