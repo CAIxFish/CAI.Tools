@@ -1,6 +1,6 @@
 # 小屁豚素材接入验收（2026-10-27）
 
-已将当前内置角色替换为用户提供的橙色猫咪河豚，昵称统一为“小屁豚”。当前为源码修改，未提交、打包、安装或发布。
+已将当前内置角色替换为用户提供的橙色猫咪河豚，昵称统一为“小屁豚”。本报告记录源码与自动化验收，实际公开版本状态以 GitHub Releases 为准。
 
 ## 素材与行为
 
@@ -17,6 +17,7 @@
 - `pnpm typecheck` 通过；设置插件 `pnpm exec vue-tsc --noEmit -p internal-plugins/setting/tsconfig.web.json` 通过。生成的设置插件 tsbuildinfo 已恢复。
 - 四文件源码 Electron E2E 最终运行通过6项；综合用例改为等待落地跳跃结束后再检查静止待机，单独复跑通过1项。因此7个专项用例均已有通过结果，未声称同一次运行7/7。
 - 综合用例命令：`pnpm test:e2e tests/e2e/desktop-pet.spec.ts --grep '桌面宠物配置'`，最终结果1 passed。使用隔离的临时数据与旧数据路径；末次运行在允许本机开发服务器连接的环境中完成。
+- 发布前 CI 证据显示所有桌宠断言均已通过，但保留启用偏好退出时窗口关闭保护可能阻塞 Electron 退出；关闭保护现已在 `quitting` 清理阶段放行，综合用例再次通过（1 passed，1.9m）。
 - 挥爪4帧与原图独立切片逐帧比较，预乘颜色与 alpha 的量化误差不超过1；原 PNG 哈希同时锁定素材完整性。
 - 已目检实际 Electron 桌宠、自然互动、快跑准备与结算截图。截图和 trace 在被忽略的 `test-results/playwright`，不提交。
 - `git diff --check` 通过。

@@ -649,7 +649,8 @@ class FloatingBallManager {
        * @returns 无返回值。
        */
       (event) => {
-        if (this.enabled) event.preventDefault()
+        // 日常关闭仍保持浮窗常驻；退出清理必须放行窗口销毁，避免阻塞应用退出。
+        if (this.enabled && !this.quitting) event.preventDefault()
       }
     )
     // 页面主动请求快照，避免 did-finish-load 之前的配置消息丢失。
