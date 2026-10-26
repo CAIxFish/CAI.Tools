@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>字符串处理 · 常用栏交互原型</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="workspace">
+      <header class="app-heading">
+        <span class="brand" aria-hidden="true">Aa</span>
+        <h1>字符串处理</h1>
+        <span class="local-label">本地 · 离线</span>
+        <span class="prototype">交互原型</span>
+      </header>
+
+      <section class="favorites-bar" aria-label="常用栏">
+        <span class="section-label"><span aria-hidden="true">☆</span> 常用</span>
+        <nav id="favorites" aria-label="常用预设"></nav>
+        <button class="text-button manage" data-action="manage">管理常用</button>
+      </section>
+
+      <section class="chain-section" aria-label="处理链编辑">
+        <div class="chain-heading">
+          <div class="chain-title">
+            <h2 id="chain-name">SQL IN</h2>
+            <span id="dirty-label" class="saved-label">已保存</span
+            ><span id="step-count" class="muted"></span>
+          </div>
+          <div class="actions">
+            <button id="save-as" class="subtle-button" data-action="save-as">另存为常用</button
+            ><button id="save" class="outline-button" data-action="save">保存修改</button>
+          </div>
+        </div>
+        <div class="step-rail">
+          <div id="steps" role="tablist" aria-label="处理步骤"></div>
+          <div class="add-wrap">
+            <button
+              class="add-button"
+              data-action="toggle-add"
+              aria-expanded="false"
+              aria-controls="tool-menu"
+            >
+              ＋ 添加步骤
+            </button>
+            <div id="tool-menu" class="tool-menu" hidden></div>
+          </div>
+        </div>
+        <div class="options-panel">
+          <div class="options-heading">
+            <label class="tool-picker"
+              >当前步骤
+              <select id="tool-select" aria-label="当前步骤工具"></select
+            ></label>
+            <div class="step-actions">
+              <button
+                id="move-up"
+                class="icon-button"
+                data-action="move-up"
+                title="前移一步"
+                aria-label="前移一步"
+              >
+                ←</button
+              ><button
+                id="move-down"
+                class="icon-button"
+                data-action="move-down"
+                title="后移一步"
+                aria-label="后移一步"
+              >
+                →</button
+              ><span class="divider"></span
+              ><button id="delete-step" class="text-button" data-action="delete-step">
+                删除步骤
+              </button>
+            </div>
+          </div>
+          <div id="options" class="options-fields"></div>
+          <p id="tool-hint" class="tool-hint"></p>
+        </div>
+      </section>
+
+      <section class="editors" aria-label="原文与最终结果">
+        <div class="editor">
+          <div class="editor-heading">
+            <div>
+              <h2>原文</h2>
+              <span class="editor-note">每次从这里开始</span>
+            </div>
+            <div class="actions">
+              <button class="text-button" data-action="paste">读取剪贴板</button
+              ><button class="text-button" data-action="clear">清空</button>
+            </div>
+          </div>
+          <textarea
+            id="source"
+            spellcheck="false"
+            aria-label="原文"
+            placeholder="粘贴或输入需要处理的文本…"
+          >
+  Apple
+Banana
+apple
+
+Banana
+Orange</textarea
+          >
+          <div class="editor-footer"><span id="source-count"></span><span>原文始终保留</span></div>
+        </div>
+        <div class="editor output-editor">
+          <div class="editor-heading">
+            <div>
+              <h2>最终结果</h2>
+              <span id="result-state" class="result-state">已完成</span>
+            </div>
+            <div class="actions">
+              <button id="use-output" class="text-button" data-action="use-output">
+                结果作为原文</button
+              ><button id="copy" class="primary-button" data-action="copy">
+                复制结果 <span class="key-hint">↵</span>
+              </button>
+            </div>
+          </div>
+          <textarea
+            id="output"
+            readonly
+            spellcheck="false"
+            wrap="off"
+            aria-label="最终结果"
+            placeholder="处理结果将在这里显示"
+          ></textarea>
+          <div class="editor-footer">
+            <span id="output-count"></span><span id="run-summary"></span>
+          </div>
+        </div>
+      </section>
+
+      <details id="intermediate" class="intermediate">
+        <summary>
+          各步结果 <span id="intermediate-count"></span
+          ><span class="expand-note">展开检查处理过程</span>
+        </summary>
+        <div id="intermediate-results"></div>
+      </details>
+      <footer class="status-bar">
+        <p id="status" role="status" aria-live="polite">所有处理都在本机完成。</p>
+        <span class="shortcut">Ctrl / ⌘ + Enter 复制</span>
+      </footer>
+      <aside class="demo-bar" aria-label="原型演示控件">
+        <span>原型演示</span><button data-action="demo-chain">三步处理链</button
+        ><button data-action="demo-error">步骤出错</button
+        ><button data-action="reset">重新开始</button
+        ><span class="demo-note">预设仅在当前页面会话保留</span
+        ><button id="theme" data-action="theme" aria-label="切换明暗主题">深色外观</button>
+      </aside>
+    </main>
+
+    <dialog id="modal" aria-labelledby="modal-title"><div id="modal-body"></div></dialog>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+    <script type="module" src="app.mjs"></script>
+  </body>
+</html>
