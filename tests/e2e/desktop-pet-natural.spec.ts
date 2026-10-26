@@ -127,14 +127,15 @@ async function enablePet(app: ElectronApplication): Promise<Page> {
  * @param app 隔离应用。
  * @param x 素材水平坐标，可以在画布外。
  * @param y 素材垂直坐标。
- * @returns 更新后的绝对光标位置。
+ * @returns 更新后的绝对光标位置；画布外输入须等待真实采样读取后才返回。
+ * @throws 画布外输入未被宿主采样时由断言抛错。
  */
 async function cursor(
   app: ElectronApplication,
   x: number,
   y: number
 ): Promise<{ x: number; y: number }> {
-  return app.evaluate(
+  const absolute = await app.evaluate(
     /**
      * 换算 DIP 坐标并替换测试实例的系统采样输入。
      * @param electronApi Electron 模块。
@@ -160,6 +161,28 @@ async function cursor(
     },
     { x, y }
   )
+  // 离开头部是识别器的中断边界，不能在下一次16/33ms采样前覆盖掉该输入。
+  if (x < 0 || y < 0) {
+    await expect
+      .poll(
+        /**
+         * 确认宿主实际读取了当前测试光标，不直接调用采样器或识别器。
+         * @returns 当前光标是否已被系统输入来源读取。
+         */
+        () =>
+          app.evaluate(
+            /**
+             * 比较测试来源记录的最近读取对象和当前输入对象。
+             * @param electronApi Electron 主进程模块。
+             * @returns 是否已经发生真实读取。
+             */
+            ({ screen }) => (screen as any).__naturalLastRead === (screen as any).__naturalCursor
+          ),
+        { intervals: [10], timeout: 5000 }
+      )
+      .toBe(true)
+  }
+  return absolute
 }
 
 /**
@@ -275,7 +298,10 @@ test('自然动作：区域轻抚、冷却、放下、暂停、唤醒与重建�
          * 提供固定测试光标。
          * @returns 测试系统光标位置。
          */
-        screen.getCursorScreenPoint = () => (screen as any).__naturalCursor
+        screen.getCursorScreenPoint = () => {
+          ;(screen as any).__naturalLastRead = (screen as any).__naturalCursor
+          return (screen as any).__naturalCursor
+        }
         ;(powerMonitor as any).__naturalIdleStart = null
         /**
          * 使用真实经过时间驱动空闲阶段，输入唤醒时归零。
@@ -321,7 +347,7 @@ test('自然动作：区域轻抚、冷却、放下、暂停、唤醒与重建�
     await cursor(app, -50, -50)
     await motion(app, pet, path)
     await expect(canvas).toHaveAttribute('data-natural', 'stroke')
-    await expect(canvas).toHaveAttribute('data-action', 'waving')
+    await expect(canvas).toHaveAttribute('data-action', 'idle')
     await expect(canvas).toHaveAttribute('data-natural-count', '1')
     expect(await bounds(app)).toEqual(initial)
     await pet.screenshot({ path: testInfo.outputPath('natural-stroke.png') })

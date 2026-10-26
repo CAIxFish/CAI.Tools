@@ -75,7 +75,12 @@ function decodeAtlas(): { width: number; height: number; pixels: Uint8Array } {
  * @param col 帧列。
  * @returns 球壳宽高、宽高比和中心；宽度仅取 y≤160，排除低位摆臂。
  */
-function bodyBounds(pixels: Uint8Array, imageWidth: number, row: number, col: number) {
+function bodyBounds(
+  pixels: Uint8Array,
+  imageWidth: number,
+  row: number,
+  col: number
+): { width: number; height: number; ratio: number; x: number; y: number } {
   const seen = new Uint8Array(192 * 256)
   let largest: number[] = []
   for (let y = 90; y < 218; y++) {
@@ -132,21 +137,22 @@ describe('desktop pet atlas pixel contract', /**
  * 验证所有动作的透明度、地面与球形侧身。
  * @returns 无返回值。
  */ () => {
-  it('keeps both coffee shoe uppers visible above the old y=216 crop', /**
-   * 检查曾被截断的左右鞋面，防止只验证落地基线而漏掉上半部缺失。
+  it('keeps both complete coffee shoes consistent with idle', /**
+   * 分层鞋面不再受旧 y=216 截片限制，检查新鞋顶与鞋底均有实体像素。
    * @returns 无返回值。
    */ () => {
     const image = decodedAtlas
     for (let col = 0; col < 8; col++) {
-      for (const x of [69, 134]) {
-        const alpha = image.pixels[((4 * 256 + 212) * image.width + col * 192 + x) * 4 + 3]
-        expect(alpha, `coffee shoe ${col}:${x}`).toBeGreaterThan(200)
-      }
+      for (const x of [81, 127])
+        for (const y of [216, 226]) {
+          const alpha = image.pixels[((4 * 256 + y) * image.width + col * 192 + x) * 4 + 3]
+          expect(alpha, `coffee shoe ${col}:${x}:${y}`).toBeGreaterThan(200)
+        }
     }
   })
 
-  it('grounds every non-jump frame at y=230 and keeps required cells transparent/nonempty', /**
-   * 以原始 alpha>16 测量 48 帧，防止背景或插值尾部污染。
+  it('keeps support feet near the ground and required cells transparent/nonempty', /**
+   * 允许旋转鞋掌的抗锯齿有一像素变化，避免把正常步态锁死到同一最低像素。
    * @returns 无返回值。
    */ () => {
     const image = decodedAtlas
@@ -170,7 +176,8 @@ describe('desktop pet atlas pixel contract', /**
         }
         if (!required) expect(occupied, `unused ${row}:${col}`).toBe(0)
         else {
-          expect(bottom, `baseline ${row}:${col}`).toBe(230)
+          expect(bottom, `baseline ${row}:${col}`).toBeGreaterThanOrEqual(228)
+          expect(bottom, `baseline ${row}:${col}`).toBeLessThanOrEqual(231)
           expect(occupied).toBeGreaterThan(1000)
           expect(occupied).toBeLessThan(192 * 256 * 0.9)
         }
@@ -189,8 +196,8 @@ describe('desktop pet atlas pixel contract', /**
       for (let col = 0; col < 8; col++) {
         const body = bodyBounds(image.pixels, image.width, row, col)
         bodies.push(body)
-        expect(body.ratio, `${row}:${col} absolute roundness`).toBeGreaterThanOrEqual(0.95)
-        expect(body.ratio).toBeLessThanOrEqual(1.05)
+        expect(body.ratio, `${row}:${col} absolute roundness`).toBeGreaterThanOrEqual(0.98)
+        expect(body.ratio).toBeLessThanOrEqual(1.02)
         expect(body.ratio / front.ratio).toBeGreaterThanOrEqual(0.95)
         expect(body.ratio / front.ratio).toBeLessThanOrEqual(1.05)
         expect(body.width / front.width).toBeGreaterThanOrEqual(0.95)
@@ -205,5 +212,23 @@ describe('desktop pet atlas pixel contract', /**
       expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(2)
       expect(Math.max(...ys) - Math.min(...ys)).toBeLessThanOrEqual(2)
     }
+  })
+
+  it('returns waving and coffee to the exact neutral drawing without lingering props', /**
+   * 检查原图像素接缝，而非仅相信清单时长与状态名。
+   * @returns 无返回值。
+   */ () => {
+    const { pixels, width } = decodedAtlas
+    for (const row of [3, 4])
+      for (const col of [0, 7]) {
+        for (let y = 0; y < 256; y++) {
+          const original = pixels.subarray(y * width * 4, (y * width + 192) * 4)
+          const start = ((row * 256 + y) * width + col * 192) * 4
+          expect(
+            Buffer.compare(pixels.subarray(start, start + 192 * 4), original),
+            `neutral seam ${row}:${col}:${y}`
+          ).toBe(0)
+        }
+      }
   })
 })

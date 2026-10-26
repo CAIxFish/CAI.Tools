@@ -15,25 +15,25 @@
     "running-right": {
       "row": 1,
       "frames": 8,
-      "durationsMs": [120, 120, 120, 120, 120, 120, 120, 120],
+      "durationsMs": [100, 100, 100, 100, 100, 100, 100, 100],
       "loop": true
     },
     "running-left": {
       "row": 2,
       "frames": 8,
-      "durationsMs": [120, 120, 120, 120, 120, 120, 120, 120],
+      "durationsMs": [100, 100, 100, 100, 100, 100, 100, 100],
       "loop": true
     },
     "waving": {
       "row": 3,
       "frames": 8,
-      "durationsMs": [160, 140, 140, 180, 180, 140, 140, 240],
+      "durationsMs": [175, 175, 175, 175, 175, 175, 175, 175],
       "loop": false
     },
     "coffee": {
       "row": 4,
       "frames": 8,
-      "durationsMs": [180, 140, 180, 240, 240, 240, 180, 200],
+      "durationsMs": [300, 300, 300, 300, 300, 300, 300, 300],
       "loop": false
     },
     "sleeping": {

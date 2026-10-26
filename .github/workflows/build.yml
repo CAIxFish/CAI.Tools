@@ -6,7 +6,7 @@ on:
       version:
         description: '试用版本号（须与此分支 package.json 一致）'
         required: true
-        default: '3.2.0-local.19'
+        default: '3.2.0-local.20'
       publish_release:
         description: '发布 Windows 安装包和 ZIP 到 GitHub Release'
         type: boolean
@@ -115,7 +115,7 @@ jobs:
         run: pnpm build
 
       - name: Verify context menu and natural pet interactions with source Electron
-        run: pnpm test:e2e tests/e2e/windows-context-menu.spec.ts tests/e2e/desktop-pet-natural.spec.ts
+        run: pnpm test:e2e tests/e2e/windows-context-menu.spec.ts tests/e2e/desktop-pet-natural.spec.ts tests/e2e/desktop-pet.spec.ts
 
       - name: Upload context menu verification evidence
         if: always()
@@ -212,6 +212,14 @@ jobs:
           fail_on_unmatched_files: true
           body: |
             CAI.Tools Windows x64 本地版预发布构建。
+
+            本版更新：
+            - 重绘小薄荷，正面、左右侧面的主体统一为正圆，保留薄荷绿、奶油面板和橙色天线。
+            - 连续播放手脚与道具动作，转向保留步态；完善挥手、举杯、啜饮和收杯过程。
+            - 睡眠使用同一圆形轮廓过渡，修正眼罩覆盖顺序；轻抚与唤醒分别使用眯眼和睁眼反馈。
+            - 暂停冻结动画与睡眠过渡，保持现有行为触发交互。
+
+            已知验证边界：本地全量 E2E 中 AI 插件用例在设置正文加载阶段超时；桌宠与快跑专项复核通过。尚未验收本版真实安装升级及多显示器/DPI。
 
             首次安装请使用 *-setup.exe。启用自有自动更新的安装版可在软件内检查、下载和安装后续 local.x 版本。
             ZIP 为便携分发，不支持软件内替换；请先使用完整安装程序安装。
