@@ -769,6 +769,12 @@ onBeforeUnmount(() => {
                 </p>
                 <p><strong>实际影响位置：</strong>{{ locationText(row.locations) }}</p>
                 <p v-if="row.readOnlyReason"><strong>只读原因：</strong>{{ row.readOnlyReason }}</p>
+                <p v-if="row.rawName && row.rawName !== row.name">
+                  <strong>原始标识名称：</strong><code>{{ row.rawName }}</code>
+                </p>
+                <p v-if="row.name.startsWith('未命名') || row.name.startsWith('未知')">
+                  <strong>说明：</strong>第三方扩展模块，菜单项在用户右键点击时由动态链接库生成。
+                </p>
                 <template v-for="alias in row.aliases" :key="alias.id"
                   ><p>
                     <strong>{{ alias.kind === 'packaged' ? '包名' : '命令 / DLL' }}：</strong

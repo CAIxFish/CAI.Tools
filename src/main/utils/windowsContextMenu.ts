@@ -10,6 +10,7 @@ import {
   MAX_BATCH_SIZE,
   isContextMenuId,
   parseContextMenuId,
+  resolveFriendlyName,
   supportsState,
   type ContextMenuBackup,
   type ContextMenuItemResult,
@@ -60,6 +61,31 @@ $options = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
 $clsidPattern = '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'
 $nl = [Environment]::NewLine
 $bases = @{}
+$muiLoaded = $false
+try {
+  $muiSig = @'
+[DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+public static extern int SHLoadIndirectString(string pszSource, System.Text.StringBuilder pszOutBuf, int cchOutBuf, System.IntPtr ppvReserved);
+'@
+  $null = Add-Type -MemberDefinition $muiSig -Name 'MuiResolver' -Namespace 'CAITools' -PassThru -ErrorAction Stop
+  $muiLoaded = $true
+} catch {
+  $muiLoaded = $false
+}
+
+function Resolve-MuiString([string]$source) {
+  if (!$source -or !$source.Trim() -or !$source.StartsWith('@')) { return $source }
+  if (!$muiLoaded) { return $source }
+  try {
+    $sb = New-Object System.Text.StringBuilder 1024
+    $hr = [CAITools.MuiResolver]::SHLoadIndirectString($source, $sb, $sb.Capacity, [IntPtr]::Zero)
+    if ($hr -eq 0) {
+      $resolved = $sb.ToString().Trim()
+      if ($resolved) { return $resolved }
+    }
+  } catch {}
+  return $source
+}
 
 function Open-Key([string]$keyId, [bool]$writable) {
   $parts = $keyId.Split('\', 2)
@@ -335,8 +361,12 @@ function Get-RegistryEntries {
             $key = $parent.OpenSubKey($name)
             if ($null -eq $key) { continue }
             try {
-              $label = [string]$key.GetValue('MUIVerb', '', $options)
-              if (!$label) { $label = [string]$key.GetValue('', $name, $options) }
+              $rawMui = [string]$key.GetValue('MUIVerb', '', $options)
+              $label = Resolve-MuiString $rawMui
+              if (!$label) {
+                $rawDef = [string]$key.GetValue('', '', $options)
+                $label = Resolve-MuiString $rawDef
+              }
               if (!$label) { $label = $name }
               $commandKey = $key.OpenSubKey('command')
               $command = ''
@@ -352,7 +382,7 @@ function Get-RegistryEntries {
               if (!$target) { $target = ([string]$key.GetValue('Icon', '', $options) -split ',')[0] }
               $owner = Get-Owner $target
               $entries += @{
-                id = $hive + '\' + $relative + '\' + $name; kind = 'verb'; name = $label; hive = $hive
+                id = $hive + '\' + $relative + '\' + $name; kind = 'verb'; name = $label; rawName = $name; hive = $hive
                 locations = @($location); command = $command; state = $state; system = $owner.system; group = $owner.group
               }
             } finally { $key.Dispose() }
@@ -386,14 +416,14 @@ function Get-RegistryEntries {
   foreach ($clsid in @($handlers.Keys)) {
     $handler = $handlers[$clsid]
     $info = Get-ClsidInfo $clsid
-    $label = $info.name
-    if (!$label -and $handler.names.Count -gt 0) { $label = $handler.names[0] }
-    if (!$label) { $label = $clsid }
+    $label = Resolve-MuiString $info.name
+    $raw = if ($handler.names.Count -gt 0) { $handler.names[0] } else { $clsid }
+    if (!$label) { $label = $raw }
     $owner = Get-Owner $info.server
     $blockedBy = @(Get-BlockedBy $clsid $blocked)
     $state = if ($blockedBy.Count -gt 0) { 'disabled' } else { 'shown' }
     $entries += @{
-      id = 'SHELLEX\' + $clsid; kind = 'shellex'; name = $label; locations = @($handler.locations); command = $info.server
+      id = 'SHELLEX\' + $clsid; kind = 'shellex'; name = $label; rawName = $raw; locations = @($handler.locations); command = $info.server
       clsid = $clsid; state = $state; blockedBy = $blockedBy; system = $owner.system; group = $owner.group
     }
   }
@@ -426,7 +456,7 @@ function Get-PackagedEntries {
             if ($clsid -notmatch $clsidPattern) { continue }
             if (!$found.ContainsKey($clsid)) {
               $found[$clsid] = @{
-                name = $display + ' · ' + [string]$verb.Id; command = $package.PackageFullName; group = $display
+                name = $display + ' · ' + [string]$verb.Id; rawName = [string]$verb.Id; command = $package.PackageFullName; group = $display
                 system = ([string]$package.SignatureKind -eq 'System'); locations = New-Object 'System.Collections.Generic.List[string]'
               }
             }
@@ -442,7 +472,7 @@ function Get-PackagedEntries {
     $blockedBy = @(Get-BlockedBy $clsid $blocked)
     $state = if ($blockedBy.Count -gt 0) { 'disabled' } else { 'shown' }
     $entries += @{
-      id = 'PACKAGED\' + $clsid; kind = 'packaged'; name = $item.name; locations = @($item.locations); command = $item.command
+      id = 'PACKAGED\' + $clsid; kind = 'packaged'; name = $item.name; rawName = $item.rawName; locations = @($item.locations); command = $item.command
       clsid = $clsid; state = $state; blockedBy = $blockedBy; system = $item.system; group = $item.group
     }
   }
@@ -895,7 +925,17 @@ export class WindowsContextMenuManager {
       const entries: WindowsContextMenuEntry[] = [
         ...(registry.entries || []),
         ...(packaged.success ? packaged.entries || [] : [])
-      ]
+      ].map((entry) => {
+        // 准备与校验：已有名称的项目规格化为友好中文并保留技术标识
+        if (!entry || !entry.name) return entry
+        const resolved = resolveFriendlyName(entry)
+        return {
+          ...entry,
+          name: resolved.name,
+          rawName: entry.rawName || resolved.rawName,
+          group: resolved.group || entry.group || '其他'
+        }
+      })
       return { success: true, entries, environment: registry.environment, warnings }
     } catch (error) {
       return { success: false, error: String(error) }

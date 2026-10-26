@@ -1,4 +1,5 @@
 import {
+  resolveFriendlyName,
   supportsState,
   type ContextMenuBackup,
   type ContextMenuChange,
@@ -21,6 +22,7 @@ export interface MenuRow {
   id: string
   changeId: string
   name: string
+  rawName?: string
   kind: WindowsContextMenuEntry['kind']
   kinds: WindowsContextMenuEntry['kind'][]
   group: string
@@ -114,13 +116,18 @@ export function buildMenuRows(entries: WindowsContextMenuEntry[], isAdmin: boole
     )
     if (states.size > 1) reasons.push('同一扩展的不同入口状态不一致，请重新读取并检查。')
     const readOnlyReason = reasons.join(' ')
+    // 规格化友好名称与分组；保留原始标识供搜索与追溯
+    const resolved = resolveFriendlyName(entry)
+    const rawName = entry.rawName || resolved.rawName
+    const group = resolved.group || entry.group || '其他'
     return {
       id,
       changeId: entry.id,
-      name: entry.name,
+      name: resolved.name,
+      rawName,
       kind: entry.kind,
       kinds,
-      group: entry.group,
+      group,
       state: entry.state,
       locations: [...new Set(aliases.flatMap((item) => item.locations))],
       aliases,
@@ -150,8 +157,22 @@ export function filterMenuRows(rows: MenuRow[], filters: MenuFilters): MenuRow[]
           ? unknown
           : !row.system
       : filters.showSystem || !row.system
-    const searchable = row.aliases
-      .flatMap((entry) => [entry.name, entry.group, entry.command, entry.id, entry.clsid || ''])
+    // 全向搜索：支持友好中文名称、原始标识代码、所属软件分组、注册标识及 CLSID
+    const searchable = [
+      row.name,
+      row.rawName || '',
+      row.group,
+      row.id,
+      row.clsid || '',
+      ...row.aliases.flatMap((entry) => [
+        entry.name,
+        entry.rawName || '',
+        entry.group,
+        entry.command,
+        entry.id,
+        entry.clsid || ''
+      ])
+    ]
       .join(' ')
       .toLocaleLowerCase()
     return (

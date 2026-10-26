@@ -149,4 +149,90 @@ describe('右键菜单草稿模型', () => {
     expect(groups[0].restorable).toHaveLength(2)
     expect(groups[1].restorable).toHaveLength(0)
   })
+
+  it('名称友好化：解析打包应用、系统动词、知名扩展，未知 GUID 友好降级且支持全向搜索', () => {
+    // 1. 打包应用: 汉化包名与动作
+    const terminalEntry: WindowsContextMenuEntry = {
+      id: 'PACKAGED\\{2A109A0D-9E9C-47E4-B6E9-4B5EB9F7D0D9}',
+      kind: 'packaged',
+      name: 'Microsoft.WindowsTerminal · openInTerminal',
+      rawName: 'openInTerminal',
+      command: 'Microsoft.WindowsTerminal_1.18.10301.0_x64__8wekyb3d8bbwe',
+      clsid: '{2A109A0D-9E9C-47E4-B6E9-4B5EB9F7D0D9}',
+      locations: ['Directory'],
+      state: 'shown',
+      system: false,
+      group: 'Microsoft.WindowsTerminal'
+    }
+
+    // 2. 传统动词: 映射已知系统动词
+    const psEntry: WindowsContextMenuEntry = {
+      id: 'HKCU\\Software\\Classes\\Directory\\Background\\shell\\powershell',
+      kind: 'verb',
+      name: 'powershell',
+      command: 'powershell.exe',
+      locations: ['Directory\\Background'],
+      state: 'shown',
+      system: true,
+      group: 'Windows 系统'
+    }
+
+    // 3. 知名扩展: 映射已知 Handler (EPP)
+    const eppEntry: WindowsContextMenuEntry = {
+      id: 'SHELLEX\\{09A47860-11B0-4DA5-AFA5-26D86198A780}',
+      kind: 'shellex',
+      name: 'EPP',
+      rawName: 'EPP',
+      command: 'C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\shellext.dll',
+      clsid: '{09A47860-11B0-4DA5-AFA5-26D86198A780}',
+      locations: ['*'],
+      state: 'shown',
+      system: true,
+      group: 'Windows 系统'
+    }
+
+    // 4. 未知扩展: 裸 GUID 友好降级（选项 1，杜绝裸露大括号 GUID）
+    const unknownClsid = '{12345678-ABCD-EF01-2345-6789ABCDEF01}'
+    const unknownEntry: WindowsContextMenuEntry = {
+      id: `SHELLEX\\${unknownClsid}`,
+      kind: 'shellex',
+      name: unknownClsid,
+      command: 'C:\\Vendor\\custom_handler.dll',
+      clsid: unknownClsid,
+      locations: ['*'],
+      state: 'shown',
+      system: false,
+      group: '其他'
+    }
+
+    const rows = buildMenuRows([terminalEntry, psEntry, eppEntry, unknownEntry], false)
+    expect(rows).toHaveLength(4)
+
+    const terminalRow = rows.find((r) => r.changeId === terminalEntry.id)!
+    expect(terminalRow.name).toBe('在终端中打开')
+    expect(terminalRow.group).toBe('Windows 终端')
+
+    const psRow = rows.find((r) => r.changeId === psEntry.id)!
+    expect(psRow.name).toBe('在此处打开 PowerShell 窗口')
+
+    const eppRow = rows.find((r) => r.changeId === eppEntry.id)!
+    expect(eppRow.name).toBe('Microsoft Defender 扫描与防护')
+    expect(eppRow.group).toBe('Windows 安全中心')
+
+    const unknownRow = rows.find((r) => r.changeId === unknownEntry.id)!
+    expect(unknownRow.name).toBe('未知扩展模块 (来自 custom_handler.dll)')
+    expect(unknownRow.name).not.toContain('{12345678')
+    expect(unknownRow.rawName).toBe(unknownClsid)
+
+    // 全向搜索验证：中文名、英文名、包名、CLSID 均可命中
+    const search = (q: string) => filterMenuRows(rows, { ...defaults, showSystem: true, query: q })
+    expect(search('终端')).toHaveLength(1)
+    expect(search('openInTerminal')).toHaveLength(1)
+    expect(search('powershell')).toHaveLength(1)
+    expect(search('PowerShell 窗口')).toHaveLength(1)
+    expect(search('Defender')).toHaveLength(1)
+    expect(search('EPP')).toHaveLength(1)
+    expect(search('custom_handler.dll')).toHaveLength(1)
+    expect(search(unknownClsid)).toHaveLength(1)
+  })
 })
