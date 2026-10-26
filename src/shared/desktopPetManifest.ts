@@ -50,8 +50,19 @@ export function validatePetManifest(
   ) {
     throw new Error('宠物图片尺寸与网格不匹配')
   }
-  for (const action of PET_ACTIONS) {
-    const clip = m.clips?.[action]
+  // 必需宿主动作不可缺失；额外动作和张望帧也必须经过同一越界检查。
+  if (
+    PET_ACTIONS.some(
+      /**
+       * 检查宿主需要的动作是否缺失。
+       * @param action 宿主动作名。
+       * @returns 是否缺少该动作。
+       */
+      (action) => !m.clips?.[action]
+    )
+  )
+    throw new Error('宠物动作缺失')
+  for (const [action, clip] of Object.entries(m.clips)) {
     if (
       !clip ||
       !Number.isInteger(clip.row) ||
@@ -59,7 +70,9 @@ export function validatePetManifest(
       clip.row >= m.rows ||
       !Number.isInteger(clip.frames) ||
       clip.frames < 1 ||
-      clip.frames > m.columns ||
+      !Number.isInteger(clip.startColumn ?? 0) ||
+      (clip.startColumn ?? 0) < 0 ||
+      (clip.startColumn ?? 0) + clip.frames > m.columns ||
       typeof clip.loop !== 'boolean' ||
       !Array.isArray(clip.durationsMs) ||
       clip.durationsMs.length !== clip.frames ||

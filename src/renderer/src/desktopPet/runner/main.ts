@@ -1,5 +1,6 @@
 import './style.css'
 import type { DesktopPetRunnerBridge, RunnerPhase } from '../../../../shared/desktopPetRunnerTypes'
+import type { PetManifest } from '../../../../shared/desktopPetTypes'
 import { validatePetManifest } from '../../../../shared/desktopPetManifest'
 import manifestData from '../assets/manifest.json'
 import atlasUrl from '../assets/atlas.png?url'
@@ -15,8 +16,8 @@ declare global {
 
 const bridge = window.desktopPetRunner
 const engine = new RunnerEngine()
-// 单格脚底 y=230；按像素下缘 231/256 对齐地面，蹲姿仍以地面为锚。
-const SPRITE_DESTINATION = { x: -38, y: -(231 * 76) / 192, width: 76 } as const
+// 原图跑动有效像素下沿为 y=193..196，按下沿外侧 y=197 对齐地面，保留步态起伏。
+const SPRITE_DESTINATION = { x: -38, y: -(197 * 76) / 192, width: 76 } as const
 let gesture: { id: number; x: number; y: number; moving: boolean } | null = null
 let testClock = false
 const heldKeys = new Set<string>()
@@ -34,7 +35,7 @@ const status = document.querySelector<HTMLElement>('#save-status')!
 const distanceLabel = document.querySelector<HTMLElement>('#distance')!
 const bestLabel = document.querySelector<HTMLElement>('#best')!
 let atlas: ImageBitmap | null = null
-let manifest = manifestData
+let manifest: PetManifest = manifestData as PetManifest
 let best = 0
 let raf = 0
 let lastTime = 0
@@ -72,7 +73,7 @@ function updateUI(): void {
   pauseButton.textContent = engine.phase === 'paused' ? '▷' : 'Ⅱ'
   switch (engine.phase) {
     case 'ready':
-      title.textContent = '小薄荷，出发！'
+      title.textContent = '小屁豚，出发！'
       subtitle.textContent = '按住跳更高 · ↓ / S 下蹲，空中按下快速落地。'
       primary.textContent = '开始快跑'
       break
@@ -190,7 +191,18 @@ function draw(): void {
     }
   }
   if (atlas) {
-    const clip = manifest.clips['running-right']
+    // 等待、倒计时、跳跃和失败都复用对应原画，不再将同一跑步姿势用于所有状态。
+    const sprite =
+      engine.phase === 'gameOver'
+        ? 'failed'
+        : engine.phase === 'countdown'
+          ? 'working'
+          : engine.phase === 'ready'
+            ? 'waiting'
+            : engine.y < 0
+              ? 'jumping'
+              : 'running-right'
+    const clip = manifest.clips[sprite]!
     const frame = engine.y < 0 ? 2 : getPetFrame(clip, engine.elapsed * 1000).frame
     ctx.save()
     ctx.translate(RUNNER.playerX, RUNNER.ground + engine.y)
@@ -245,11 +257,11 @@ async function saveResult(id: number, distance: number): Promise<void> {
 async function showReview(id: number, distance: number): Promise<void> {
   const review = document.querySelector<HTMLElement>('#pet-review')!
   review.dataset.source = 'local'
-  review.textContent = '小薄荷：跑得不错，先歇一会儿吧。'
+  review.textContent = '小屁豚：跑得不错，先歇一会儿吧。'
   try {
     const line = await bridge.review(distance)
     if (disposed || id !== runId || !line) return
-    review.textContent = `小薄荷：${line.text}`
+    review.textContent = `小屁豚：${line.text}`
     review.dataset.source = line.source
   } catch {
     // 保留即时本地台词，不影响保存或再开一局。

@@ -6,7 +6,7 @@
 
 **本地免登录的应用启动器与插件平台**
 
-_基于 [ZTools](https://github.com/ZToolsCenter/ZTools) 的本地版分支 | 当前版本 3.2.0-local.17_
+_基于 [ZTools](https://github.com/ZToolsCenter/ZTools) 的本地版分支 | 当前版本 3.2.0-local.21_
 
 [![GitHub release](https://img.shields.io/github/v/release/Caicy/CAI.Tools)](https://github.com/Caicy/CAI.Tools/releases)
 [![License](https://img.shields.io/github/license/Caicy/CAI.Tools)](./LICENSE)
@@ -81,7 +81,7 @@ CAI.Tools 是免登录的本地版本。启动链不加载官方账号、支付�
 | 插件市场       | 匿名访问，请求不携带 `Authorization`；依赖账号的操作在联网前失败               |
 | AI 能力        | 仅使用自配供应商；官方 AI 查询返回明确失败                                     |
 | 版本更新       | 手动检查上游 GitHub Release，自动检查恒关闭，不下载或安装更新包                |
-| 插件兼容版本   | 插件 API 返回上游基线 `3.2.0`，应用与设置页显示完整本地版本号 `3.2.0-local.17` |
+| 插件兼容版本   | 插件 API 返回上游基线 `3.2.0`，应用与设置页显示完整本地版本号 `3.2.0-local.21` |
 
 ### 数据目录
 

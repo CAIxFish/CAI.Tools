@@ -48,6 +48,7 @@ async function getPetPageState(app: ElectronApplication): Promise<{
   gazeX: string
   gazeY: string
   drink: string
+  natural: string
   zzz: boolean
 } | null> {
   return app.evaluate(async ({ webContents }) => {
@@ -65,6 +66,7 @@ async function getPetPageState(app: ElectronApplication): Promise<{
       gazeX: document.querySelector('#pet')?.dataset.gazeX || '',
       gazeY: document.querySelector('#pet')?.dataset.gazeY || '',
       drink: document.querySelector('#pet')?.dataset.drink || '0',
+      natural: document.querySelector('#pet')?.dataset.natural || '',
       zzz: document.querySelector('#pet')?.dataset.zzz === 'true'
     })`)
   })
@@ -118,7 +120,7 @@ async function capturePetView(
 }
 
 /**
- * 保存待机画布像素并在视线更新后统计眼睛区域外的变化。
+ * 保存待机画布像素并在视线更新后统计角色舞台外的变化。
  * @param app 隔离的 Electron 实例。
  * @param operation 保存基线或比较基线的页面脚本。
  * @returns 页面计算得到的像素变化摘要。
@@ -149,10 +151,7 @@ async function inspectPetCanvas(
           throw new Error('待机画布基线已经失效')
         const scaleX = canvas.width / 192
         const scaleY = canvas.height / 256
-        const eyeRegions = [
-          { left: 68 * scaleX, right: 96 * scaleX, top: 136 * scaleY, bottom: 179 * scaleY },
-          { left: 110 * scaleX, right: 140 * scaleX, top: 136 * scaleY, bottom: 179 * scaleY }
-        ]
+        const eyeRegions = [{ left: 0, right: canvas.width, top: 40 * scaleY, bottom: 248 * scaleY }]
         let changedPixels = 0
         let changedOutsideEyes = 0
         for (let i = 0; i < pixels.length; i += 4) {
@@ -187,103 +186,98 @@ async function reloadPetPage(app: ElectronApplication): Promise<void> {
 }
 
 /**
- * 点击桌宠并采集正面脸部中心，检查挥手对齐、失焦连续性与结束状态。
+ * 点击桌宠并逐帧对比原始挥爪素材，检查失焦连续性与结束状态。
  * @param app 隔离的 Electron 实例。
- * @returns 待机与挥手脸部中心、实际帧号和动画结束后的状态。
- * @throws 宠物页面尚未创建或画布没有可识别的脸部时抛错。
+ * @returns 实际帧号、与原画不一致的像素数及动画结束后的状态。
+ * @throws 宠物页面尚未创建或原始素材无法解码时抛错。
  */
 async function inspectPetWave(app: ElectronApplication): Promise<{
-  baseline: { x: number; y: number }
-  centers: { x: number; y: number }[]
   frames: number[]
+  mismatchedPixels: number
+  maxPixelDelta: number
   blurred: boolean
   finalAction: string
 }> {
+  const source = (await fs.readFile(atlasPath)).toString('base64')
   return app.evaluate(
     /**
-     * 在桌宠 WebContentsView 内测量完整点击动画。
-     * @param electron 当前 Electron 主进程模块。
-     * @returns 页面采集的动画轨迹。
-     * @throws 桌宠页面未创建或面板无法识别时抛错。
-     */ async ({ webContents }) => {
+     * 在桌宠页面内验证动画使用原画切片。
+     * @param electron 当前 Electron 模块。
+     * @param source 原始 PNG 的 base64。
+     * @returns 页面动画采样结果。
+     * @throws 未找到宠物页面时抛错。
+     */
+    async ({ webContents }, source) => {
       const contents = webContents.getAllWebContents().find(
         /**
          * 定位桌宠页面。
-         * @param item 待检查的页面。
+         * @param item 当前页面。
          * @returns 是否为桌宠页面。
          */
         (item) => item.getURL().includes('desktop-pet.html')
       )
       if (!contents) throw new Error('未找到宠物 WebContentsView')
       return contents.executeJavaScript(`(async () => {
-      const canvas = document.querySelector('#pet')
-      const surface = document.querySelector('#surface')
-      const context = canvas.getContext('2d', { willReadFrequently: true })
-      /**
-       * 从实际绘制像素中测量奶油色面板中心，坐标归一到素材单格。
-       * @returns 脸部包围盒中心。
-       * @throws 没有可识别的面板时抛错。
-       */
-      function faceCenter() {
-        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
-        let minX = 192, maxX = 0, minY = 256, maxY = 0
-        // 排除天线和手脚，仅以面板颜色定位身体，眼睛跟随不影响包围盒。
-        for (let y = 80; y < 205; y++) {
-          for (let x = 45; x < 160; x++) {
-            const px = Math.min(canvas.width - 1, Math.floor(x * canvas.width / 192))
-            const py = Math.min(canvas.height - 1, Math.floor(y * canvas.height / 256))
-            const i = (py * canvas.width + px) * 4
-            if (pixels[i + 3] > 240 && pixels[i] > 220 && pixels[i + 1] > 210 &&
-                pixels[i + 2] > 155 && pixels[i + 2] < 220) {
-              minX = Math.min(minX, x); maxX = Math.max(maxX, x)
-              minY = Math.min(minY, y); maxY = Math.max(maxY, y)
+        const bytes = Uint8Array.from(atob(${JSON.stringify(source)}), ch => ch.charCodeAt(0))
+        const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+        const canvas = document.querySelector('#pet')
+        const surface = document.querySelector('#surface')
+        const context = canvas.getContext('2d', { willReadFrequently: true })
+        const expected = document.createElement('canvas')
+        expected.width = canvas.width; expected.height = canvas.height
+        const reference = expected.getContext('2d', { willReadFrequently: true })
+        const frames = new Set()
+        let blurred = false, mismatchedPixels = 0, maxPixelDelta = 0
+        /**
+         * 对每个实际挥爪帧执行独立原画切片比较。
+         * @returns 无返回值。
+         */
+        function sampleWave() {
+          if (canvas.dataset.action !== 'waving') return
+          const frame = Number(canvas.dataset.frame)
+          if (!frames.has(frame)) {
+            frames.add(frame)
+            reference.clearRect(0, 0, expected.width, expected.height)
+            reference.save()
+            reference.scale(canvas.width / 192, canvas.height / 256)
+            reference.drawImage(image, frame % 8 * 192, Math.floor(frame / 8) * 208,
+              192, 208, 0, 40, 192, 208)
+            reference.restore()
+            const actual = context.getImageData(0, 0, canvas.width, canvas.height).data
+            const original = reference.getImageData(0, 0, canvas.width, canvas.height).data
+            // GPU 与软件画布在半透明边缘存在量化差异；以预乘颜色比较，保留一阶精度容差。
+            for (let i = 0; i < actual.length; i += 4) {
+              let difference = Math.abs(actual[i + 3] - original[i + 3])
+              for (let channel = 0; channel < 3; channel++)
+                difference = Math.max(difference, Math.abs(
+                  actual[i + channel] * actual[i + 3] / 255 - original[i + channel] * original[i + 3] / 255))
+              maxPixelDelta = Math.max(maxPixelDelta, difference)
+              if (difference > 1) mismatchedPixels++
             }
           }
+          // 点击引起主窗口切换和失焦后，仍应完成所有源帧。
+          if (!blurred) { blurred = true; window.dispatchEvent(new Event('blur')) }
         }
-        if (maxX < minX) throw new Error('未识别到桌宠脸部')
-        return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 }
-      }
-      const baseline = faceCenter()
-      const centers = [], frames = new Set()
-      let blurred = false
-      /**
-       * 在画布帧属性更新后的微任务中采集，避免 20ms 轮询漏掉短暂呈现的末帧。
-       * @returns 无返回值。
-       */
-      function sampleWave() {
-        if (canvas.dataset.action !== 'waving') return
-        const frame = Number(canvas.dataset.frame)
-        if (!frames.has(frame)) { frames.add(frame); centers.push(faceCenter()) }
-        // 模拟单击打开主窗口导致的失焦，动画应继续走完整个周期。
-        if (!blurred) { blurred = true; window.dispatchEvent(new Event('blur')) }
-      }
-      const observer = new MutationObserver(sampleWave)
-      observer.observe(canvas, { attributes: true, attributeFilter: ['data-frame', 'data-action'] })
-      try {
-        // 合成同位置按下和松开，只触发单击；不模拟原生鼠标硬件。
-        surface.setPointerCapture = () => {}
-        surface.hasPointerCapture = () => false
-        for (const type of ['pointerdown', 'pointerup']) {
-          surface.dispatchEvent(new PointerEvent(type, {
-            bubbles: true, pointerId: 778, button: 0, screenX: 30, screenY: 30
-          }))
+        const observer = new MutationObserver(sampleWave)
+        observer.observe(canvas, { attributes: true, attributeFilter: ['data-frame', 'data-action'] })
+        try {
+          surface.setPointerCapture = () => {}
+          surface.hasPointerCapture = () => false
+          for (const type of ['pointerdown', 'pointerup'])
+            surface.dispatchEvent(new PointerEvent(type, {
+              bubbles: true, pointerId: 778, button: 0, screenX: 30, screenY: 30
+            }))
+          await new Promise(resolve => setTimeout(resolve, 2000))
+        } finally {
+          observer.disconnect()
+          image.close()
         }
-        await new Promise(/**
-         * 保留完整动画观察窗口，仍检查结束后的待机状态。
-         * @param resolve 观察结束回调。
-         * @returns 定时器标识。
-         */ resolve => setTimeout(resolve, 2000))
-      } finally {
-        // 无论动画脚本成功与否，释放页面观察器。
-        observer.disconnect()
-      }
-      return { baseline, centers, frames: [...frames], blurred,
-        finalAction: canvas.dataset.action }
-    })()`)
-    }
+        return { frames: [...frames], mismatchedPixels, maxPixelDelta, blurred, finalAction: canvas.dataset.action }
+      })()`)
+    },
+    source
   )
 }
-
 /**
  * 发送合成拖动指针事件，验证拖动动作的动画时钟；不作为物理鼠标验收。
  * @param app 隔离的 Electron 实例。
@@ -460,7 +454,7 @@ async function openGeneralSettings(app: ElectronApplication): Promise<void> {
   // 独立 Vite 首次编译可能超过 15 秒；等待正文而非提前出现的宿主标题。
   await expect
     .poll(() => inSettings(app, 'document.body.innerText'), { timeout: 60_000 })
-    .toContain('小薄荷 · 桌面宠物')
+    .toContain('小屁豚 · 桌面宠物')
 }
 
 /**
@@ -586,22 +580,22 @@ test('桌面宠物配置、待机视线和交互动画在隔离源码 Electron �
       expect(stableIdle).toMatchObject({ action: 'idle', frame: idleFrame, ...idleGaze })
       await capturePetView(app, testInfo, 'desktop-pet-idle')
 
-      // 模拟 renderer 收到主进程的归一化视线方向；只允许画布眼睛区域变化。
+      // 模拟视线方向，实际绘制对应张望原画；舞台透明留白保持透明。
       await inspectPetCanvas(app, 'save')
       await sendPetGaze(app, { x: 0.8, y: -0.5 })
       await expect
         .poll(async () => getPetPageState(app))
-        .toMatchObject({ action: 'idle', frame: idleFrame, gazeX: '0.8', gazeY: '-0.5' })
+        .toMatchObject({ action: 'idle', frame: '75', gazeX: '0.8', gazeY: '-0.5' })
       const gazePixels = await inspectPetCanvas(app, 'diff')
       await capturePetView(app, testInfo, 'desktop-pet-gaze')
       expect(gazePixels.changedPixels).toBeGreaterThan(0)
-      expect(gazePixels.changedOutsideEyes).toBeLessThanOrEqual(gazePixels.changedPixels! * 0.05)
+      expect(gazePixels.changedOutsideEyes).toBe(0)
 
       // 同一视线在静止期间保持稳定，待机帧也不推进。
       await waitForAnimation(500)
       expect(await getPetPageState(app)).toMatchObject({
         action: 'idle',
-        frame: idleFrame,
+        frame: '75',
         gazeX: '0.8',
         gazeY: '-0.5'
       })
@@ -615,7 +609,7 @@ test('桌面宠物配置、待机视线和交互动画在隔离源码 Electron �
       await waitForAnimation(200)
       expect(await getPetPageState(app)).toMatchObject({
         action: 'idle',
-        frame: idleFrame,
+        frame: '75',
         gazeX: '0.8',
         gazeY: '-0.5'
       })
@@ -626,7 +620,7 @@ test('桌面宠物配置、待机视线和交互动画在隔离源码 Electron �
       await sendPetGaze(app, { x: -0.8, y: 0.5 })
       await expect
         .poll(async () => getPetPageState(app))
-        .toMatchObject({ gazeX: '-0.8', gazeY: '0.5', action: 'idle', frame: idleFrame })
+        .toMatchObject({ gazeX: '-0.8', gazeY: '0.5', action: 'idle', frame: '83' })
 
       // 页面重载会移除旧监听并重新订阅；新页面仍能接收视线更新。
       await reloadPetPage(app)
@@ -636,23 +630,25 @@ test('桌面宠物配置、待机视线和交互动画在隔离源码 Electron �
           bridge: true,
           ready: true,
           action: 'idle',
-          frame: '0'
+          frame: expect.any(String)
         })
       await sendPetGaze(app, { x: 0.4, y: 0.6 })
       await expect
         .poll(async () => getPetPageState(app))
-        .toMatchObject({ gazeX: '0.4', gazeY: '0.6', action: 'idle', frame: '0' })
+        .toMatchObject({ gazeX: '0.4', gazeY: '0.6', action: 'idle', frame: expect.any(String) })
 
       // 点击不应让身体跳位，主窗口切换引起的失焦也不能截断挥手。
       const wave = await inspectPetWave(app)
       expect(wave.blurred).toBe(true)
-      expect(wave.frames.length).toBeGreaterThanOrEqual(6)
-      expect(wave.frames).toContain(31)
+      expect(wave.frames.length).toBe(4)
+      expect(wave.frames).toEqual([24, 25, 26, 27])
       expect(wave.finalAction).toBe('idle')
-      for (const center of wave.centers) {
-        expect(Math.abs(center.x - wave.baseline.x)).toBeLessThanOrEqual(2)
-        expect(Math.abs(center.y - wave.baseline.y)).toBeLessThanOrEqual(2)
-      }
+      expect(wave.mismatchedPixels).toBe(0)
+      expect(wave.maxPixelDelta).toBeLessThanOrEqual(1)
+      await testInfo.attach('wave-source-comparison', {
+        body: JSON.stringify(wave),
+        contentType: 'application/json'
+      })
 
       // 合成拖动进入 running-right 后帧号推进，松开后回到固定待机帧。
       const dragStart = await startSyntheticPetDrag(app)
@@ -773,6 +769,8 @@ test('桌面宠物配置、待机视线和交互动画在隔离源码 Electron �
       expect(pageState?.ready).toBe(false)
     }
 
+    // 先等落地跳跃结束，再验证静止待机的暂停/恢复；自然动画冻结由专项用例覆盖。
+    await expect.poll(() => getPetPageState(app!)).toMatchObject({ action: 'idle', natural: '' })
     // 暂停只冻结动画时钟，页面和窗口仍应保持可用。
     const pausedSnapshot = await inSettings(
       app,
@@ -949,20 +947,20 @@ test('系统空闲三杯咖啡后睡眠，zzz 可见，输入唤醒且暂停和�
     await expect
       .poll(
         /**
-         * 等待第一杯的中间啜饮帧。
-         * @returns 是否为中间啜饮帧。
+         * 等待第一轮的等待动作中间帧。
+         * @returns 是否为等待动作中间帧。
          */ async () => {
           const state = await getPetPageState(app!)
           return (
             state?.action === 'coffee' &&
             state.drink === '1' &&
-            [35, 36, 37].includes(Number(state.frame))
+            [50, 51, 52].includes(Number(state.frame))
           )
         },
         { intervals: [30], timeout: 15_000 }
       )
       .toBe(true)
-    await capturePetView(app, testInfo, 'coffee-mid-sip')
+    await capturePetView(app, testInfo, 'rest-waiting')
     // 暂停同时冻结画布与主进程采样，不靠页面定时器自行推进系统空闲。
     await inSettings(
       app,

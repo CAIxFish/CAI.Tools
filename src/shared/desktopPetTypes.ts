@@ -2,6 +2,15 @@ import type { PetUtterance } from './desktopPetCompanionTypes'
 
 export type PetAction = 'idle' | 'running-right' | 'running-left' | 'waving' | 'coffee' | 'sleeping'
 export type PetNaturalEvent = 'stroke' | 'settle' | 'wake'
+export type PetSpriteAction =
+  | PetAction
+  | 'jumping'
+  | 'failed'
+  | 'waiting'
+  | 'working'
+  | 'review'
+  | 'look-upper'
+  | 'look-lower'
 
 export interface PetIdleState {
   action: 'idle' | 'coffee' | 'sleeping'
@@ -21,6 +30,7 @@ export interface DesktopPetConfig {
 
 export interface PetClip {
   row: number
+  startColumn?: number
   frames: number
   durationsMs: number[]
   loop: boolean
@@ -33,7 +43,7 @@ export interface PetManifest {
   cell: { width: number; height: number }
   columns: number
   rows: number
-  clips: Record<PetAction, PetClip>
+  clips: Record<PetAction, PetClip> & Partial<Record<PetSpriteAction, PetClip>>
 }
 
 export interface PetSnapshot {
@@ -82,7 +92,7 @@ export const DEFAULT_DESKTOP_PET_CONFIG: DesktopPetConfig = {
  */
 export function normalizeDesktopPetConfig(value: unknown): DesktopPetConfig {
   const data = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-  // 统一使用小薄荷；保留旧版尺寸和暂停偏好，球形仅供加载失败时应急使用。
+  // 统一使用小屁豚；保留旧版尺寸和暂停偏好，球形仅供加载失败时应急使用。
   return {
     ...DEFAULT_DESKTOP_PET_CONFIG,
     mode: 'pet',

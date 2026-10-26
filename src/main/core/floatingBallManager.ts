@@ -101,7 +101,7 @@ class FloatingBallManager {
      */
     failed: (message) => {
       if (!this.quitting)
-        void dialog.showMessageBox({ type: 'info', title: '小薄荷 · 桌面快跑', message })
+        void dialog.showMessageBox({ type: 'info', title: '小屁豚 · 桌面快跑', message })
     }
   })
 
@@ -799,12 +799,12 @@ class FloatingBallManager {
         }
       }
     }
-    // 用实际 alpha 命中和静止正面动作采样，不从透明区域或拖动轨迹识别轻抚。
+    // 待机首行和末两行张望帧均可轻抚；实际 alpha 命中排除透明区域与拖动轨迹。
     const eligible =
       hit &&
       !!this.masks[this.frame] &&
       this.canPollIdle() &&
-      this.frame < 8 &&
+      (this.frame < 8 || this.frame >= 72) &&
       !this.pressed &&
       !this.dragging &&
       !this.menuOpen &&

@@ -94,7 +94,7 @@ export class RunnerGameManager {
         focusable: true,
         alwaysOnTop: true,
         backgroundColor: '#172b29',
-        title: '小薄荷 · 桌面快跑',
+        title: '小屁豚 · 桌面快跑',
         webPreferences: {
           preload: getPreloadPath('desktop-pet-runner.js'),
           contextIsolation: true,

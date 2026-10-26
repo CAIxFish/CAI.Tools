@@ -74,6 +74,20 @@ describe('desktop pet manifest', () => {
     expect(() => validatePetManifest(manifest, 4000, 4000)).toThrow('宠物图片尺寸与网格不匹配')
   })
 
+  it('rejects out-of-grid offsets and invalid optional clips', /**
+   * 额外方向动作和非零起始列必须遵守单格边界。
+   * @returns 无返回值。
+   */ () => {
+    const manifest = createManifest()
+    manifest.clips.sleeping.startColumn = 1
+    expect(() => validatePetManifest(manifest, 1536, 1536)).toThrow()
+    manifest.clips.sleeping.startColumn = 0
+    manifest.clips['look-upper'] = { ...manifest.clips.idle, row: 6 }
+    expect(() => validatePetManifest(manifest, 1536, 1536)).toThrow()
+    manifest.clips['look-upper'].row = 0
+    expect(validatePetManifest(manifest, 1536, 1536)).toBe(manifest)
+  })
+
   it.each([
     [
       'missing action',

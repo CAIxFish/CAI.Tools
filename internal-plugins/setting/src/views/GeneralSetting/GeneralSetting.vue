@@ -2353,12 +2353,12 @@ onUnmounted(() => {
 
     <!-- ==================== 桌面宠物 ==================== -->
     <div class="setting-group">
-      <h3 class="setting-group-title">小薄荷 · 桌面宠物</h3>
+      <h3 class="setting-group-title">小屁豚 · 桌面宠物</h3>
 
       <div class="setting-item">
         <div class="setting-label">
           <span>显示桌面宠物</span>
-          <span class="setting-desc">小薄荷陪伴在桌面，点击打开主界面，也可以拖入文件</span>
+          <span class="setting-desc">小屁豚陪伴在桌面，点击打开主界面，也可以拖入文件</span>
         </div>
         <div class="setting-control">
           <label class="toggle">
@@ -2406,7 +2406,7 @@ onUnmounted(() => {
           <div class="setting-label">
             <span>{{ desktopPetError || '宠物显示' }}</span
             ><span v-if="desktopPetError" class="setting-desc"
-              >暂时显示应急入口，可重试加载小薄荷。</span
+              >暂时显示应急入口，可重试加载小屁豚。</span
             >
           </div>
           <div class="setting-control">
@@ -2428,7 +2428,7 @@ onUnmounted(() => {
         <div class="setting-label">
           <span>宠物双击目标指令</span>
           <span class="setting-desc"
-            >配置后双击小薄荷可直接进入对应指令，常用于快速打开 AI 对话等场景</span
+            >配置后双击小屁豚可直接进入对应指令，常用于快速打开 AI 对话等场景</span
           >
         </div>
         <div class="setting-control">

@@ -115,7 +115,7 @@ async function enablePet(app: ElectronApplication): Promise<Page> {
        */
       () => settings(app, 'document.body.innerText')
     )
-    .toContain('小薄荷 · 桌面宠物')
+    .toContain('小屁豚 · 桌面宠物')
   await settings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
   const pet = await pageFor(app, 'desktop-pet.html')
   await expect(pet.locator('#pet')).toHaveAttribute('data-ready', 'true')
@@ -147,7 +147,7 @@ async function openRunner(app: ElectronApplication, pet: Page): Promise<Page> {
         Menu.prototype.popup = original
         // 通过实际菜单验证移除结果，不依赖系统菜单坐标。
         for (const candidate of this.items) {
-          if (['和小薄荷聊聊', '摸摸头', '喂点心'].includes(candidate.label)) {
+          if (['和小屁豚聊聊', '摸摸头', '喂点心'].includes(candidate.label)) {
             throw new Error('桌宠菜单仍包含已移除的聊天或按钮互动入口')
           }
         }
@@ -201,7 +201,7 @@ test('移除文字聊天面板后，桌宠菜单和快跑结算仍正常', /**
       () => (window as any).runnerTest.advance(30)
     )
     await expect(runner.locator('#game')).toHaveAttribute('data-phase', 'gameOver')
-    await expect(runner.locator('#pet-review')).toContainText('小薄荷：')
+    await expect(runner.locator('#pet-review')).toContainText('小屁豚：')
     await expect(runner.locator('#pet-review')).toHaveAttribute('data-source', 'local')
     const removed = await app.evaluate(
       /**
