@@ -257,6 +257,9 @@ describe('bundled assets', () => {
       'app.mjs',
       'transforms.mjs',
       'replace-worker.mjs',
+      'codecs.mjs',
+      'flowModel.mjs',
+      'flowStorage.mjs',
       'style.css'
     ]) {
       expect(existsSync(path.join(root, asset))).toBe(true)
@@ -268,7 +271,13 @@ describe('bundled assets', () => {
       'unicode-encode',
       'lines',
       'join',
-      'replace'
+      'replace',
+      'url',
+      'url-encode',
+      'base64',
+      'base64-encode',
+      'json',
+      'json-encode'
     ])
     expect(readFileSync(path.join(root, 'index.html'), 'utf8')).toContain("connect-src 'none'")
   })

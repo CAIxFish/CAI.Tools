@@ -1,8 +1,8 @@
 {
   "name": "string-tools",
   "title": "字符串处理",
-  "version": "1.2.0",
-  "description": "SQL IN 与自定义拼接、查找替换、命名转换、Unicode 编解码及行排序筛选，完全离线运行",
+  "version": "1.3.0",
+  "description": "常用处理流与多步骤预览、SQL IN 拼接、行整理、查找替换、Unicode、URL、Base64 和 JSON 字符串编解码，完全离线运行",
   "author": "CAI.Tools",
   "main": "index.html",
   "preload": "preload.js",
@@ -91,6 +91,36 @@
       "code": "replace",
       "explain": "字符串处理 · 查找替换",
       "cmds": ["查找替换", "文本替换", "正则替换"]
+    },
+    {
+      "code": "url",
+      "explain": "字符串处理 · URL 解码",
+      "cmds": ["URL解码", "URL转换", "网址解码"]
+    },
+    {
+      "code": "url-encode",
+      "explain": "字符串处理 · URL 编码",
+      "cmds": ["URL编码", "网址编码"]
+    },
+    {
+      "code": "base64",
+      "explain": "字符串处理 · Base64 解码",
+      "cmds": ["Base64解码", "Base64转文本"]
+    },
+    {
+      "code": "base64-encode",
+      "explain": "字符串处理 · Base64 编码",
+      "cmds": ["Base64编码", "文本转Base64"]
+    },
+    {
+      "code": "json",
+      "explain": "字符串处理 · JSON 字符串反转义",
+      "cmds": ["JSON反转义", "JSON字符串解码"]
+    },
+    {
+      "code": "json-encode",
+      "explain": "字符串处理 · JSON 字符串转义",
+      "cmds": ["JSON转义", "JSON字符串编码"]
     }
   ]
 }

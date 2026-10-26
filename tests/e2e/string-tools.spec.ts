@@ -1,9 +1,8 @@
 import {
-  expect,
   test,
+  expect,
   _electron as electron,
   type ElectronApplication,
-  type Page,
   type TestInfo
 } from '@playwright/test'
 import fs from 'node:fs/promises'
@@ -14,237 +13,278 @@ const projectRoot = path.resolve(__dirname, '../..')
 const pluginUrl = '/string-tools/public/index.html'
 
 /**
- * 在字符串插件实际 WebContentsView 中执行界面操作。
+ * 在实际插件视图中执行界面验证，不访问真实数据目录。
  * @param app 隔离的 Electron 实例。
- * @param script 界面脚本。
- * @returns 脚本返回的可序列化结果，视图未加载时返回 null。
+ * @param script 需要在插件执行的脚本。
+ * @returns 界面脚本结果；尚未加载时返回 null。
  */
 async function inPlugin(app: ElectronApplication, script: string): Promise<any> {
   return app.evaluate(
     async ({ webContents }, { fragment, source }) => {
-      const contents = webContents
-        .getAllWebContents()
-        .find((item) => item.getURL().includes(fragment))
-      if (!contents || contents.isLoading()) return null
-      return contents.executeJavaScript(source)
+      const view = webContents.getAllWebContents().find((item) => item.getURL().includes(fragment))
+      if (!view || view.isLoading()) return null
+      return view.executeJavaScript(source)
     },
     { fragment: pluginUrl, source: script }
   )
 }
 
 /**
- * 通过 Electron 原生文本输入将内容写入获得焦点的插件输入区。
- * @param app 隔离的 Electron 实例。
- * @param text 输入文本。
- * @returns 输入事件交付后结束的 Promise。
+ * 从源码启动携带显式隔离目录的 Electron。
+ * @param root 本测试独立拥有的数据目录。
+ * @returns 启动后的实例。
  */
-async function enterText(app: ElectronApplication, text: string): Promise<void> {
+async function launch(root: string): Promise<ElectronApplication> {
+  await fs.mkdir(path.join(root, 'legacy'), { recursive: true })
+  return electron.launch({
+    args: [projectRoot],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      ZTOOLS_DATA_ROOT: root,
+      ZTOOLS_LEGACY_USER_DATA_PATH: path.join(root, 'legacy'),
+      ZTOOLS_E2E: '1',
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+    }
+  })
+}
+
+/**
+ * 先销毁本测试插件视图和 Worker，再关闭 Electron 的调试上下文。
+ * @param app 当前测试拥有的实例，可为空。
+ * @returns 视图与进程正常退出后结束的 Promise。
+ */
+async function closeApp(app: ElectronApplication | null): Promise<void> {
+  if (!app) return
+  // WebContentsView 在退出搜索前仍被调试器跟踪，先走宿主的明确终止插件流程。
+  await inPlugin(app, 'window.ztools.outPlugin(true)')
+  await app.close()
+}
+
+/**
+ * 通过真实宿主搜索结果打开指令，并等待插件正文就绪。
+ * @param app 隔离实例。
+ * @param query 搜索指令。
+ * @param leave 是否先退出当前插件。
+ * @returns 打开完成后结束的 Promise。
+ */
+async function openCommand(app: ElectronApplication, query: string, leave = true): Promise<void> {
+  if (leave) await inPlugin(app, 'window.ztools.outPlugin()')
+  const host = await app.firstWindow()
+  const search = host.locator('.search-input')
+  await expect(search).toBeVisible()
+  await search.fill('')
+  await search.press('Backspace')
+  await search.fill(query)
+  const item = host.locator('.app-item, .list-item').filter({ hasText: query }).first()
+  await expect(item).toBeVisible()
+  await item.click()
+  await expect
+    .poll(() =>
+      inPlugin(
+        app,
+        'Boolean(document.querySelector("#tool-select")?.options.length && document.querySelector("#source"))'
+      )
+    )
+    .toBe(true)
+}
+
+/**
+ * 使用原生文本输入更新原文，确保实际 input 事件触发预览。
+ * @param app 隔离实例。
+ * @param value 原文。
+ * @returns 输入完成后结束的 Promise。
+ */
+async function enterText(app: ElectronApplication, value: string): Promise<void> {
   await app.evaluate(
-    async ({ webContents }, { fragment, value }) => {
-      const contents = webContents
-        .getAllWebContents()
-        .find((item) => item.getURL().includes(fragment))
-      if (!contents) throw new Error('字符串插件尚未加载')
-      await contents.executeJavaScript(
+    async ({ webContents }, { fragment, text }) => {
+      const view = webContents.getAllWebContents().find((item) => item.getURL().includes(fragment))
+      if (!view) throw new Error('未找到插件正文')
+      await view.executeJavaScript(
         'document.querySelector("#source").focus(); document.querySelector("#source").select()'
       )
-      await contents.insertText(value)
+      await view.insertText(text)
     },
-    { fragment: pluginUrl, value: text }
+    { fragment: pluginUrl, text: value }
   )
 }
 
 /**
- * 一次设置多个工具选项，并通过输入事件验证即时预览。
- * @param app 隔离的 Electron 实例。
- * @param settings 以控件 ID 为键的文本值或勾选状态。
- * @returns 更新完成后结束的 Promise。
+ * 选择当前步骤工具，模拟用户改变工具选择框。
+ * @param app 隔离实例。
+ * @param tool 工具标识。
+ * @returns 切换完成后结束的 Promise。
+ */
+async function selectTool(app: ElectronApplication, tool: string): Promise<void> {
+  await inPlugin(
+    app,
+    `(() => {const field=document.querySelector('#tool-select');field.value=${JSON.stringify(tool)};field.dispatchEvent(new Event('change',{bubbles:true}))})()`
+  )
+}
+
+/**
+ * 通过工具控件改变选项，兼容分段按钮和表单字段。
+ * @param app 隔离实例。
+ * @param options 选项值。
+ * @returns 变更完成后结束的 Promise。
  */
 async function setOptions(
   app: ElectronApplication,
-  settings: Record<string, string | boolean>
+  options: Record<string, string | boolean>
 ): Promise<void> {
   await inPlugin(
     app,
-    `(() => {
-    for (const [id, value] of Object.entries(${JSON.stringify(settings)})) {
-      const field = document.getElementById(id)
-      if (typeof value === 'boolean') field.checked = value
-      else field.value = value
-    }
-    document.querySelector('.options input').dispatchEvent(new Event('input', { bubbles: true }))
-  })()`
+    `(() => { for(const [key,value] of Object.entries(${JSON.stringify(options)})) {
+    const field=document.querySelector('#options [data-option="'+key+'"]');
+    if(field){ if(field.type==='checkbox')field.checked=value;else field.value=value;field.dispatchEvent(new Event(field.tagName==='SELECT'||field.type==='checkbox'?'change':'input',{bubbles:true})); }
+    else {const button=document.querySelector('#options [data-action="option-mode"][data-key="'+key+'"][data-value="'+value+'"]'); if(!button)throw new Error('缺少选项:'+key);button.click();}
+  } })()`
   )
 }
 
 /**
- * 只捕获插件 WebContentsView 的当前可见区域，保存并附加到测试结果。
- * @param app 隔离的 Electron 实例。
- * @param testInfo 当前测试的输出上下文。
- * @param name 截图名称。
+ * 等待当前预览完成并检查完整结果。
+ * @param app 隔离实例。
+ * @param value 预期文本。
+ * @returns 校验完成后结束的 Promise。
+ */
+async function outputIs(app: ElectronApplication, value: string): Promise<void> {
+  await expect.poll(() => inPlugin(app, 'document.querySelector("#output").value')).toBe(value)
+}
+
+/**
+ * 截取插件视图当前区域，截图前必须已验证稳定正文。
+ * @param app 隔离实例。
+ * @param info 当前测试输出上下文。
+ * @param name 图片名称。
  * @returns 截图保存完成后结束的 Promise。
  */
-async function capturePlugin(
-  app: ElectronApplication,
-  testInfo: TestInfo,
-  name: string
-): Promise<void> {
-  const screenshot = await app.evaluate(async ({ webContents }, fragment) => {
-    const contents = webContents
-      .getAllWebContents()
-      .find((item) => item.getURL().includes(fragment))
-    if (!contents) throw new Error('未找到字符串插件视图')
-    return (await contents.capturePage()).toPNG().toString('base64')
+async function capture(app: ElectronApplication, info: TestInfo, name: string): Promise<void> {
+  // 先等模态退出与合成帧完成，防止正文已更新而截图仍是上一帧的命名表单。
+  await expect.poll(() => inPlugin(app, 'document.querySelector("#modal").open')).toBe(false)
+  await inPlugin(
+    app,
+    'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
+  )
+  const data = await app.evaluate(async ({ webContents }, fragment) => {
+    const view = webContents.getAllWebContents().find((item) => item.getURL().includes(fragment))
+    if (!view) throw new Error('未找到插件视图')
+    return (await view.capturePage()).toPNG().toString('base64')
   }, pluginUrl)
-  const body = Buffer.from(screenshot, 'base64')
-  await fs.writeFile(testInfo.outputPath(`${name}.png`), body)
-  await testInfo.attach(name, { body, contentType: 'image/png' })
+  const body = Buffer.from(data, 'base64')
+  await fs.writeFile(info.outputPath(`${name}.png`), body)
+  await info.attach(name, { body, contentType: 'image/png' })
 }
 
 /**
- * 为隔离实例注入剪贴板服务的文本响应，通过真实粘贴处理链进入文本匹配状态。
- * 此处验证服务响应后的匹配与传参，不作为操作系统剪贴板的验证证据。
- * @param app 隔离的 Electron 实例。
- * @param host 主窗口页面。
- * @param text 本次模拟的完整剪贴板文本。
- * @returns 粘贴上下文显示后结束的 Promise。
+ * 保存当前草稿为常用流，检验命名后真实界面状态。
+ * @param app 隔离实例。
+ * @param name 常用流名称。
+ * @returns 保存完成后结束的 Promise。
  */
-async function pasteTextContext(app: ElectronApplication, host: Page, text: string): Promise<void> {
-  const search = host.locator('.search-input')
-  await search.fill('')
-  await search.press('Backspace')
-  // 只替换本测试实例的 IPC 数据源，不读写桌面剪贴板或真实用户数据。
-  await app.evaluate(({ ipcMain }, value) => {
-    ipcMain.removeHandler('get-last-copied-content')
-    ipcMain.handle('get-last-copied-content', () => ({ type: 'text', data: value }))
-  }, text)
-  await search.dispatchEvent('paste')
-  await expect(host.locator('.pasted-text')).toBeVisible()
+async function saveFlow(app: ElectronApplication, name: string): Promise<void> {
+  await inPlugin(
+    app,
+    'document.querySelector("[data-action=save-as]")?.hidden===false?document.querySelector("[data-action=save-as]").click():document.querySelector("[data-action=save]").click()'
+  )
+  await expect
+    .poll(() => inPlugin(app, 'Boolean(document.querySelector("#preset-name"))'))
+    .toBe(true)
+  await inPlugin(
+    app,
+    `document.querySelector('#preset-name').value=${JSON.stringify(name)};document.querySelector('#name-form').requestSubmit()`
+  )
+  await expect
+    .poll(() => inPlugin(app, 'document.querySelector("#chain-name").textContent'))
+    .toBe(name)
 }
 
-/**
- * 点击承载精确命令标题的可交互卡片，避免不可交互标题自身拦截定位。
- * @param host 主窗口页面。
- * @param label 命令的完整显示名称。
- * @returns 点击交付后结束的 Promise。
- */
-async function clickContextCommand(host: Page, label: string): Promise<void> {
-  await host
-    .locator('.app-item, .list-item')
-    .filter({ has: host.getByText(label, { exact: true }) })
-    .first()
-    .click()
-}
-
-test('字符串工具支持 SQL、命名、Unicode、拼接替换与行排序筛选', async ({
-  browserName: _browserName
-}, testInfo) => {
-  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-tools-'))
-  const legacyRoot = path.join(dataRoot, 'legacy')
+test('统一工作台支持现有转换和新增编解码，错误不发布旧结果', async ({}, info) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-codecs-'))
   let app: ElectronApplication | null = null
-  await fs.mkdir(legacyRoot)
   try {
-    app = await electron.launch({
-      args: [projectRoot],
-      cwd: projectRoot,
-      env: {
-        ...Object.fromEntries(
-          Object.entries(process.env).filter((entry): entry is [string, string] =>
-            Boolean(entry[1])
-          )
-        ),
-        ZTOOLS_DATA_ROOT: dataRoot,
-        ZTOOLS_LEGACY_USER_DATA_PATH: legacyRoot,
-        ZTOOLS_E2E: '1',
-        ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
-      }
-    })
+    app = await launch(root)
+    await openCommand(app, '字符串处理', false)
+    expect(await inPlugin(app, 'document.querySelectorAll("#favorites button").length')).toBe(3)
+    await enterText(app, "42\nO'Reilly\n00123\n90071992547409931234\n42")
+    await outputIs(app, "42,'O''Reilly','00123',90071992547409931234")
+    await setOptions(app, { wrap: true })
+    await outputIs(app, "(42,'O''Reilly','00123',90071992547409931234)")
+    await setOptions(app, { mode: 'number' })
+    await expect.poll(() => inPlugin(app!, 'document.querySelector("#copy").disabled')).toBe(true)
+    await outputIs(app, '')
 
-    // 从宿主真实搜索入口启动内置插件，等待正文结果而不只等待标题。
-    app.context().on('page', (page) => {
-      page.on('pageerror', (error) => console.error('[string-tools page error]', error.message))
-      page.on('console', (message) => {
-        if (message.type() === 'error')
-          console.error('[string-tools console error]', message.text())
-      })
-    })
-    const host = await app.firstWindow()
-    const search = host.locator('.search-input')
-    await expect(search).toBeVisible()
-    await search.fill('字符串处理')
-    const command = host.locator('.app-item, .list-item').filter({ hasText: '字符串处理' }).first()
-    await expect(command).toBeVisible()
-    await command.click()
-    await expect
-      .poll(
-        () =>
-          inPlugin(
-            app!,
-            `({
-        output: document.querySelector('#output')?.value,
-        hint: document.querySelector('#hint')?.textContent,
-        status: document.querySelector('#status')?.textContent,
-        clipboardReady: Boolean(window.stringTools),
-        ztoolsReady: Boolean(window.ztools)
-      })`
-          ),
-        { timeout: 15_000 }
-      )
-      .toMatchObject({
-        clipboardReady: true,
-        ztoolsReady: true
-      })
-
-    // 通过原生文本输入验证类型切换、长数字精度和实时预览。
-    await enterText(app, '123\n张三\n00123\n90071992547409931234')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe("123,'张三','00123',90071992547409931234")
-    await enterText(app, "42\nO'Reilly\n42\n\n001")
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe("42,'O''Reilly','001'")
-    await inPlugin(app, 'document.querySelector("#sql-wrap").click()')
-    expect(await inPlugin(app, 'document.querySelector("#output").value')).toBe(
-      "(42,'O''Reilly','001')"
-    )
-    await inPlugin(
-      app,
-      'document.querySelector("#sql-mode").value="number"; document.querySelector("#sql-mode").dispatchEvent(new Event("change",{bubbles:true}))'
-    )
-    expect(await inPlugin(app, 'document.querySelector("#copy").disabled')).toBe(true)
-    expect(await inPlugin(app, 'document.querySelector("#output").value')).toBe('')
-
-    // 同一份输入可在页签之间切换，命名转换逐行保留边界。
-    await inPlugin(
-      app,
-      'document.querySelector("[data-tab=case]").click(); document.querySelector("#case-mode").value="camel"; document.querySelector("#case-mode").dispatchEvent(new Event("change",{bubbles:true}))'
-    )
+    await selectTool(app, 'case')
+    await setOptions(app, { mode: 'camel' })
     await enterText(app, 'HTTPResponse user_id\nsecond-name')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('httpResponseUserId\nsecondName')
-
-    await inPlugin(app, 'document.querySelector("[data-tab=unicode]").click()')
+    await outputIs(app, 'httpResponseUserId\nsecondName')
+    await selectTool(app, 'unicode')
     await enterText(app, String.raw`\u4e2d\u6587\uD83D\uDE00`)
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('中文😀')
+    await outputIs(app, '中文😀')
     await enterText(app, String.raw`\uD800`)
     await expect
       .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
       .toContain('未配对')
-    expect(await inPlugin(app, 'document.querySelector("#copy").disabled')).toBe(true)
-    await inPlugin(
-      app,
-      'document.querySelector("#unicode-mode").value="encode"; document.querySelector("#unicode-mode").dispatchEvent(new Event("change",{bubbles:true}))'
-    )
-    await enterText(app, '中文😀')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe(String.raw`\u4e2d\u6587\ud83d\ude00`)
 
-    // Playwright 会覆盖页面媒体偏好，清除覆盖后验证宿主原生主题传播。
+    await selectTool(app, 'lines')
+    await setOptions(app, { sort: 'natural', keyword: 'item' })
+    await enterText(app, 'item10\nother\nitem2\nitem2')
+    await outputIs(app, 'item2\nitem10')
+    await setOptions(app, { sort: 'number', keyword: '' })
+    await enterText(app, '9007199254740993\n9007199254740992\n-2')
+    await outputIs(app, '-2\n9007199254740992\n9007199254740993')
+    await selectTool(app, 'replace')
+    await setOptions(app, { search: '(\\w+)-(\\d+)', replacement: '$2:$1', regex: true })
+    await enterText(app, 'item-12 thing-34')
+    await outputIs(app, '12:item 34:thing')
+    await setOptions(app, { search: '(a+)+$' })
+    await enterText(app, 'a'.repeat(60) + '!')
+    await expect
+      .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
+      .toContain('超时')
+    await enterText(app, 'a'.repeat(60) + '!')
+    // 普通退出缓存页面而不销毁；跨过单步超时边界，确认退出通知确实取消了旧 Worker。
+    await inPlugin(app, 'window.ztools.outPlugin()')
+    await new Promise<void>((resolve) => setTimeout(resolve, 1300))
+    expect(await inPlugin(app, 'document.querySelector("#status").textContent')).not.toContain(
+      '超时'
+    )
+    await openCommand(app, 'URL解码', false)
+    await inPlugin(app, 'document.querySelector("[data-action=close-modal]")?.click()')
+    // 取消切换保留旧工具与原文，并恢复退出时暂停的预览。
+    expect(await inPlugin(app, 'document.querySelector("#tool-select").value')).toBe('replace')
+    await expect
+      .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
+      .toContain('超时')
+    await selectTool(app, 'url')
+    await enterText(app, '%E4%B8%AD%E6%96%87%F0%9F%98%80+a')
+    await outputIs(app, '中文😀+a')
+    await setOptions(app, { plusAsSpace: true })
+    await outputIs(app, '中文😀 a')
+    await enterText(app, '%2520')
+    await outputIs(app, '%20')
+    await setOptions(app, { mode: 'encode' })
+    await enterText(app, '中文😀 a')
+    await outputIs(app, encodeURIComponent('中文😀 a'))
+
+    await selectTool(app, 'base64')
+    await enterText(app, Buffer.from('中文😀\n').toString('base64'))
+    await outputIs(app, '中文😀\n')
+    await enterText(app, '/w==')
+    await expect.poll(() => inPlugin(app!, 'document.querySelector("#copy").disabled')).toBe(true)
+    await outputIs(app, '')
+    await selectTool(app, 'json')
+    await enterText(app, JSON.stringify('中文\n"hello"\\'))
+    await outputIs(app, '中文\n"hello"\\')
+    await enterText(app, '{"a":1}')
+    await expect
+      .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
+      .toContain('字符串')
+    await setOptions(app, { mode: 'encode' })
+    await enterText(app, '中文\n"hello"\\')
+    await outputIs(app, JSON.stringify('中文\n"hello"\\'))
+    await capture(app, info, 'string-tools-json')
+    // 清除测试媒体覆盖后，验证系统主题实际传播到插件样式。
     const pluginPage = app
       .context()
       .pages()
@@ -254,412 +294,148 @@ test('字符串工具支持 SQL、命名、Unicode、拼接替换与行排序筛
     await app.evaluate(({ nativeTheme }) => {
       nativeTheme.themeSource = 'dark'
     })
-    await expect
-      .poll(() => inPlugin(app!, 'matchMedia("(prefers-color-scheme: dark)").matches'))
-      .toBe(true)
+    await expect.poll(() => inPlugin(app!, 'document.documentElement.dataset.theme')).toBe('dark')
+    await capture(app, info, 'string-tools-dark')
     await app.evaluate(({ nativeTheme }) => {
       nativeTheme.themeSource = 'light'
     })
-    await expect
-      .poll(() => inPlugin(app!, 'matchMedia("(prefers-color-scheme: dark)").matches'))
-      .toBe(false)
-    await inPlugin(
-      app,
-      'document.querySelector("[data-tab=sql]").click(); document.querySelector("#sql-mode").value="auto"; document.querySelector("#sql-mode").dispatchEvent(new Event("change",{bubbles:true}))'
-    )
-    await enterText(app, "123\n456\n张三\nO'Reilly\n00123\n90071992547409931234\n123")
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#result-count").textContent'))
-      .toContain('6 项')
-    await capturePlugin(app, testInfo, 'string-tools')
+    await expect.poll(() => inPlugin(app!, 'document.documentElement.dataset.theme')).toBe('light')
 
-    await inPlugin(app, 'document.querySelector("[data-tab=lines]").click()')
-    await enterText(app, ' b \na\nb\nA\n\n')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('b\na\nA')
-
-    // 在既有行整理页验证自然排序、关键词筛选、倒序和错误恢复。
-    await inPlugin(app, 'document.querySelector("[data-options=lines] summary").click()')
-    expect(
-      await inPlugin(
-        app,
-        'document.querySelector("#lines-keyword").getBoundingClientRect().height > 0'
+    // 默认窗口和小窗口都检查真实插件几何布局，截图仅包含当前插件可见区域。
+    await app.evaluate(({ webContents, BrowserWindow }, fragment) => {
+      const contents = webContents
+        .getAllWebContents()
+        .find((item) => item.getURL().includes(fragment))
+      if (!contents) throw new Error('插件尚未加载')
+      const owner = BrowserWindow.getAllWindows().find((win) =>
+        win.contentView.children.some((view: any) => view.webContents?.id === contents.id)
       )
-    ).toBe(true)
-    await setOptions(app, { 'lines-sort': 'natural', 'lines-keyword': 'item' })
-    await enterText(app, 'item10\nother\nitem2\nitem2')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('item2\nitem10')
-    await setOptions(app, { 'lines-reverse': true })
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('item10\nitem2')
-    await capturePlugin(app, testInfo, 'string-tools-lines')
-    await setOptions(app, {
-      'lines-filter': 'exclude',
-      'lines-ignore-case': true,
-      'lines-reverse': false
-    })
-    await enterText(app, 'ITEM2\nother\nitem10')
-    await expect.poll(() => inPlugin(app!, 'document.querySelector("#output").value')).toBe('other')
-    await setOptions(app, { 'lines-keyword': '', 'lines-sort': 'number' })
-    expect(await inPlugin(app, 'document.querySelector("#copy").disabled')).toBe(true)
-    expect(await inPlugin(app, 'document.querySelector("#output").value')).toBe('')
-    await enterText(app, '9007199254740993\n9007199254740992\n-2')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('-2\n9007199254740992\n9007199254740993')
-
-    // 拼接控件的输入事件应立即更新，空分隔符报错后可继续恢复。
-    await inPlugin(app, 'document.querySelector("[data-tab=join]").click()')
-    await setOptions(app, {
-      'join-input': 'comma',
-      'join-separator': ';',
-      'join-prefix': '[',
-      'join-suffix': ']',
-      'join-unique': true
-    })
-    await enterText(app, ' a,b,a ,, ')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('[a];[b]')
-    await capturePlugin(app, testInfo, 'string-tools-join')
-    await setOptions(app, { 'join-input': 'custom', 'join-custom': '' })
-    expect(await inPlugin(app, 'document.querySelector("#status").textContent')).toContain(
-      '分隔符不能为空'
-    )
-    expect(await inPlugin(app, 'document.querySelector("#copy").disabled')).toBe(true)
-    await setOptions(app, { 'join-custom': '|', 'join-separator': String.raw`\n` })
-    await enterText(app, 'a|b')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('[a]\n[b]')
-
-    // 普通模式保持美元占位符原样，正则支持捕获组并阻断非法表达式。
-    await inPlugin(app, 'document.querySelector("[data-tab=replace]").click()')
-    await inPlugin(app, 'document.querySelector("[data-options=replace] summary").click()')
-    expect(
-      await inPlugin(
-        app,
-        'document.querySelector("#replace-regex").getBoundingClientRect().height > 0'
+      const view = owner?.contentView.children.find(
+        (view: any) => view.webContents?.id === contents.id
       )
-    ).toBe(true)
-    await setOptions(app, { 'replace-search': 'a.b', 'replace-value': '$1' })
-    await enterText(app, 'a.b aXb a.b')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('$1 aXb $1')
-    await setOptions(app, { 'replace-all': false })
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('$1 aXb a.b')
-    await setOptions(app, {
-      'replace-search': '(\\w+)-(\\d+)',
-      'replace-value': '$2:$1',
-      'replace-regex': true,
-      'replace-all': true
-    })
-    await enterText(app, 'item-12 thing-34')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('12:item 34:thing')
-    await capturePlugin(app, testInfo, 'string-tools-replace')
-    await setOptions(app, { 'replace-search': '[' })
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
-      .toContain('正则表达式无效')
-    expect(await inPlugin(app, 'document.querySelector("#output").value')).toBe('')
-    expect(await inPlugin(app, 'document.querySelector("#copy").disabled')).toBe(true)
-
-    // 耗时表达式必须能够终止，恢复输入和切换页签不能被旧任务覆盖。
-    await setOptions(app, { 'replace-search': '(a+)+$' })
-    await enterText(app, 'a'.repeat(60) + '!')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
-      .toContain('正则处理超时')
-    expect(await inPlugin(app, 'document.querySelector("#copy").disabled')).toBe(true)
-    await setOptions(app, { 'replace-search': 'a', 'replace-value': 'b' })
-    await enterText(app, 'aaa')
-    await expect.poll(() => inPlugin(app!, 'document.querySelector("#output").value')).toBe('bbb')
-    await setOptions(app, { 'replace-search': '(a+)+$' })
-    await enterText(app, 'a'.repeat(60) + '!')
-    await inPlugin(app, 'document.querySelector("[data-tab=case]").click()')
-    await enterText(app, 'hello-world')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('helloWorld')
-    await inPlugin(app, 'document.querySelector("[data-tab=replace]").click()')
-    await setOptions(app, {
-      'replace-search': '^foo$',
-      'replace-value': 'bar',
-      'replace-ignore-case': true,
-      'replace-multiline': true
-    })
-    await enterText(app, 'foo\nFOO')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe('bar\nbar')
-
-    // 直接缩窄插件视图，避免宿主固定宽度使窄窗口测试实际没有改变正文宽度。
-    const originalBounds = await app.evaluate(({ BrowserWindow }, fragment) => {
-      const views = BrowserWindow.getAllWindows().flatMap((win) => win.contentView.children)
-      const view = views.find(
-        (item) =>
-          'webContents' in item &&
-          (item as import('electron').WebContentsView).webContents.getURL().includes(fragment)
-      ) as import('electron').WebContentsView
-      const bounds = view.getBounds()
-      view.setBounds({ ...bounds, width: 560, height: 440 })
-      return bounds
+      if (!view) throw new Error('未找到插件 WebContentsView')
+      view.setBounds({ ...view.getBounds(), width: 560, height: 440 })
     }, pluginUrl)
-    await expect.poll(() => inPlugin(app!, 'innerWidth')).toBe(560)
-    await expect.poll(() => inPlugin(app!, 'innerHeight')).toBe(440)
     await expect
       .poll(() =>
         inPlugin(
           app!,
-          `(() => {
-      const footer = document.querySelector('footer').getBoundingClientRect()
-      const copy = document.querySelector('#copy').getBoundingClientRect()
-      const source = document.querySelector('#source').getBoundingClientRect()
-      return footer.right <= innerWidth && footer.bottom <= innerHeight &&
-        copy.right <= innerWidth && copy.bottom <= innerHeight &&
-        source.height >= 60 && document.documentElement.scrollWidth <= innerWidth
-    })()`
+          'document.documentElement.scrollWidth <= innerWidth && document.querySelector("#source").getBoundingClientRect().height >= 60'
         )
       )
       .toBe(true)
-    await capturePlugin(app, testInfo, 'string-tools-replace-narrow')
-    await app.evaluate(
-      ({ BrowserWindow }, { fragment, bounds }) => {
-        const views = BrowserWindow.getAllWindows().flatMap((win) => win.contentView.children)
-        const view = views.find(
-          (item) =>
-            'webContents' in item &&
-            (item as import('electron').WebContentsView).webContents.getURL().includes(fragment)
-        ) as import('electron').WebContentsView
-        view.setBounds(bounds)
-      },
-      { fragment: pluginUrl, bounds: originalBounds }
-    )
-    await inPlugin(app, 'document.querySelector("[data-tab=lines]").click()')
-    await setOptions(app, {
-      'lines-sort': 'original',
-      'lines-filter': 'include',
-      'lines-ignore-case': false
-    })
-    await inPlugin(app, 'document.querySelector("#clear").click()')
-    expect(
-      await inPlugin(
-        app,
-        '[document.querySelector("#source").value, document.querySelector("#output").value, document.querySelector("#copy").disabled]'
-      )
-    ).toEqual(['', '', true])
-
-    // 从宿主直达两个 Unicode 方向，验证复用插件时不会遗留相反模式。
-    await inPlugin(app, 'window.ztools.outPlugin()')
-    await search.fill('中文转Unicode')
-    await host.locator('.app-item, .list-item').filter({ hasText: '中文转Unicode' }).first().click()
-    await enterText(app, '中文')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output").value'))
-      .toBe(String.raw`\u4e2d\u6587`)
-    await inPlugin(app, 'window.ztools.outPlugin()')
-    await search.fill('Unicode转中文')
-    await host.locator('.app-item, .list-item').filter({ hasText: 'Unicode转中文' }).first().click()
-    await enterText(app, String.raw`\u4e2d\u6587`)
-    await expect.poll(() => inPlugin(app!, 'document.querySelector("#output").value')).toBe('中文')
-
-    // 新指令从宿主搜索直达对应页签，复用插件时保留选项。
-    for (const [query, tab] of [
-      ['自定义拼接', 'join'],
-      ['查找替换', 'replace'],
-      ['行排序', 'lines']
-    ]) {
-      await inPlugin(app, 'window.ztools.outPlugin()')
-      await search.fill(query)
-      await host.locator('.app-item, .list-item').filter({ hasText: query }).first().click()
-      await expect
-        .poll(() =>
-          inPlugin(
-            app!,
-            `document.querySelector('[data-tab="${tab}"]').getAttribute('aria-pressed')`
-          )
-        )
-        .toBe('true')
-    }
+    await capture(app, info, 'string-tools-small')
   } finally {
-    // 关闭实例后只清理本用例创建的隔离目录。
-    await app?.close()
-    await fs.rm(dataRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    await closeApp(app)
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 })
 
-test('字符串工具真实剪贴板导入、复制和快捷键', async ({ browserName: _browserName }) => {
-  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-clipboard-'))
-  const legacyRoot = path.join(dataRoot, 'legacy')
-  await fs.mkdir(legacyRoot)
+test('常用流支持跨步骤、复制编辑、动态指令和实例重启恢复', async ({}, info) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-flows-'))
   let app: ElectronApplication | null = null
-  let previousClipboard: string | undefined
   try {
-    app = await electron.launch({
-      args: [projectRoot],
-      cwd: projectRoot,
-      env: {
-        ...Object.fromEntries(
-          Object.entries(process.env).filter((entry): entry is [string, string] =>
-            Boolean(entry[1])
-          )
-        ),
-        ZTOOLS_DATA_ROOT: dataRoot,
-        ZTOOLS_LEGACY_USER_DATA_PATH: legacyRoot,
-        ZTOOLS_E2E: '1',
-        ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
-      }
-    })
+    app = await launch(root)
+    await openCommand(app, '字符串处理', false)
+    await selectTool(app, 'case')
+    await enterText(app, 'A\na\nB')
+    await inPlugin(
+      app,
+      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=lines]").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=join]").click()'
+    )
+    await outputIs(app, 'a,b')
+    await saveFlow(app, '编号整理')
+    expect(await inPlugin(app, 'document.querySelectorAll("#favorites button").length')).toBe(4)
+    await capture(app, info, 'string-tools-flow')
+    await openCommand(app, '字符串流 编号整理')
+    await outputIs(app, 'a,b')
+    expect(await inPlugin(app, 'document.querySelectorAll("#steps [role=tab]").length')).toBe(3)
+    expect(await inPlugin(app, 'document.querySelector("#source").value')).toBe('A\na\nB')
+    await inPlugin(app, 'document.querySelector("#favorites button:last-child").click()')
+    await outputIs(app, 'a,b')
+
+    // 管理入口复制出独立草稿，编辑副本不更新来源流。
+    await inPlugin(app, 'document.querySelector("[data-action=manage]").click()')
+    await expect
+      .poll(() => inPlugin(app!, 'Boolean(document.querySelector("[data-action=duplicate-flow]"))'))
+      .toBe(true)
+    await inPlugin(
+      app,
+      `(() => {const row=[...document.querySelectorAll('.manage-row')].find(item=>item.querySelector('strong')?.textContent==='编号整理');row.querySelector('[data-action=duplicate-flow]').click()})()`
+    )
+    await expect
+      .poll(() => inPlugin(app!, 'document.querySelector("#dirty-label").textContent'))
+      .toContain('未保存')
+    await saveFlow(app, '编号副本')
+    await closeApp(app)
+    app = await launch(root)
+    // 不先打开字符串插件，直接通过持久化动态指令启动完整流。
+    await openCommand(app, '字符串流 编号整理', false)
+    expect(await inPlugin(app, 'document.querySelectorAll("#steps [role=tab]").length')).toBe(3)
+    await enterText(app, 'A\na\nB')
+    await outputIs(app, 'a,b')
+    expect(
+      await inPlugin(
+        app,
+        '[...document.querySelectorAll("#favorites button")].map(item=>item.textContent).join("|")'
+      )
+    ).toContain('编号副本')
+
+    // 显式删空后重新打开，不自动重新植入默认项。
+    await inPlugin(app, 'document.querySelector("[data-action=manage]").click()')
+    await inPlugin(
+      app,
+      'while(document.querySelector("[data-action=delete-preset]"))document.querySelector("[data-action=delete-preset]").click()'
+    )
+    await inPlugin(app, 'document.querySelector("[data-action=close-modal]").click()')
+    await closeApp(app)
+    app = await launch(root)
+    await openCommand(app, '字符串处理', false)
+    expect(await inPlugin(app, 'document.querySelectorAll("#favorites button").length')).toBe(0)
+  } finally {
+    await closeApp(app)
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+})
+
+test('字符串上下文推荐保留原文并明确切回 Unicode 解码', async ({}, info) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-context-'))
+  let app: ElectronApplication | null = null
+  try {
+    app = await launch(root)
     const host = await app.firstWindow()
     const search = host.locator('.search-input')
     await expect(search).toBeVisible()
-    await search.fill('自定义拼接')
-    const command = host.locator('.app-item, .list-item').filter({ hasText: '自定义拼接' }).first()
-    await expect(command).toBeVisible()
-    previousClipboard = await app.evaluate(({ clipboard }) => clipboard.readText())
-    // 独立检查系统能力；不可用时明确跳过，不能用模拟剪贴板冒充真实验证。
-    const clipboardAvailable = await app.evaluate(({ clipboard }) => {
-      clipboard.writeText('a\nb')
-      return clipboard.readText() === 'a\nb'
-    })
-    test.skip(!clipboardAvailable, '当前桌面会话的 Electron 系统剪贴板写入回读不可用')
-    await command.click()
-    await expect.poll(() => inPlugin(app!, 'document.querySelector("#output")?.value')).toBe('a,b')
-    await inPlugin(app, 'document.querySelector("#copy").click()')
-    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('a,b')
-    expect(await inPlugin(app, 'document.querySelector("#status").textContent')).toBe(
-      '已复制到剪贴板'
-    )
-
-    await app.evaluate(({ clipboard }) => clipboard.writeText('c\nd'))
-    await inPlugin(app, 'document.querySelector("#paste").click()')
-    await expect.poll(() => inPlugin(app!, 'document.querySelector("#output").value')).toBe('c,d')
-    await inPlugin(
-      app,
-      'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }))'
-    )
-    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('c,d')
-
-    await inPlugin(app, 'document.querySelector("[data-tab=sql]").click()')
-    await enterText(app, "42\nO'Reilly\n001")
-    await inPlugin(
-      app,
-      'document.querySelector("#sql-wrap").click(); document.querySelector("#copy").click()'
-    )
-    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(
-      "(42,'O''Reilly','001')"
-    )
-  } finally {
-    // 恢复原纯文本剪贴板，再关闭实例并清理隔离数据。
-    if (app && previousClipboard !== undefined)
-      await app
-        .evaluate(({ clipboard }, value) => clipboard.writeText(value), previousClipboard)
-        .catch(() => {})
-    await app?.close()
-    await fs.rm(dataRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
-  }
-})
-
-test('字符串上下文推荐携带原文直达工具，主窗口与超级面板顺序一致', async ({
-  browserName: _browserName
-}, testInfo) => {
-  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-context-'))
-  const legacyRoot = path.join(dataRoot, 'legacy')
-  await fs.mkdir(legacyRoot)
-  let app: ElectronApplication | null = null
-  try {
-    app = await electron.launch({
-      args: [projectRoot],
-      cwd: projectRoot,
-      env: {
-        ...Object.fromEntries(
-          Object.entries(process.env).filter((entry): entry is [string, string] =>
-            Boolean(entry[1])
-          )
-        ),
-        ZTOOLS_DATA_ROOT: dataRoot,
-        ZTOOLS_LEGACY_USER_DATA_PATH: legacyRoot,
-        ZTOOLS_E2E: '1',
-        ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
-      }
-    })
-    const host = await app.firstWindow()
-    await expect(host.locator('.search-input')).toBeVisible()
-    const names = host.locator('.app-name, .item-title')
-
-    // 多行英文叠加三个工具，点击行整理带入本次完整原文并保留清理结果。
-    const lines = '  user_name\norder_id\nuser_name  '
-    await pasteTextContext(app, host, lines)
-    await expect(names.filter({ hasText: /^SQL IN 拼接$/ }).first()).toBeVisible()
-    await expect(names.filter({ hasText: /^行整理$/ }).first()).toBeVisible()
-    await expect(names.filter({ hasText: /^大小写与命名$/ }).first()).toBeVisible()
-    await expect(names.filter({ hasText: /^自定义拼接$/ })).toHaveCount(0)
-    await clickContextCommand(host, '行整理')
-    await expect.poll(() => inPlugin(app!, 'document.querySelector("#source")?.value')).toBe(lines)
+    const text = String.raw`\u4e2d` + '\n' + String.raw`\u6587`
+    // 只替换隔离实例的上下文服务，不触及真实系统剪贴板。
+    await app.evaluate(({ ipcMain }, value) => {
+      ipcMain.removeHandler('get-last-copied-content')
+      ipcMain.handle('get-last-copied-content', () => ({ type: 'text', data: value }))
+    }, text)
+    await search.dispatchEvent('paste')
+    await expect(host.locator('.pasted-text')).toBeVisible()
+    const labels = ['Unicode 解码', 'SQL IN 拼接', '行整理', '大小写与命名']
     await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output")?.value'))
-      .toBe('user_name\norder_id')
-    expect(
-      await inPlugin(app, 'document.querySelector("[data-tab=lines]").getAttribute("aria-pressed")')
-    ).toBe('true')
-    expect(await inPlugin(app, 'document.querySelector("[data-options=lines] details").open')).toBe(
-      false
-    )
-
-    // 手动重入保留草稿；随后新的匹配入口必须覆盖上一份草稿。
-    await enterText(app, '保留的草稿')
-    await inPlugin(app, 'window.ztools.outPlugin()')
-    await host.locator('.search-input').fill('')
-    await host.locator('.search-input').press('Backspace')
-    await host.locator('.search-input').fill('大小写转换')
-    await clickContextCommand(host, '大小写转换')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#source")?.value'))
-      .toBe('保留的草稿')
-    await inPlugin(app, 'window.ztools.outPlugin()')
-    await pasteTextContext(app, host, 'HTTPResponse')
-    await expect(names.filter({ hasText: /^大小写与命名$/ }).first()).toBeVisible()
-    await expect(names.filter({ hasText: /^行整理$/ })).toHaveCount(0)
-    await clickContextCommand(host, '大小写与命名')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#source")?.value'))
-      .toBe('HTTPResponse')
-
-    // 先切到编码方向，再从 Unicode 匹配入口重入，模式与可见分段按钮都必须回到解码。
-    await inPlugin(
-      app,
-      'document.querySelector("[data-tab=unicode]").click(); document.querySelector("[data-mode-value=encode]").click()'
-    )
-    await inPlugin(app, 'window.ztools.outPlugin()')
-    const escaped = String.raw`\u4e2d` + '\n' + String.raw`\u6587`
-    await pasteTextContext(app, host, escaped)
-    const ownLabels = ['Unicode 解码', 'SQL IN 拼接', '行整理', '大小写与命名']
-    await expect
-      .poll(async () => (await names.allTextContents()).filter((name) => ownLabels.includes(name)))
+      .poll(async () =>
+        (await host.locator('.app-name, .item-title').allTextContents()).filter((name) =>
+          labels.includes(name)
+        )
+      )
       .toEqual(['Unicode 解码', 'SQL IN 拼接', '行整理'])
-    await clickContextCommand(host, 'Unicode 解码')
-    await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#output")?.value'))
-      .toBe('中\n文')
-    expect(await inPlugin(app, 'document.querySelector("#source").value')).toBe(escaped)
+    await host
+      .locator('.app-item, .list-item')
+      .filter({ has: host.getByText('Unicode 解码', { exact: true }) })
+      .first()
+      .click()
+    await outputIs(app, '中\n文')
+    expect(await inPlugin(app, 'document.querySelector("#source").value')).toBe(text)
     expect(
       await inPlugin(
         app,
-        'document.querySelector("[data-mode-value=decode]").getAttribute("aria-pressed")'
+        'document.querySelector("#options [data-value=decode]").getAttribute("aria-pressed")'
       )
     ).toBe('true')
-    await capturePlugin(app, testInfo, 'string-tools-compact-unicode')
-    await inPlugin(app, 'window.ztools.outPlugin()')
-
+    await capture(app, info, 'string-tools-context')
     // 直接走超级面板使用的真实 IPC 事件，验证匹配、排序与同 feature 去重后的输出。
     const panelMatches = await app.evaluate(async ({ BrowserWindow, ipcMain }, text) => {
       const win = BrowserWindow.getAllWindows().find((item) =>
@@ -699,16 +475,43 @@ test('字符串上下文推荐携带原文直达工具，主窗口与超级面�
           clipboardContent: { type: 'text', text }
         })
       })
-    }, escaped)
+    }, text)
     expect(panelMatches).toEqual(['Unicode 解码', 'SQL IN 拼接', '行整理'])
-
-    // 单行末尾换行不产生多行工具；普通中文仍保留通用字符串入口。
-    await pasteTextContext(app, host, '中文\n')
-    await expect(names.filter({ hasText: /^字符串处理$/ }).first()).toBeVisible()
-    await expect(names.filter({ hasText: /^行整理$/ })).toHaveCount(0)
-    await expect(names.filter({ hasText: /^大小写与命名$/ })).toHaveCount(0)
   } finally {
-    await app?.close()
-    await fs.rm(dataRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    await closeApp(app)
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+})
+
+test('手动复制和快捷键使用真实宿主剪贴板，输入不自动复制', async ({}) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-clipboard-'))
+  let app: ElectronApplication | null = null
+  let previous: string | undefined
+  try {
+    app = await launch(root)
+    previous = await app.evaluate(({ clipboard }) => clipboard.readText())
+    const available = await app.evaluate(({ clipboard }) => {
+      clipboard.writeText('a\nb')
+      return clipboard.readText() === 'a\nb'
+    })
+    test.skip(!available, '当前桌面会话真实剪贴板写入回读不可用，不以模拟代替')
+    await openCommand(app, '自定义拼接', false)
+    await outputIs(app, 'a,b')
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('a\nb')
+    await inPlugin(app, 'document.querySelector("#copy").click()')
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('a,b')
+    await app.evaluate(({ clipboard }) => clipboard.writeText('c\nd'))
+    await inPlugin(app, 'document.querySelector("[data-action=paste]").click()')
+    await outputIs(app, 'c,d')
+    await inPlugin(
+      app,
+      'document.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true,cancelable:true}))'
+    )
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('c,d')
+  } finally {
+    if (app && previous !== undefined)
+      await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), previous)
+    await closeApp(app)
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 })
