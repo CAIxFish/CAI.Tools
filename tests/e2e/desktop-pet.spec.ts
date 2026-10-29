@@ -710,7 +710,8 @@ test('桌面宠物配置、待机视线和交互动画在隔离源码 Electron �
         expect(sample.alphaArea / wave.idleArea, `wave frame ${sample.frame} area`).toBeLessThan(
           1.02
         )
-        expect(sample.bottom, `wave frame ${sample.frame} bottom`).toBe(wave.idleBottom)
+        // 不同 GPU 对缩放边缘的 alpha 量化可能跨过阈值，允许一像素误差。
+        expect(Math.abs(sample.bottom - wave.idleBottom), `wave frame ${sample.frame} bottom`).toBeLessThanOrEqual(1)
       }
       await testInfo.attach('wave-source-comparison', {
         body: JSON.stringify({
