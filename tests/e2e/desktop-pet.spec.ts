@@ -197,6 +197,17 @@ async function inspectPetWave(app: ElectronApplication): Promise<{
   maxPixelDelta: number
   blurred: boolean
   finalAction: string
+  idleArea: number
+  idleBottom: number
+  samples: Array<{
+    frame: number
+    alphaArea: number
+    bottom: number
+    expectedArea: number
+    expectedBottom: number
+    png: string
+    expectedPng: string
+  }>
 }> {
   const source = (await fs.readFile(atlasPath)).toString('base64')
   return app.evaluate(
@@ -227,7 +238,24 @@ async function inspectPetWave(app: ElectronApplication): Promise<{
         expected.width = canvas.width; expected.height = canvas.height
         const reference = expected.getContext('2d', { willReadFrequently: true })
         const frames = new Set()
+        const samples = []
         let blurred = false, mismatchedPixels = 0, maxPixelDelta = 0
+        /**
+         * 测量实际画布的 alpha 面积和可见下沿。
+         * @param pixels 当前画布 RGBA 像素。
+         * @returns 当前主体的视觉面积和下沿。
+         */
+        function measureFrame(pixels) {
+          let alphaArea = 0, bottom = -1
+          for (let i = 0; i < pixels.length; i += 4) {
+            if (pixels[i + 3] <= 16) continue
+            alphaArea += pixels[i + 3] / 255
+            bottom = Math.max(bottom, Math.floor(i / 4 / canvas.width))
+          }
+          return { alphaArea, bottom }
+        }
+        const idlePixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+        const idleMetrics = measureFrame(idlePixels)
         /**
          * 对每个实际挥爪帧执行独立原画切片比较。
          * @returns 无返回值。
@@ -240,19 +268,30 @@ async function inspectPetWave(app: ElectronApplication): Promise<{
             reference.clearRect(0, 0, expected.width, expected.height)
             reference.save()
             reference.scale(canvas.width / 192, canvas.height / 256)
+            const scales = { 24: 1.0394, 25: 1.041, 26: 1.0316, 27: 1.0436 }
+            const scale = scales[frame]
             reference.drawImage(image, frame % 8 * 192, Math.floor(frame / 8) * 208,
-              192, 208, 0, 40, 192, 208)
+              192, 208, 96 * (1 - scale), 40 + 196 * (1 - scale), 192 * scale, 208 * scale)
             reference.restore()
             const actual = context.getImageData(0, 0, canvas.width, canvas.height).data
             const original = reference.getImageData(0, 0, canvas.width, canvas.height).data
-            // GPU 与软件画布在半透明边缘存在量化差异；以预乘颜色比较，保留一阶精度容差。
+            const metrics = measureFrame(actual)
+            const expectedMetrics = measureFrame(original)
+            samples.push({
+              frame, ...metrics,
+              expectedArea: expectedMetrics.alphaArea,
+              expectedBottom: expectedMetrics.bottom,
+              png: canvas.toDataURL('image/png').split(',')[1],
+              expectedPng: expected.toDataURL('image/png').split(',')[1]
+            })
+            // 子像素缩放时 GPU 与软件画布的半透明边缘存在插值差；以预乘颜色比较并限制最大偏差。
             for (let i = 0; i < actual.length; i += 4) {
               let difference = Math.abs(actual[i + 3] - original[i + 3])
               for (let channel = 0; channel < 3; channel++)
                 difference = Math.max(difference, Math.abs(
                   actual[i + channel] * actual[i + 3] / 255 - original[i + channel] * original[i + 3] / 255))
               maxPixelDelta = Math.max(maxPixelDelta, difference)
-              if (difference > 1) mismatchedPixels++
+              if (difference > 16) mismatchedPixels++
             }
           }
           // 点击引起主窗口切换和失焦后，仍应完成所有源帧。
@@ -272,7 +311,11 @@ async function inspectPetWave(app: ElectronApplication): Promise<{
           observer.disconnect()
           image.close()
         }
-        return { frames: [...frames], mismatchedPixels, maxPixelDelta, blurred, finalAction: canvas.dataset.action }
+        return {
+          frames: [...frames], mismatchedPixels, maxPixelDelta, blurred,
+          finalAction: canvas.dataset.action, idleArea: idleMetrics.alphaArea,
+          idleBottom: idleMetrics.bottom, samples
+        }
       })()`)
     },
     source
@@ -479,7 +522,9 @@ async function waitForAnimation(milliseconds: number): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
 }
 
-test('桌面宠物配置、待机视线和交互动画在隔离源码 Electron 实例中工作', async ({}, testInfo) => {
+test('桌面宠物配置、待机视线和交互动画在隔离源码 Electron 实例中工作', async ({
+  browserName: _browserName
+}, testInfo) => {
   // 本用例包含三次源码 Electron 启动和持久化回读，单独保留冷启动与退出清理预算。
   test.setTimeout(240_000)
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-desktop-pet-'))
@@ -643,12 +688,39 @@ test('桌面宠物配置、待机视线和交互动画在隔离源码 Electron �
       expect(wave.frames.length).toBe(4)
       expect(wave.frames).toEqual([24, 25, 26, 27])
       expect(wave.finalAction).toBe('idle')
-      expect(wave.mismatchedPixels).toBe(0)
-      expect(wave.maxPixelDelta).toBeLessThanOrEqual(1)
+      for (const sample of wave.samples) {
+        const actualBody = Buffer.from(sample.png, 'base64')
+        const expectedBody = Buffer.from(sample.expectedPng, 'base64')
+        await fs.writeFile(testInfo.outputPath(`desktop-pet-wave-${sample.frame}.png`), actualBody)
+        await fs.writeFile(
+          testInfo.outputPath(`desktop-pet-wave-${sample.frame}-expected.png`),
+          expectedBody
+        )
+        await testInfo.attach(`desktop-pet-wave-${sample.frame}`, {
+          body: actualBody,
+          contentType: 'image/png'
+        })
+        await testInfo.attach(`desktop-pet-wave-${sample.frame}-expected`, {
+          body: expectedBody,
+          contentType: 'image/png'
+        })
+        expect(sample.alphaArea / wave.idleArea, `wave frame ${sample.frame} area`).toBeGreaterThan(
+          0.98
+        )
+        expect(sample.alphaArea / wave.idleArea, `wave frame ${sample.frame} area`).toBeLessThan(
+          1.02
+        )
+        expect(sample.bottom, `wave frame ${sample.frame} bottom`).toBe(wave.idleBottom)
+      }
       await testInfo.attach('wave-source-comparison', {
-        body: JSON.stringify(wave),
+        body: JSON.stringify({
+          ...wave,
+          samples: wave.samples.map(({ png: _png, expectedPng: _expectedPng, ...sample }) => sample)
+        }),
         contentType: 'application/json'
       })
+      expect(wave.mismatchedPixels).toBe(0)
+      expect(wave.maxPixelDelta).toBeLessThanOrEqual(16)
 
       // 合成拖动进入 running-right 后帧号推进，松开后回到固定待机帧。
       const dragStart = await startSyntheticPetDrag(app)
@@ -920,7 +992,7 @@ test('系统空闲三杯咖啡后睡眠，zzz 可见，输入唤醒且暂停和�
  * @param fixtures 当前 Playwright fixture。
  * @param testInfo 截图输出上下文。
  * @returns 验收结束的 Promise。
- */ async ({}, testInfo) => {
+ */ async ({ browserName: _browserName }, testInfo) => {
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-pet-idle-'))
   let app: ElectronApplication | null = null
   try {

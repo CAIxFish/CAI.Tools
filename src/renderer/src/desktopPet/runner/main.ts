@@ -5,6 +5,7 @@ import { validatePetManifest } from '../../../../shared/desktopPetManifest'
 import manifestData from '../assets/manifest.json'
 import atlasUrl from '../assets/atlas.png?url'
 import { getPetFrame } from '../player'
+import { getSpriteFrameLayout } from '../sprites'
 import { RunnerEngine, RUNNER } from './engine'
 
 declare global {
@@ -204,6 +205,8 @@ function draw(): void {
               : 'running-right'
     const clip = manifest.clips[sprite]!
     const frame = engine.y < 0 ? 2 : getPetFrame(clip, engine.elapsed * 1000).frame
+    const index = clip.row * manifest.columns + (clip.startColumn ?? 0) + frame
+    const layout = getSpriteFrameLayout(index)
     ctx.save()
     ctx.translate(RUNNER.playerX, RUNNER.ground + engine.y)
     if (engine.phase === 'gameOver') ctx.rotate(-0.18)
@@ -211,16 +214,20 @@ function draw(): void {
     if (engine.ducking) ctx.scale(RUNNER.duckScale, RUNNER.duckScale)
     const cell = manifest.cell
     const destination = SPRITE_DESTINATION
+    const baseScale = destination.width / cell.width
+    // 与桌宠浮窗共用逐帧尺度，并围绕当前动作脚底缩放以保留跑酷轨迹。
+    const destinationX = destination.x + (cell.width / 2) * baseScale * (1 - layout.scale)
+    const destinationY = destination.y + layout.anchorY * baseScale * (1 - layout.scale)
     ctx.drawImage(
       atlas,
-      frame * cell.width,
+      ((clip.startColumn ?? 0) + frame) * cell.width,
       clip.row * cell.height,
       cell.width,
       cell.height,
-      destination.x,
-      destination.y,
-      destination.width,
-      (destination.width * cell.height) / cell.width
+      destinationX,
+      destinationY,
+      destination.width * layout.scale,
+      (destination.width * cell.height * layout.scale) / cell.width
     )
     ctx.restore()
   }

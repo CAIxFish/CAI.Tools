@@ -9,6 +9,7 @@
     />
     <title>字符串处理</title>
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="redesign.css" />
   </head>
   <body>
     <main class="workspace">
@@ -19,7 +20,7 @@
       </header>
 
       <section class="favorites-bar" aria-label="常用栏">
-        <span class="section-label"><span aria-hidden="true">☆</span> 常用</span>
+        <span class="section-label"><span aria-hidden="true">☆</span> 常用规则</span>
         <nav id="favorites" aria-label="常用预设"></nav>
         <button class="text-button manage" data-action="manage">管理常用</button>
       </section>
@@ -60,7 +61,7 @@
         <div class="options-panel">
           <div class="options-heading">
             <label class="tool-picker"
-              >当前步骤
+              ><span id="tool-picker-label">选择工具</span>
               <select id="tool-select" aria-label="当前步骤工具"></select
             ></label>
             <div class="step-actions">

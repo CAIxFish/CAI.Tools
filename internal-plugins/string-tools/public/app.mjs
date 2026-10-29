@@ -126,14 +126,20 @@ function hideToast() {
  */
 function renderChrome() {
   const preset = activePreset()
+  // 单步工作台只显示选择工具，流程操作在存在多个步骤时出现。
+  const multipleSteps = chain.length > 1
+  document.querySelector('.chain-section').classList.toggle('single-step', !multipleSteps)
+  document.querySelector('#tool-picker-label').textContent = multipleSteps ? '当前步骤' : '选择工具'
+  document.querySelector('#intermediate').hidden = !multipleSteps
   let html = ''
   for (const item of favorites)
     html += `<button class="favorite" data-action="preset" data-id="${item.id}" aria-pressed="${item.id === activeId}"><span class="mini-symbol" aria-hidden="true">${item.steps.length > 1 ? '↳' : item.origin === 'sql' ? 'IN' : item.origin === 'lines' ? '≡' : '‚'}</span>${escapeHtml(item.name)}${item.steps.length > 1 ? `<span class="muted">${item.steps.length}</span>` : ''}</button>`
   document.querySelector('#favorites').innerHTML =
     html || '<span class="muted">还没有常用项，配置步骤后保存到这里</span>'
-  document.querySelector('#chain-name').textContent = preset?.name || draftName || '新处理链'
+  document.querySelector('#chain-name').textContent =
+    preset?.name || draftName || (multipleSteps ? '新处理流' : tools[chain[0].tool].name)
   const dirtyLabel = document.querySelector('#dirty-label')
-  dirtyLabel.textContent = isDirty() || !preset ? '未保存修改' : '已保存'
+  dirtyLabel.textContent = !preset && !isDirty() ? '临时使用' : isDirty() ? '未保存修改' : '已保存'
   dirtyLabel.className = isDirty() || !preset ? 'dirty-label' : 'saved-label'
   document.querySelector('#step-count').textContent = `${chain.length} 个步骤`
   document.querySelector('#save').textContent = preset ? '保存修改' : '保存到常用'
@@ -690,6 +696,13 @@ function handleInput(event) {
 function handleChange(event) {
   const target = event.target
   if (target.id === 'tool-select') {
+    if (chain.length === 1) {
+      // 单步选工具是切换工作场景，先恢复选择框并复用未保存保护。
+      const tool = target.value
+      target.value = chain[selected].tool
+      requestTransition({ kind: 'static', tool })
+      return
+    }
     chain[selected] = newStep(target.value)
     refresh()
     return

@@ -4,6 +4,7 @@ import { inflateSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import manifest from '../../src/renderer/src/desktopPet/assets/manifest.json'
+import { getSpriteFrameLayout } from '../../src/renderer/src/desktopPet/sprites'
 import { validatePetManifest } from '../../src/shared/desktopPetManifest'
 
 /**
@@ -136,5 +137,52 @@ describe('小屁豚原画像素契约', /**
       }
     }
     expect(used).toBe(73)
+  })
+
+  it('normalizes every upright animation frame to the idle visual area', /**
+   * 逐帧验证跨动作尺度校正，并保留失败动画主动蜷缩的形变。
+   * @returns 无返回值。
+   */ () => {
+    const normalizedActions = [
+      'idle',
+      'running-right',
+      'running-left',
+      'waving',
+      'coffee',
+      'sleeping',
+      'jumping',
+      'waiting',
+      'working',
+      'review',
+      'look-upper',
+      'look-lower'
+    ] as const
+    const checked = new Set<number>()
+    for (const action of normalizedActions) {
+      const clip = manifest.clips[action]
+      for (let frame = 0; frame < clip.frames; frame++) {
+        const index = clip.row * manifest.columns + (clip.startColumn ?? 0) + frame
+        if (checked.has(index)) continue
+        checked.add(index)
+        let alphaArea = 0
+        // 以 alpha 覆盖面积衡量主体视觉尺度，避免姿势宽高变化被误判为缩放。
+        for (let y = 0; y < manifest.cell.height; y++) {
+          for (let x = 0; x < manifest.cell.width; x++) {
+            const sourceX = (index % manifest.columns) * manifest.cell.width + x
+            const sourceY = Math.floor(index / manifest.columns) * manifest.cell.height + y
+            const alpha = image.pixels[(sourceY * image.width + sourceX) * 4 + 3]
+            if (alpha > 16) alphaArea += alpha / 255
+          }
+        }
+        const { scale } = getSpriteFrameLayout(index)
+        expect(alphaArea * scale * scale, `${action} frame ${frame}`).toBeGreaterThan(13_850)
+        expect(alphaArea * scale * scale, `${action} frame ${frame}`).toBeLessThan(14_150)
+      }
+    }
+    // 失败序列通过低头和蜷缩表达状态，不能被面积归一化抵消。
+    for (let index = 40; index <= 47; index++) expect(getSpriteFrameLayout(index).scale).toBe(1)
+    expect(getSpriteFrameLayout(33).anchorY).toBe(167)
+    expect(getSpriteFrameLayout(34).anchorY).toBe(130)
+    expect(getSpriteFrameLayout(35).anchorY).toBe(168)
   })
 })

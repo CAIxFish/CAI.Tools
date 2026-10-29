@@ -1,0 +1,277 @@
+/* 字符串工作台：在现有蓝灰色系上强调文本区域和处理流程。 */
+:root {
+  --bg: #f7f8fb;
+  --panel: #ffffff;
+  --panel-strong: #f2f5fa;
+  --ink: #253146;
+  --muted: #7d8899;
+  --line: #e3e8f0;
+  --soft: #edf2ff;
+  --accent: #4169c9;
+}
+html[data-theme='dark'] {
+  --bg: #171d27;
+  --panel: #202836;
+  --panel-strong: #293344;
+  --ink: #e5ebf5;
+  --muted: #9ba9bc;
+  --line: #354152;
+  --soft: #293b5d;
+  --accent: #9ab8ff;
+}
+body {
+  background: var(--bg);
+}
+.workspace {
+  max-width: 1500px;
+  padding: 0 20px 10px;
+  gap: 9px;
+}
+.app-heading {
+  flex-basis: 48px;
+  height: 48px;
+  border-bottom: 0;
+}
+.brand {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+.app-heading h1 {
+  font-size: 15px;
+  letter-spacing: 0.02em;
+}
+.local-label {
+  margin-left: auto;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 3px 9px;
+  background: var(--panel);
+}
+.favorites-bar {
+  min-height: 35px;
+  gap: 10px;
+}
+.section-label {
+  font-weight: 600;
+  color: var(--ink);
+}
+.section-label span {
+  color: #8091ac;
+}
+.favorite {
+  border-color: transparent;
+  background: transparent;
+  border-radius: 7px;
+  padding: 5px 10px;
+}
+.favorite[aria-pressed='true'] {
+  background: var(--panel);
+  border-color: var(--line);
+  box-shadow: 0 2px 7px #263d6010;
+  font-weight: 600;
+}
+.manage {
+  border: 0 !important;
+  padding-left: 6px !important;
+}
+.chain-section {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 11px;
+  padding: 10px 13px;
+  box-shadow: 0 3px 16px #263d6008;
+}
+.chain-heading {
+  min-height: 30px;
+  margin: 0 0 6px;
+}
+.chain-title h2 {
+  font-size: 13px;
+}
+.saved-label,
+.dirty-label {
+  border-radius: 20px;
+  padding: 2px 7px;
+}
+.step-rail {
+  margin-bottom: 8px;
+}
+.step {
+  background: var(--panel);
+  border-radius: 7px;
+  font-weight: 550;
+}
+.step-number {
+  border-radius: 5px;
+}
+.add-button {
+  border-radius: 7px;
+}
+.options-panel {
+  background: var(--panel-strong);
+  border: 0;
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+.options-heading {
+  margin-bottom: 7px;
+}
+.tool-picker select,
+select,
+input[type='text'] {
+  background: var(--panel);
+}
+.tool-hint {
+  padding-top: 6px;
+}
+.editors {
+  border: 0;
+  border-radius: 0;
+  gap: 10px;
+  overflow: visible;
+  min-height: 150px;
+}
+.editor {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 3px 16px #263d6008;
+}
+.output-editor {
+  border-left: 1px solid var(--line);
+}
+.editor-heading {
+  border-bottom: 1px solid var(--line);
+  min-height: 48px;
+  padding: 8px 13px;
+}
+.editor-heading h2 {
+  font-size: 13px;
+}
+.result-state {
+  border-radius: 20px;
+  padding: 2px 7px;
+}
+.primary-button {
+  border-radius: 7px;
+  padding: 7px 11px;
+  font-weight: 600;
+}
+textarea {
+  padding: 12px 14px;
+  line-height: 1.8;
+}
+.editor-footer {
+  background: var(--panel);
+}
+.intermediate {
+  border: 0;
+}
+.intermediate > summary {
+  padding: 0 2px;
+  min-height: 24px;
+}
+.status-bar {
+  padding: 0 2px;
+}
+.shortcut {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 2px 6px;
+}
+/* 单工具是默认路径，只有处理流确实包含多步才显示流程控制。 */
+.single-step #steps,
+.single-step .step-actions,
+.single-step #step-count {
+  display: none;
+}
+.single-step .step-rail {
+  position: absolute;
+  right: 13px;
+  top: 8px;
+  margin: 0;
+}
+.chain-section {
+  position: relative;
+}
+.single-step .chain-heading {
+  padding-right: 100px;
+}
+.single-step .chain-heading .actions {
+  gap: 3px;
+}
+.single-step .options-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 18px;
+  align-items: center;
+}
+.single-step .options-heading {
+  margin: 0;
+}
+.single-step .options-fields {
+  flex: 1;
+  min-width: 220px;
+}
+.single-step .tool-hint {
+  flex-basis: 100%;
+  padding: 0;
+}
+.single-step .tool-picker {
+  font-weight: 600;
+  color: var(--ink);
+}
+.single-step .tool-picker select {
+  min-height: 32px;
+}
+.single-step .tool-menu {
+  right: 0;
+}
+@media (max-width: 650px) {
+  .single-step .chain-heading {
+    padding-right: 88px;
+  }
+  .single-step .step-rail {
+    right: 8px;
+  }
+  .single-step .options-fields {
+    min-width: 100%;
+  }
+}
+@media (max-width: 650px) {
+  .workspace {
+    padding: 0 10px 8px;
+  }
+  .chain-section {
+    padding: 8px;
+  }
+  .local-label {
+    font-size: 10px;
+  }
+  .editors {
+    gap: 6px;
+  }
+  .editor-heading {
+    padding: 6px 8px;
+  }
+  textarea {
+    padding: 9px;
+  }
+}
+@media (max-height: 700px) {
+  .app-heading {
+    height: 39px;
+    flex-basis: 39px;
+  }
+  .workspace {
+    gap: 6px;
+  }
+  .chain-section {
+    padding: 7px 10px;
+  }
+  .editor-heading {
+    min-height: 39px;
+  }
+}

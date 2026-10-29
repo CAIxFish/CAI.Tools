@@ -120,6 +120,8 @@ async function selectTool(app: ElectronApplication, tool: string): Promise<void>
     app,
     `(() => {const field=document.querySelector('#tool-select');field.value=${JSON.stringify(tool)};field.dispatchEvent(new Event('change',{bubbles:true}))})()`
   )
+  // 旧用例切换工具时明确放弃草稿；专门用例单独检查取消和保存保护。
+  await inPlugin(app, 'document.querySelector("[data-action=guard-discard]")?.click()')
 }
 
 /**
@@ -198,6 +200,56 @@ async function saveFlow(app: ElectronApplication, name: string): Promise<void> {
     .poll(() => inPlugin(app, 'document.querySelector("#chain-name").textContent'))
     .toBe(name)
 }
+
+test('单步工作台简化操作，多步展开并保护未保存的规则', async ({}) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-ux-'))
+  let app: ElectronApplication | null = null
+  try {
+    app = await launch(root)
+    await openCommand(app, '字符串处理', false)
+    await enterText(app, 'alpha\nbeta')
+    await outputIs(app, "'alpha','beta'")
+    expect(await inPlugin(app, 'document.querySelector("#tool-picker-label").textContent')).toBe(
+      '选择工具'
+    )
+    expect(await inPlugin(app, 'getComputedStyle(document.querySelector("#steps")).display')).toBe(
+      'none'
+    )
+    expect(await inPlugin(app, 'document.querySelector("#intermediate").hidden')).toBe(true)
+
+    // 改动规则后取消切换，原文、工具和配置都必须保留。
+    await setOptions(app, { wrap: true })
+    await inPlugin(
+      app,
+      `(() => {const field=document.querySelector('#tool-select');field.value='lines';field.dispatchEvent(new Event('change',{bubbles:true}))})()`
+    )
+    expect(await inPlugin(app, 'document.querySelector("#modal").open')).toBe(true)
+    await inPlugin(app, 'document.querySelector("[data-action=close-modal]").click()')
+    expect(await inPlugin(app, 'document.querySelector("#tool-select").value')).toBe('sql')
+    expect(await inPlugin(app, 'document.querySelector("#source").value')).toBe('alpha\nbeta')
+    await outputIs(app, "('alpha','beta')")
+
+    await selectTool(app, 'lines')
+    await outputIs(app, 'alpha\nbeta')
+    await inPlugin(
+      app,
+      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=case]").click()'
+    )
+    expect(await inPlugin(app, 'document.querySelector("#tool-picker-label").textContent')).toBe(
+      '当前步骤'
+    )
+    expect(
+      await inPlugin(app, 'getComputedStyle(document.querySelector("#steps")).display')
+    ).not.toBe('none')
+    expect(await inPlugin(app, 'document.querySelector("#intermediate").hidden')).toBe(false)
+    await inPlugin(app, 'document.querySelector("#delete-step").click()')
+    expect(await inPlugin(app, 'document.querySelector("#intermediate").hidden')).toBe(true)
+    await outputIs(app, 'alpha\nbeta')
+  } finally {
+    await closeApp(app)
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+})
 
 test('统一工作台支持现有转换和新增编解码，错误不发布旧结果', async ({}, info) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-codecs-'))
