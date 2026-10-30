@@ -4,13 +4,14 @@ const sharp = require(process.env.CAI_SHARP_MODULE || 'sharp')
 const root = path.resolve(__dirname, '..')
 
 /**
- * 从仓库矢量源生成应用、设置、托盘及跨平台安装图标。
+ * 从仓库品牌源生成应用、设置、托盘及跨平台安装图标。
  * @returns 所有图标写入完成后结束的 Promise。
  * @throws SVG 渲染或文件写入失败时抛错。
  */
 async function main() {
   const source = await fs.readFile(path.join(root, 'resources/branding/cai-tools.svg'))
   const tray = await fs.readFile(path.join(root, 'resources/branding/cai-tools-tray.svg'))
+  // SVG 内嵌已确认的原始位图，生成时保留定稿轮廓，避免重新绘制产生偏差。
   // 应用、默认头像与 README 共用品牌源，覆盖主窗口设置入口及超级面板。
   const targets = [
     ['build/icon.png', 1024],
@@ -26,7 +27,7 @@ async function main() {
   for (const [filename, size] of targets) {
     await sharp(source).resize(size, size).png().toFile(path.join(root, filename))
   }
-  // macOS 模板托盘保留透明背景，只绘制单色 C，交给系统适配明暗主题。
+  // macOS 模板托盘保留透明背景，使用同一套 CAI 字母轮廓供系统适配明暗主题。
   await sharp(tray).png().toFile(path.join(root, 'resources/icons/trayTemplate@2x.png'))
   await sharp(tray)
     .negate({ alpha: false })
@@ -87,7 +88,7 @@ async function main() {
     4
   )
   await fs.writeFile(path.join(root, 'build/icon.icns'), Buffer.concat([icnsHeader, ...members]))
-  console.log('Generated CAI.Tools PNG, ICO, ICNS and tray icons from SVG sources.')
+  console.log('Generated CAI PNG, ICO, ICNS and tray icons from SVG sources.')
 }
 
 main().catch(
