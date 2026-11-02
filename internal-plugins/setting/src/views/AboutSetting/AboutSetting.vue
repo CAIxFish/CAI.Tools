@@ -267,6 +267,10 @@ onMounted(loadLocalEdition)
           Zing（lzx8589561）及 ZToolsCenter 提供的开源基础、启动器与插件平台。
         </p>
         <p>原项目采用 MIT 许可证，保留原作者版权及许可声明；也感谢所有上游贡献者和开源依赖作者。</p>
+        <p>
+          dsh-pet 动画由 PC2005-cloud 提供，版权 © 2026 PC2005-cloud，采用 MIT 许可。
+          来源：https://github.com/PC2005-cloud/dsh-pet
+        </p>
         <button type="button" class="btn" @click="openSponsor">支持原作者 Zing</button>
       </section>
 

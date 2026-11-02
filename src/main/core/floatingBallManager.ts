@@ -17,8 +17,9 @@ import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import { clampPetBounds } from './desktopPet/windowGeometry'
 import { RunnerGameManager } from './desktopPet/runnerGameManager'
 import { PetIdleCycle } from './desktopPet/idleCycle'
-import { PetStrokeRecognizer } from './desktopPet/naturalInteraction'
+import { DSH_PET_HEAD, PetStrokeRecognizer } from './desktopPet/naturalInteraction'
 import { CompanionManager } from './desktopPet/companionManager'
+import { DshPetAiAdapter } from './desktopPet/dshPetAiAdapter'
 import {
   normalizeDesktopPetConfig,
   type DesktopPetConfig,
@@ -60,7 +61,10 @@ class FloatingBallManager {
   private deliveries = new Set<ReturnType<typeof setTimeout>>()
   private authorizeSettings: ((event: PetEvent) => boolean) | null = null
   private quitting = false
+  private suspended = false
+  private locked = false
   private companion = new CompanionManager()
+  private dshAi = new DshPetAiAdapter()
   private runner = new RunnerGameManager({
     /**
      * 将实际结算交给桌宠台词服务。
@@ -91,6 +95,8 @@ class FloatingBallManager {
      */
     restore: () => {
       if (!this.enabled || this.quitting) return
+      // 游戏期间切换角色可能销毁旧浮窗，恢复时按最新配置补建页面。
+      this.createBallWindow()
       this.fitWindow()
       this.ballWindow?.showInactive()
     },
@@ -134,6 +140,10 @@ class FloatingBallManager {
     screen.on('display-added', this.onDisplaysChanged)
     screen.on('display-removed', this.onDisplaysChanged)
     screen.on('display-metrics-changed', this.onDisplaysChanged)
+    powerMonitor.on('suspend', this.onSuspend)
+    powerMonitor.on('lock-screen', this.onLock)
+    powerMonitor.on('resume', this.onResume)
+    powerMonitor.on('unlock-screen', this.onUnlock)
     if (this.enabled) this.createBallWindow()
   }
 
@@ -367,7 +377,11 @@ class FloatingBallManager {
         break
       }
       case 'frame':
-        if (Number.isInteger(intent.index) && intent.index >= 0 && intent.index < this.masks.length)
+        if (
+          Number.isInteger(intent.index) &&
+          intent.index >= 0 &&
+          intent.index < (this.config.petId === 'dsh-pet' ? 2 : this.masks.length)
+        )
           this.frame = intent.index
         break
       case 'coffeeFinished':
@@ -381,6 +395,7 @@ class FloatingBallManager {
           this.publishIdle()
         break
       case 'failure':
+        this.interruptStroke()
         this.error =
           typeof intent.message === 'string' ? intent.message.slice(0, 240) : '宠物加载失败'
         this.dragging = null
@@ -429,18 +444,26 @@ class FloatingBallManager {
       !['small', 'medium', 'large'].includes(data.size) ||
       typeof data.paused !== 'boolean' ||
       data.version !== 1 ||
-      data.petId !== 'builtin-default' ||
+      !['builtin-default', 'dsh-pet'].includes(data.petId) ||
+      (data.aiReactions !== undefined && typeof data.aiReactions !== 'boolean') ||
       data.lookEnabled !== false
     )
       throw new Error('宠物配置无效')
     const next = normalizeDesktopPetConfig(data)
+    const rendererChanged =
+      this.config.petId !== next.petId || (next.petId === 'dsh-pet' && this.error !== null)
     const geometryChanged =
       this.config.mode !== next.mode || this.config.size !== next.size || this.error !== null
     this.persist({ desktopPet: next })
     this.config = next
     this.interruptStroke()
     this.error = null
-    if (geometryChanged) {
+    // 不同角色拥有独立页面与媒体资源；销毁旧页面后再恢复位置及受控 preload。
+    if (rendererChanged && this.ballWindow) {
+      this.savePosition()
+      this.destroyBallWindow()
+      if (this.enabled) this.createBallWindow()
+    } else if (geometryChanged) {
       this.dragging = null
       this.resizeWindow()
     }
@@ -467,6 +490,8 @@ class FloatingBallManager {
       !!this.ballWindow?.isVisible() &&
       this.enabled &&
       !this.quitting &&
+      !this.suspended &&
+      !this.locked &&
       this.config.mode === 'pet' &&
       !this.config.paused &&
       !this.error &&
@@ -488,15 +513,92 @@ class FloatingBallManager {
    */
   private interruptStroke(): void {
     this.stroke.sample(0, 0, performance.now(), false)
+    this.dshAi.cancel()
   }
 
   /**
-   * 只向当前有效宠物发送受控事件，不创建窗口、网络请求或声音。
+   * 交付已确认自然事件，用户开启 AI 后通过现有提供方补充有界短反馈。
    * @param kind 已由真实动作或状态变化确认的事件。
    * @returns 无返回值。
    */
   private emitNatural(kind: PetNaturalEvent): void {
-    if (this.canPollIdle()) this.ballWindow?.webContents.send('desktop-pet:natural', kind)
+    if (!this.canPollIdle()) return
+    const source = this.ballWindow
+    source?.webContents.send('desktop-pet:natural', kind)
+    if (this.config.petId !== 'dsh-pet' || !this.config.aiReactions) return
+    // 适配器持有取消代号；窗口、设置和运行状态仍须在异步交付前重新校验。
+    void this.dshAi.react(kind).then(
+      /**
+       * 只将正文台词送往发起本次事件的有效窗口。
+       * @param line 已过滤的台词；取消或模型不可用时为空。
+       * @returns 无返回值。
+       */
+      (line) => {
+        if (
+          line &&
+          source === this.ballWindow &&
+          this.canPollIdle() &&
+          this.config.petId === 'dsh-pet' &&
+          this.config.aiReactions &&
+          !this.dragging &&
+          !this.menuOpen &&
+          !this.fileHover
+        )
+          source?.webContents.send('desktop-pet:reaction', line)
+      }
+    )
+  }
+
+  /**
+   * 锁屏或挂起时停止采样及 AI，防止在用户离开后交付过期反应。
+   * @returns 无返回值。
+   */
+  private onSuspend = (): void => {
+    this.suspended = true
+    this.stopPetActivity()
+  }
+
+  /**
+   * 单独记录锁屏状态，系统恢复事件不得提前解除锁屏门控。
+   * @returns 无返回值。
+   */
+  private onLock = (): void => {
+    this.locked = true
+    this.stopPetActivity()
+  }
+
+  /**
+   * 释放用户离开时的输入、识别状态和网络请求。
+   * @returns 无返回值。
+   */
+  private stopPetActivity(): void {
+    this.interruptStroke()
+    clearTimeout(this.poll)
+    clearTimeout(this.idlePoll)
+    this.idleCycle.suspend()
+    this.dragging = null
+    this.pressed = this.fileHover = false
+    this.ballWindow?.webContents.send('desktop-pet:reset-input')
+  }
+
+  /**
+   * 恢复或解锁后重新采样，旧会话反馈保持取消。
+   * @returns 无返回值。
+   */
+  private onResume = (): void => {
+    this.suspended = false
+    this.sampleCursor()
+    this.updateIdlePolling()
+  }
+
+  /**
+   * 用户解锁后恢复可用采样，挂起状态仍由系统恢复事件解除。
+   * @returns 无返回值。
+   */
+  private onUnlock = (): void => {
+    this.locked = false
+    this.sampleCursor()
+    this.updateIdlePolling()
   }
 
   /**
@@ -529,7 +631,12 @@ class FloatingBallManager {
   private windowSize(): { width: number; height: number } {
     if (this.config.mode === 'ball' || this.error) return { width: 48, height: 48 }
     const width = { small: 96, medium: 144, large: 192 }[this.config.size]
-    return { width, height: Math.round((width * 4) / 3) }
+    const height = Math.round((width * 4) / 3)
+    // dsh 保留完整画幅并以偶数 DIP 减少原生缩放取整偏差；透明余白交给 alpha 穿透。
+    return {
+      width: this.config.petId === 'dsh-pet' ? Math.round((height * 8) / 9) * 2 : width,
+      height
+    }
   }
 
   /**
@@ -654,10 +761,11 @@ class FloatingBallManager {
       }
     )
     // 页面主动请求快照，避免 did-finish-load 之前的配置消息丢失。
+    const page = this.config.petId === 'dsh-pet' ? 'dsh-pet.html' : 'desktop-pet.html'
     const loading =
       is.dev && process.env.ELECTRON_RENDERER_URL
-        ? win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/desktop-pet.html`)
-        : win.loadFile(getRendererPath('desktop-pet.html'))
+        ? win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/${page}`)
+        : win.loadFile(getRendererPath(page))
     void loading.catch(
       /**
        * 处理异步失败并记录可恢复的错误状态。
@@ -738,7 +846,7 @@ class FloatingBallManager {
   private sampleCursor = (): void => {
     clearTimeout(this.poll)
     const win = this.ballWindow
-    if (!win || win.isDestroyed() || !win.isVisible()) {
+    if (!win || win.isDestroyed() || !win.isVisible() || this.suspended || this.locked) {
       this.interruptStroke()
       return
     }
@@ -780,7 +888,8 @@ class FloatingBallManager {
     const inside = x >= 0 && y >= 0 && x < bounds.width && y < bounds.height
     if (!inside) this.fileHover = false
     let hit = inside
-    if (inside && this.config.mode === 'pet' && !this.error && this.masks[this.frame]) {
+    const mask = this.masks[this.config.petId === 'dsh-pet' ? 0 : this.frame]
+    if (inside && this.config.mode === 'pet' && !this.error && mask) {
       hit = false
       const mx = Math.floor((x * 48) / bounds.width)
       const my = Math.floor((y * 64) / bounds.height)
@@ -792,7 +901,7 @@ class FloatingBallManager {
             mx + dx < 48 &&
             my + dy >= 0 &&
             my + dy < 64 &&
-            this.masks[this.frame][(my + dy) * 48 + mx + dx] > 0
+            mask[(my + dy) * 48 + mx + dx] > 0
           ) {
             hit = true
             break
@@ -800,12 +909,12 @@ class FloatingBallManager {
         }
       }
     }
-    // 待机首行和末两行张望帧均可轻抚；实际 alpha 命中排除透明区域与拖动轨迹。
+    // 图集限定待机/张望帧；视频由页面声明当前是否为待机，仍须实际 alpha 命中。
     const eligible =
       hit &&
-      !!this.masks[this.frame] &&
+      !!mask &&
       this.canPollIdle() &&
-      (this.frame < 8 || this.frame >= 72) &&
+      (this.config.petId === 'dsh-pet' ? this.frame === 0 : this.frame < 8 || this.frame >= 72) &&
       !this.pressed &&
       !this.dragging &&
       !this.menuOpen &&
@@ -815,7 +924,8 @@ class FloatingBallManager {
         (x * 192) / bounds.width,
         (y * 256) / bounds.height,
         performance.now(),
-        eligible
+        eligible,
+        this.config.petId === 'dsh-pet' ? DSH_PET_HEAD : undefined
       )
     ) {
       this.idleCycle.reset()
@@ -1032,6 +1142,7 @@ class FloatingBallManager {
    * @returns 无返回值。
    */
   private destroyBallWindow(): void {
+    this.dshAi.cancel()
     // 先停止两种采样，销毁后的窗口不能接收旧循环消息。
     clearTimeout(this.poll)
     clearTimeout(this.idlePoll)
@@ -1065,10 +1176,15 @@ class FloatingBallManager {
     this.quitting = true
     this.runner.close()
     this.companion.cleanup()
+    this.dshAi.cleanup()
     this.destroyBallWindow()
     screen.removeListener('display-added', this.onDisplaysChanged)
     screen.removeListener('display-removed', this.onDisplaysChanged)
     screen.removeListener('display-metrics-changed', this.onDisplaysChanged)
+    powerMonitor.removeListener('suspend', this.onSuspend)
+    powerMonitor.removeListener('lock-screen', this.onLock)
+    powerMonitor.removeListener('resume', this.onResume)
+    powerMonitor.removeListener('unlock-screen', this.onUnlock)
   }
 
   /**

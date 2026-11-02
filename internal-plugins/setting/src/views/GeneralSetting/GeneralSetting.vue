@@ -2374,6 +2374,39 @@ onUnmounted(() => {
 
       <template v-if="floatingBallEnabled">
         <div class="setting-item">
+          <div class="setting-label"><span>宠物角色</span></div>
+          <div class="setting-control">
+            <select
+              v-model="desktopPet.petId"
+              class="select"
+              :disabled="desktopPetSaving"
+              @change="saveDesktopPet"
+            >
+              <option value="builtin-default">小屁豚</option>
+              <option value="dsh-pet">dsh-pet</option>
+            </select>
+          </div>
+        </div>
+        <div v-if="desktopPet.petId === 'dsh-pet'" class="setting-item">
+          <div class="setting-label">
+            <span>AI 短反馈</span>
+            <span class="setting-desc"
+              >使用 CAI.Tools 已启用的模型回应抚摸、放下和唤醒；可能产生模型费用</span
+            >
+            <span class="setting-desc">动画来自 PC2005-cloud/dsh-pet，遵循 MIT 许可</span>
+          </div>
+          <div class="setting-control">
+            <label class="toggle">
+              <input
+                v-model="desktopPet.aiReactions"
+                type="checkbox"
+                :disabled="desktopPetSaving"
+                @change="saveDesktopPet"
+              /><span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+        <div class="setting-item">
           <div class="setting-label"><span>宠物大小</span></div>
           <div class="setting-control">
             <select
@@ -2406,7 +2439,7 @@ onUnmounted(() => {
           <div class="setting-label">
             <span>{{ desktopPetError || '宠物显示' }}</span
             ><span v-if="desktopPetError" class="setting-desc"
-              >暂时显示应急入口，可重试加载小屁豚。</span
+              >暂时显示应急入口，可重试加载当前角色。</span
             >
           </div>
           <div class="setting-control">

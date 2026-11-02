@@ -108,7 +108,7 @@ jobs:
         run: pnpm build
 
       - name: Verify context menu and natural pet interactions with source Electron
-        run: pnpm test:e2e tests/e2e/windows-context-menu.spec.ts tests/e2e/desktop-pet-natural.spec.ts tests/e2e/desktop-pet.spec.ts
+        run: pnpm test:e2e tests/e2e/windows-context-menu.spec.ts tests/e2e/desktop-pet-natural.spec.ts tests/e2e/desktop-pet.spec.ts tests/e2e/dsh-pet.spec.ts
 
       - name: Upload context menu verification evidence
         if: always()
@@ -281,4 +281,3 @@ jobs:
           name: CAI-windows-upgrade-evidence
           if-no-files-found: warn
           path: test-results/windows-upgrade/
-
