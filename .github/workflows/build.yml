@@ -98,6 +98,10 @@ jobs:
           node node_modules/electron/install.js
           if ($LASTEXITCODE -ne 0) { throw 'Electron runtime preparation failed.' }
 
+      # Integration tests load the generated desktop-pet host before the application build.
+      - name: Build desktop pet runtime for tests
+        run: pnpm build:pet
+
       # Real registry operations spawn PowerShell; avoid competing with parallel transforms.
       - name: Run unit and release-contract tests
         run: pnpm test --maxWorkers=1
