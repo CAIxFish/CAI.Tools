@@ -674,11 +674,20 @@ async function start(options) {
           Array.isArray(input.value)
         )
           throw new Error('伙伴配置参数无效，请重新读取后保存')
+        // 先按读取版本识别陈旧草稿，其他入口修改的只读原值不能误报为非法编辑。
+        const snapshot = await storage.snapshot()
+        if (input.revision !== snapshot.revision)
+          return {
+            ok: false,
+            code: 'conflict',
+            error: '伙伴配置已在其他页面更改。草稿已保留，请重新读取后再编辑。',
+            snapshot
+          }
         const body = JSON.stringify(
           input.entry === 'main' ? input.value : { entry: input.entry, pets: input.value.pets }
         )
         if (Buffer.byteLength(body, 'utf8') > 1024 * 1024) throw new Error('伙伴配置过大')
-        validateConfigurationDraft(input, await storage.snapshot())
+        validateConfigurationDraft(input, snapshot)
         const response = await fetch(
           origin + '/dsh-pet-7340' + (input.entry === 'main' ? '/config' : '/pet-config'),
           {

@@ -464,7 +464,51 @@ describe('desktop pet wrapper and surface ownership', () => {
     expect(h.windows.size).toBe(0)
   })
 
-  it('returns stale revisions as conflict without retrying or replacing the draft', async () => {
+  it('prefers revision conflict over readonly validation when another writer changed both', async () => {
+    const h = await harness({ initialSurfaceVisible: false })
+    const original = {
+      revision: 'a'.repeat(64),
+      config: {
+        main: {
+          pets: [{ id: 'first', name: 'original', size: 100, display: 'desktop', extra: 'old' }],
+          readonlySource: 'old'
+        }
+      }
+    }
+    h.storage.snapshot.mockResolvedValue(original)
+    const read = await h.service.getConfiguration()
+    const input = {
+      revision: read.revision,
+      entry: 'main',
+      value: structuredClone(read.config.main)
+    }
+    input.value.pets[0].name = 'retained draft'
+    const current = {
+      revision: 'b'.repeat(64),
+      config: {
+        main: {
+          pets: [
+            { id: 'first', name: 'other writer', size: 100, display: 'desktop', extra: 'new' }
+          ],
+          readonlySource: 'new'
+        }
+      }
+    }
+    h.storage.snapshot.mockResolvedValue(current)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(h.service.saveConfiguration(input)).resolves.toMatchObject({
+      ok: false,
+      code: 'conflict',
+      snapshot: current
+    })
+    expect(input.value.pets[0].name).toBe('retained draft')
+    expect(input.value.readonlySource).toBe('old')
+    expect(input.value.pets[0].extra).toBe('old')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('returns a later HTTP revision conflict without retrying or replacing the draft', async () => {
     const h = await harness({ initialSurfaceVisible: false })
     const fetchMock = vi.fn(async () => ({
       ok: false,
@@ -473,7 +517,7 @@ describe('desktop pet wrapper and surface ownership', () => {
     }))
     vi.stubGlobal('fetch', fetchMock)
     const input = {
-      revision: 'b'.repeat(64),
+      revision: 'a'.repeat(64),
       entry: 'main',
       value: { pets: [{ id: 'first', name: 'draft' }] }
     }
@@ -483,6 +527,12 @@ describe('desktop pet wrapper and surface ownership', () => {
     })
     expect(input.value.pets[0].name).toBe('draft')
     expect(fetchMock).toHaveBeenCalledOnce()
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        headers: expect.objectContaining({ 'If-Match': `"${input.revision}"` })
+      })
+    )
   })
 
   it('rejects invalid or unsupported configuration changes before transport', async () => {
