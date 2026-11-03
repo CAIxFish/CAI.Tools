@@ -497,7 +497,7 @@ async function openGeneralSettings(app: ElectronApplication): Promise<void> {
   // 独立 Vite 首次编译可能超过 15 秒；等待正文而非提前出现的宿主标题。
   await expect
     .poll(() => inSettings(app, 'document.body.innerText'), { timeout: 60_000 })
-    .toContain('小屁豚 · 桌面宠物')
+    .toContain('桌面宠物')
 }
 
 /**

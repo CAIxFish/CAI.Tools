@@ -98,7 +98,7 @@ export class DshPetPlayer {
       cleanup()
       this.release(video)
       this.selected = this.action
-      this.events.failure(`dsh-pet ${action} 视频加载或播放失败`)
+      this.events.failure(`蓝色大肥鱼 ${action} 视频加载或播放失败`)
     }
     /**
      * 解码后等待播放就绪，再一次性转交当前缓冲所有权。
@@ -138,7 +138,7 @@ export class DshPetPlayer {
          */
         const playbackFailed = (): void => {
           if (!this.disposed && this.video === video)
-            this.events.failure(`dsh-pet ${action} 视频解码失败`)
+            this.events.failure(`蓝色大肥鱼 ${action} 视频解码失败`)
         }
         video.addEventListener('ended', ended)
         video.addEventListener('error', playbackFailed)
@@ -194,7 +194,7 @@ export class DshPetPlayer {
        */
       const failed = (): void => {
         if (!this.disposed && !this.paused && !this.cancelPending && this.video === video)
-          this.events.failure('dsh-pet 视频恢复播放失败')
+          this.events.failure('蓝色大肥鱼视频恢复播放失败')
       }
       void video.play().catch(failed)
     }

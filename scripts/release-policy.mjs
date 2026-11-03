@@ -32,4 +32,3 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const policy = getReleasePolicy(process.env.GITHUB_REF || '', version, process.env.REQUESTED_VERSION || '')
   fs.appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(policy).map(([key, value]) => `${key}=${value}\n`).join(''))
 }
-

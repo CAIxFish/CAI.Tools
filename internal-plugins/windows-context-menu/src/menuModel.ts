@@ -86,7 +86,7 @@ export function matchesLocation(
 export function entryReadOnlyReason(entry: WindowsContextMenuEntry, isAdmin: boolean): string {
   if (entry.system) return 'Windows 系统组件默认保护，仅可查看。'
   if (!isAdmin && entry.kind === 'verb' && entry.hive === 'HKLM') {
-    return '所有用户菜单需要以管理员身份运行 CAI.Tools。'
+    return '所有用户菜单需要以管理员身份运行 CAI。'
   }
   if (!isAdmin && entry.blockedBy?.includes('HKLM')) {
     return '该扩展已被系统级屏蔽，恢复需要管理员权限。'

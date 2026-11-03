@@ -93,4 +93,3 @@ describe('Windows release update contract', () => {
     await expect(verifyWindowsUpdate(root, version)).rejects.toThrow('identity')
   })
 })
-

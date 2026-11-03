@@ -1,0 +1,2 @@
+# Preserve the pinned upstream files and their provenance hashes across platforms.
+vendor/dsh-pet/** -text

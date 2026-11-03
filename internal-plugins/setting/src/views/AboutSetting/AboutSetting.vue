@@ -1,15 +1,25 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useToast } from '@/components'
-import { GITHUB_REPOSITORY_URL, GITHUB_ISSUES_URL } from '@shared/updateSource'
+import {
+  GITHUB_REPOSITORY_URL,
+  GITHUB_ISSUES_URL,
+  GITHUB_RELEASES_URL,
+  GITHUB_RELEASES_PRIVATE,
+  PRIVATE_RELEASE_UPDATE_MESSAGE
+} from '@shared/updateSource'
 import { LOCAL_MAINTAINER_NAME, type LocalEditionInfo } from '@shared/localEdition'
 
 const { error } = useToast()
 const appVersion = ref('')
 const localEdition = ref<LocalEditionInfo | null>(null)
 const isCheckingUpdate = ref(false)
-const autoCheckUpdate = ref(true)
-const updateMessage = ref('仅接收 Caicy/CAI.Tools 的 local 预发布版本。')
+const autoCheckUpdate = ref(false)
+const updateMessage = ref(
+  GITHUB_RELEASES_PRIVATE
+    ? PRIVATE_RELEASE_UPDATE_MESSAGE
+    : '仅接收 Caicy/CAI.Tools 的 local 预发布版本。'
+)
 const currentYear = new Date().getFullYear()
 
 /**
@@ -25,8 +35,11 @@ async function loadLocalEdition(): Promise<void> {
     ])
     appVersion.value = version
     localEdition.value = info
-    const settings = await window.ztools.internal.dbGet('settings-general')
-    autoCheckUpdate.value = settings?.autoCheckUpdate !== false
+    // 私有分发不恢复旧版本的自动检查偏好，避免界面暗示匿名更新可用。
+    if (!GITHUB_RELEASES_PRIVATE) {
+      const settings = await window.ztools.internal.dbGet('settings-general')
+      autoCheckUpdate.value = settings?.autoCheckUpdate !== false
+    }
   } catch (cause) {
     console.error('读取本地版本信息失败:', cause)
     appVersion.value = '未知'
@@ -41,7 +54,7 @@ async function loadLocalEdition(): Promise<void> {
 async function handleCheckUpdate(): Promise<void> {
   if (isCheckingUpdate.value) return
   isCheckingUpdate.value = true
-  updateMessage.value = '正在检查 CAI.Tools 更新…'
+  updateMessage.value = '正在检查 CAI 更新…'
   try {
     // 使用内部权限入口，版本来源与安装目标由主进程决定。
     const result = await window.ztools.internal.updaterCheckUpdate()
@@ -50,11 +63,11 @@ async function handleCheckUpdate(): Promise<void> {
       updateMessage.value = '当前安装不具备自动更新条件，请先安装一次启用更新的完整版本。'
     else
       updateMessage.value = result.hasUpdate
-        ? '发现 CAI.Tools v' + result.latestVersion + '，请在更新窗口中下载并安装。'
-        : '当前已是最新的 CAI.Tools local 版本。'
+        ? '发现 CAI v' + result.latestVersion + '，请在更新窗口中下载并安装。'
+        : '当前已是最新的 CAI local 版本。'
   } catch (cause) {
     updateMessage.value = '检查更新失败，请检查网络后重试。'
-    console.error('检查 CAI.Tools 更新失败:', cause)
+    console.error('检查 CAI 更新失败:', cause)
   } finally {
     isCheckingUpdate.value = false
   }
@@ -82,7 +95,7 @@ async function changeAutoCheck(): Promise<void> {
 }
 
 /**
- * 打开 CAI.Tools 自有项目的问题反馈页面。
+ * 打开 CAI 自有项目的问题反馈页面。
  * @returns 无返回值。
  */
 function openIssues(): void {
@@ -90,11 +103,20 @@ function openIssues(): void {
 }
 
 /**
- * 打开 CAI.Tools 自有源代码仓库。
+ * 打开 CAI 自有源代码仓库。
  * @returns 无返回值。
  */
 function openGithub(): void {
   window.ztools.shellOpenExternal(GITHUB_REPOSITORY_URL)
+}
+
+/**
+ * 在用户已有的浏览器会话中打开私有版本列表，由 GitHub 检查访问权限。
+ * @returns 无返回值。
+ */
+function openReleases(): void {
+  // 不读取或传递浏览器凭据，私有安装包由用户在网页中主动下载。
+  window.ztools.shellOpenExternal(GITHUB_RELEASES_URL)
 }
 
 /**
@@ -120,18 +142,14 @@ onMounted(loadLocalEdition)
     <div class="about-container">
       <!-- Logo -->
       <div class="about-logo">
-        <img src="/logo.png" alt="CAI.Tools" draggable="false" />
+        <img src="/logo.png" alt="CAI" draggable="false" />
       </div>
 
       <!-- 应用名称 -->
-      <h1 class="about-title">CAI.Tools</h1>
+      <h1 class="about-title">CAI</h1>
 
       <!-- 版本号 -->
-      <div class="about-version">
-        本地版本 v{{ appVersion || '读取中' }} · 上游基线 ZTools v{{
-          localEdition?.upstreamBase || '读取中'
-        }}
-      </div>
+      <div class="about-version">本地版本 v{{ appVersion || '读取中' }}</div>
       <p class="local-edition-description">本地工作台 · 自配 AI 供应商 · 本机数据</p>
 
       <!-- 信息卡片 -->
@@ -214,9 +232,9 @@ onMounted(loadLocalEdition)
               />
             </svg>
           </div>
-          <div class="card-label">CAI.Tools 源码</div>
+          <div class="card-label">CAI 源码</div>
           <div class="card-value">
-            查看代码
+            {{ GITHUB_RELEASES_PRIVATE ? '私有仓库' : '查看代码' }}
             <svg class="external-icon" width="12" height="12" viewBox="0 0 24 24" fill="none">
               <path
                 d="M18 13V19C18 19.5304 17.7893 20.0391 17.4142 20.4142C17.0391 20.7893 16.5304 21 16 21H5C4.46957 21 3.96086 20.7893 3.58579 20.4142C3.21071 20.0391 3 19.5304 3 19V8C3 7.46957 3.21071 6.96086 3.58579 6.58579C3.96086 6.21071 4.46957 6 5 6H11"
@@ -242,36 +260,24 @@ onMounted(loadLocalEdition)
             </svg>
           </div>
         </button>
-
-        <button type="button" class="about-card clickable" @click="openUpstream">
-          <div class="card-icon card-icon-sponsor">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M20.84 4.61C20.3292 4.099 19.7228 3.69364 19.0554 3.41708C18.3879 3.14052 17.6725 2.99817 16.95 2.99817C16.2275 2.99817 15.5121 3.14052 14.8446 3.41708C14.1772 3.69364 13.5708 4.099 13.06 4.61L12 5.67L10.94 4.61C9.9083 3.57831 8.50903 2.99871 7.05 2.99871C5.59096 2.99871 4.19169 3.57831 3.16 4.61C2.1283 5.6417 1.54871 7.04097 1.54871 8.5C1.54871 9.95903 2.1283 11.3583 3.16 12.39L4.22 13.45L12 21.23L19.78 13.45L20.84 12.39C21.351 11.8792 21.7563 11.2728 22.0329 10.6054C22.3095 9.93789 22.4518 9.22249 22.4518 8.5C22.4518 7.77751 22.3095 7.0621 22.0329 6.39464C21.7563 5.72718 21.351 5.12075 20.84 4.61Z"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </div>
-          <div class="card-label">原始项目</div>
-          <div class="card-value">ZTools</div>
-        </button>
       </div>
 
       <section class="about-credits" aria-label="原作者与致谢">
         <h2>原作者与致谢</h2>
         <p>
-          CAI.Tools 基于 ZTools 开发，由 {{ LOCAL_MAINTAINER_NAME }} 维护本地版。 感谢原作者
+          CAI 基于 ZTools 开发，由 {{ LOCAL_MAINTAINER_NAME }} 维护本地版。 感谢原作者
           Zing（lzx8589561）及 ZToolsCenter 提供的开源基础、启动器与插件平台。
         </p>
+        <p>上游基线 ZTools v{{ localEdition?.upstreamBase || '读取中' }}</p>
         <p>原项目采用 MIT 许可证，保留原作者版权及许可声明；也感谢所有上游贡献者和开源依赖作者。</p>
         <p>
-          dsh-pet 动画由 PC2005-cloud 提供，版权 © 2026 PC2005-cloud，采用 MIT 许可。
+          蓝色大肥鱼动画由 PC2005-cloud 提供，版权 © 2026 PC2005-cloud，采用 MIT 许可。
           来源：https://github.com/PC2005-cloud/dsh-pet
         </p>
-        <button type="button" class="btn" @click="openSponsor">支持原作者 Zing</button>
+        <div class="credits-links">
+          <button type="button" class="btn" @click="openUpstream">原始项目</button>
+          <button type="button" class="btn" @click="openSponsor">支持原作者 Zing</button>
+        </div>
       </section>
 
       <!-- 核心技术 -->
@@ -284,7 +290,11 @@ onMounted(loadLocalEdition)
       </div>
 
       <!-- 检查更新按钮 -->
-      <button class="check-update-btn" :disabled="isCheckingUpdate" @click="handleCheckUpdate">
+      <button
+        class="check-update-btn"
+        :disabled="isCheckingUpdate"
+        @click="GITHUB_RELEASES_PRIVATE ? openReleases() : handleCheckUpdate()"
+      >
         <svg v-if="!isCheckingUpdate" width="18" height="18" viewBox="0 0 24 24" fill="none">
           <path
             d="M23 4V10H17"
@@ -351,23 +361,32 @@ onMounted(loadLocalEdition)
             stroke-linecap="round"
           />
         </svg>
-        {{ isCheckingUpdate ? '检查中...' : '检查 CAI.Tools 更新' }}
+        {{
+          GITHUB_RELEASES_PRIVATE
+            ? '查看 CAI 发布版本'
+            : isCheckingUpdate
+              ? '检查中...'
+              : '检查 CAI 更新'
+        }}
       </button>
 
       <div class="upstream-notice" role="status" aria-live="polite">
         <p>{{ updateMessage }}</p>
-        <p class="upstream-notice-hint">
+        <p v-if="GITHUB_RELEASES_PRIVATE" class="upstream-notice-hint">
+          请在浏览器登录有权访问仓库的 GitHub 账号，下载完整安装包后手动更新。本机数据继续保留。
+        </p>
+        <p v-else class="upstream-notice-hint">
           首次使用需安装完整安装版；ZIP 版请先安装。更新保留本机设置、插件和数据库。
         </p>
-        <label
+        <label v-if="!GITHUB_RELEASES_PRIVATE"
           ><input v-model="autoCheckUpdate" type="checkbox" @change="changeAutoCheck" /> 自动检查
-          CAI.Tools 更新（下载和安装前需确认）</label
+          CAI 更新（下载和安装前需确认）</label
         >
       </div>
 
       <!-- 同时展示本地版维护者与 MIT 原始署名。 -->
       <div class="about-copyright">
-        <p>CAI.Tools modifications &copy; {{ currentYear }} {{ LOCAL_MAINTAINER_NAME }}</p>
+        <p>CAI modifications &copy; {{ currentYear }} {{ LOCAL_MAINTAINER_NAME }}</p>
         <p>Original ZTools &copy; 2025 lzx8589561 · MIT License</p>
       </div>
     </div>
@@ -446,7 +465,7 @@ onMounted(loadLocalEdition)
 /* 卡片区域 */
 .about-cards {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 12px;
   width: 100%;
   max-width: 560px;
@@ -500,11 +519,6 @@ onMounted(loadLocalEdition)
   color: #374151;
 }
 
-.card-icon-sponsor {
-  background: #fce7f3;
-  color: #ec4899;
-}
-
 .card-label {
   font-size: 12px;
   color: var(--text-secondary);
@@ -546,6 +560,12 @@ onMounted(loadLocalEdition)
 
 .about-credits p {
   margin: 0 0 12px;
+}
+
+.credits-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .about-copyright p {

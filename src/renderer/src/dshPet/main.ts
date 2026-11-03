@@ -6,6 +6,7 @@ import type {
   PetSnapshot
 } from '../../../shared/desktopPetTypes'
 import type { PetUtterance } from '../../../shared/desktopPetCompanionTypes'
+import { DSH_PET_BUBBLE_SPACE } from '../../../shared/desktopPetLayout'
 import { PetClickArbiter } from '../desktopPet/interaction'
 import { DshPetPlayer, type DshAction } from './player'
 import idle from './assets/idle.webm?url'
@@ -32,6 +33,8 @@ const surface = document.querySelector<HTMLDivElement>('#surface')!
 const ball = document.querySelector<HTMLDivElement>('#ball')!
 const letter = document.querySelector<HTMLSpanElement>('#letter')!
 const bubble = document.querySelector<HTMLDivElement>('#bubble')!
+// 与宿主窗口使用同一留白尺寸，文字区不能挤压或覆盖原始宠物画幅。
+surface.style.setProperty('--pet-bubble-space', `${DSH_PET_BUBBLE_SPACE}px`)
 const context = canvas.getContext('2d')!
 const maskCanvas = document.createElement('canvas')
 maskCanvas.width = 48
@@ -131,7 +134,7 @@ function draw(): void {
       lastMask = now
     }
   } catch {
-    fail('dsh-pet 视频绘制失败')
+    fail('蓝色大肥鱼视频绘制失败')
     return
   }
   if (active()) raf = requestAnimationFrame(draw)
@@ -297,7 +300,7 @@ function clearBubble(): void {
 }
 
 /**
- * 应用最新宿主配置，暂停冻结视频同时取消输入和短反馈。
+ * 应用最新宿主配置和独立文字区布局，暂停冻结视频同时取消输入和短反馈。
  * @param next 最新快照。
  * @returns 无返回值。
  */
@@ -307,6 +310,8 @@ function applySnapshot(next: PetSnapshot): void {
   snapshot = next
   canvas.dataset.paused = String(next.config.paused)
   const petMode = next.config.mode === 'pet' && next.config.petId === 'dsh-pet' && !next.error
+  // 球模式与媒体降级仍占用完整球窗口，不保留宠物文字区。
+  surface.classList.toggle('pet-mode', petMode)
   canvas.hidden = !petMode
   ball.hidden = petMode
   letter.textContent = next.letter || 'Z'
@@ -521,6 +526,6 @@ function ready(initial: PetSnapshot): void {
  * @returns 无返回值。
  */
 function readyFailed(): void {
-  fail('dsh-pet 配置读取失败')
+  fail('蓝色大肥鱼配置读取失败')
 }
 void bridge.ready().then(ready, readyFailed)

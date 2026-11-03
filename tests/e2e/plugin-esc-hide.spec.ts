@@ -74,10 +74,8 @@ async function readMainWindowState(
   electronApp: ElectronApplication
 ): Promise<{ visible: boolean; pluginViewCount: number }> {
   return await electronApp.evaluate(({ BrowserWindow }) => {
-    const mainWindow = BrowserWindow.getAllWindows().find(
-      (window) => window.getTitle() === 'CAI.Tools'
-    )
-    if (!mainWindow) throw new Error('未找到 CAI.Tools 主窗口')
+    const mainWindow = BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'CAI')
+    if (!mainWindow) throw new Error('未找到 CAI 主窗口')
     return {
       visible: mainWindow.isVisible(),
       pluginViewCount: mainWindow.contentView.children.length
@@ -92,10 +90,8 @@ async function readMainWindowState(
  */
 async function showMainWindow(electronApp: ElectronApplication): Promise<void> {
   await electronApp.evaluate(({ BrowserWindow }) => {
-    const mainWindow = BrowserWindow.getAllWindows().find(
-      (window) => window.getTitle() === 'CAI.Tools'
-    )
-    if (!mainWindow) throw new Error('未找到 CAI.Tools 主窗口')
+    const mainWindow = BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'CAI')
+    if (!mainWindow) throw new Error('未找到 CAI 主窗口')
     mainWindow.show()
     mainWindow.webContents.focus()
   })

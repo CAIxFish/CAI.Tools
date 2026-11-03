@@ -202,6 +202,7 @@ describe('local capability compatibility boundary', () => {
           return { registerWindowsContextMenuIPC: registerContextMenus }
         if (specifier === 'electron') return { ipcMain: ipc }
         if (specifier.includes('localEdition')) return { unavailableOfficialCapability }
+        if (specifier.includes('updateSource')) return { GITHUB_RELEASES_PRIVATE: true }
         if (specifier.includes('floatingBallManager'))
           return { default: { setSettingsAuthorizer: vi.fn() } }
         if (specifier === '../updater') return { default: selfUpdater }
@@ -249,8 +250,9 @@ describe('local capability compatibility boundary', () => {
       )
     ).toEqual({
       success: true,
-      enabled: true
+      enabled: false
     })
+    expect(selfUpdater.setAutoCheck).toHaveBeenCalledWith(false)
     expect(ipc.fetch).not.toHaveBeenCalled()
     // 只有已授权的主动检查可请求固定上游接口，返回值不包含官方安装包信息。
     ipc.fetch.mockResolvedValue({

@@ -63,4 +63,3 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   await verifyWindowsUpdate(path.resolve(process.argv[2] || 'dist'), pkg.version)
   console.log(`Verified Windows update artifacts: ${pkg.version}`)
 }
-

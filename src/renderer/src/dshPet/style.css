@@ -30,19 +30,27 @@ body {
 }
 #bubble {
   position: absolute;
-  top: 2%;
-  left: 2%;
-  width: 96%;
-  padding: clamp(4px, 3cqw, 6px);
+  /* 气泡下缘贴近头顶，长句向上展开，始终留在画布之外。 */
+  bottom: calc(100% - var(--pet-bubble-space) + 8px);
+  left: 8px;
+  right: 8px;
+  max-height: calc(var(--pet-bubble-space) - 16px);
+  overflow: hidden;
+  padding: 6px;
   border: 1px solid #d4ddd8;
   border-radius: 10px;
   background: #fffffff0;
   color: #304339;
   font-family: system-ui, sans-serif;
-  font-size: clamp(9px, 7cqw, 14px);
+  font-size: 14px;
   line-height: 1.4;
   overflow-wrap: anywhere;
   pointer-events: none;
+}
+#surface.pet-mode #pet {
+  position: absolute;
+  top: var(--pet-bubble-space);
+  height: calc(100% - var(--pet-bubble-space));
 }
 .file-hover {
   outline: 2px dashed #57c5a5;

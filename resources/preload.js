@@ -378,7 +378,11 @@ async function requestPluginPayment(input, callback) {
 window.ztools = {
   requestPayment: requestPluginPayment,
   getPaymentRecords: (query = {}) => ipcInvoke('getPaymentRecords', toIpcCloneable(query)),
-  getAppName: () => 'ZTools',
+  /**
+   * 返回当前宿主的产品展示名称，供插件呈现品牌文案。
+   * @returns {string} 当前宿主名称。
+   */
+  getAppName: () => 'CAI',
   // 获取拖放文件的路径（Electron webUtils）
   getPathForFile: (file) => electron.webUtils.getPathForFile(file),
   // 平台检测
@@ -1673,6 +1677,11 @@ window.ztools = {
      * @returns {Promise<object>} 当前配置快照。
      */
     getDesktopPetConfig: () => electron.ipcRenderer.invoke('internal:get-desktop-pet-config'),
+    /**
+     * 打开蓝色大肥鱼完整设置。
+     * @returns {Promise<void>} 设置页面打开后的 Promise。
+     */
+    openFullPetSettings: () => electron.ipcRenderer.invoke('internal:open-full-pet-settings'),
     /**
      * 保存桌面宠物配置并刷新浮窗。
      * @param {object} config 宠物配置。

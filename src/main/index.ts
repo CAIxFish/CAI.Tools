@@ -27,7 +27,7 @@ async function showBlockingRuntimePrompt(): Promise<void> {
     await app.whenReady()
     await dialog.showMessageBox({
       type: 'warning',
-      title: '需要重新构建 CAI.Tools',
+      title: '需要重新构建 CAI',
       message: '当前运行环境与本地版要求不兼容',
       detail: LOCAL_RUNTIME_REBUILD_INSTRUCTIONS,
       buttons: ['退出应用'],

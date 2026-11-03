@@ -509,7 +509,7 @@ export class PluginInstallerAPI {
       } catch {
         // 清理临时文件
         await fs.rm(tempDir, { recursive: true, force: true })
-        return { success: false, error: '这不是一个有效的 ZTools 插件包（缺少 plugin.json）' }
+        return { success: false, error: '这不是一个有效的 CAI 插件包（缺少 plugin.json）' }
       }
 
       // 7. 读取并验证 plugin.json
@@ -630,7 +630,7 @@ export class PluginInstallerAPI {
         `${pad(now.getSeconds())}`
 
       const downloadsDir = app.getPath('downloads')
-      const exportDir = path.join(downloadsDir, `ztools-plugins-${timestamp}`)
+      const exportDir = path.join(downloadsDir, `cai-plugins-${timestamp}`)
 
       await fs.mkdir(exportDir, { recursive: true })
 

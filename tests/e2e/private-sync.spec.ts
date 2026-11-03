@@ -12,7 +12,7 @@ const privateServerUrl = 'http://127.0.0.1:23618'
 // 保留上游私有同步回归用例供将来对照；本地版移除了账号与同步，等价边界由 local-edition.spec.ts 验证。
 test.skip(
   true,
-  'CAI.Tools 本地版不提供账号登录或私有同步；参见 local-edition.spec.ts 和 localCapabilities.test.ts'
+  'CAI 本地版不提供账号登录或私有同步；参见 local-edition.spec.ts 和 localCapabilities.test.ts'
 )
 
 test('可以切换私有部署、登录并开启同步', async ({ browserName: _browserName }, testInfo) => {
@@ -65,7 +65,7 @@ test('可以切换私有部署、登录并开启同步', async ({ browserName: _
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     `
     )
-    await waitForSettingsText(electronApp, '使用 ZTools 官方同步服务')
+    await waitForSettingsText(electronApp, '使用同步服务')
 
     await executeInSettings(
       electronApp,
@@ -312,7 +312,7 @@ test('个人中心确认删除账号后退出登录', async ({ browserName: _bro
     `
     )
     await waitForSettingsText(electronApp, '开机自动启动')
-    await waitForSettingsText(electronApp, '注册/登录 ZTools')
+    await waitForSettingsText(electronApp, '同步账号注册/登录')
 
     const accountState = await executeInSettings(
       electronApp,
@@ -400,7 +400,7 @@ test('个人中心修改密码后退出登录并保留本地账号数据', async
       `document.querySelector('[data-testid="submit-password-change"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`
     )
     await waitForSettingsText(electronApp, '开机自动启动')
-    await waitForSettingsText(electronApp, '注册/登录 ZTools')
+    await waitForSettingsText(electronApp, '同步账号注册/登录')
 
     const accountState = await executeInSettings(
       electronApp,

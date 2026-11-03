@@ -146,7 +146,7 @@ function showAccessibilityPermissionWindow(): Promise<void> {
             if (!window.isDestroyed()) {
               window.webContents.send('accessibility-permission:reset-result', {
                 success: false,
-                error: '权限重置失败，请在系统设置中手动删除 ZTools'
+                error: '权限重置失败，请在系统设置中手动删除 CAI'
               })
             }
             return

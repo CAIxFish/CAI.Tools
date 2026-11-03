@@ -40,10 +40,10 @@ afterEach(() => {
   for (const root of tempRoots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
 })
 
-describe('CAI.Tools local edition', () => {
+describe('CAI local edition', () => {
   it('declares local product identity and a stable official capability error', async () => {
     const local = await import('../../src/shared/localEdition')
-    expect(local.LOCAL_PRODUCT_NAME).toBe('CAI.Tools')
+    expect(local.LOCAL_PRODUCT_NAME).toBe('CAI')
     expect(local.LOCAL_APP_ID).toBe('tools.cai.local')
     expect(local.UPSTREAM_BASE_VERSION).toBe('3.2.0')
     expect(local.LOCAL_DEFAULT_ROOT_NAME).toBe('.cai-tools')
@@ -138,7 +138,7 @@ describe('CAI.Tools local edition', () => {
     electronApp.setName.mockClear()
     vi.resetModules()
     await import('../../src/main/core/appData/configureAppDataRoot')
-    expect(electronApp.setName).toHaveBeenCalledWith('CAI.Tools')
+    expect(electronApp.setName).toHaveBeenCalledWith('CAI')
     expect(electronApp.setPath).toHaveBeenCalledWith('userData', root)
     expect(process.env.ZTOOLS_LEGACY_USER_DATA_PATH).toBe(root)
   })

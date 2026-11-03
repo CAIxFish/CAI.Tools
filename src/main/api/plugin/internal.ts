@@ -25,6 +25,7 @@ import pluginToolsAPI from './tools'
 import databaseAPI from '../shared/database'
 import { analyzeImage } from '../shared/imageAnalysis'
 import { unavailableOfficialCapability } from '../../../shared/localEdition'
+import { GITHUB_RELEASES_PRIVATE } from '../../../shared/updateSource'
 import updater from '../updater'
 import {
   COMMAND_ALIASES_KEY,
@@ -120,6 +121,19 @@ export class InternalPluginAPI {
    */
   private setupIPC(): void {
     registerWindowsContextMenuIPC(this.pluginManager)
+    ipcMain.handle(
+      'internal:open-full-pet-settings',
+      /**
+       * 仅为授权设置页面打开完整桌宠配置。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 页面打开后的 Promise。
+       * @throws 身份无效、未启用或启动失败时抛错。
+       */
+      (event) => {
+        this.requireDesktopPetSettings(event)
+        return floatingBallManager.openFullPetSettings()
+      }
+    )
 
     ipcMain.handle(
       'internal:get-desktop-pet-config',
@@ -1347,7 +1361,7 @@ export class InternalPluginAPI {
     // ==================== 应用更新 API ====================
     // 保留发送方权限检查，所有更新操作只交给自有 GitHub 更新器。
     /**
-     * 为受信任的内置插件检查 CAI.Tools 自有预发布版本。
+     * 为受信任的内置插件检查 CAI 自有预发布版本。
      * @param event 用于验证插件身份的 IPC 事件。
      * @returns 自有版本检查结果。
      * @throws 调用方不是内置插件时拒绝访问。
@@ -1374,7 +1388,7 @@ export class InternalPluginAPI {
     })
 
     /**
-     * 更新受信任插件请求的自动检查开关。
+     * 应用受信任插件请求的自动检查开关；私有分发返回实际关闭状态。
      * @param event 用于验证插件身份的 IPC 事件。
      * @param enabled 旧调用方请求的开关状态。
      * @returns 已应用的开关状态。
@@ -1384,8 +1398,10 @@ export class InternalPluginAPI {
       if (!requireInternalPlugin(this.pluginManager, event)) {
         throw new PermissionDeniedError('internal:updater-set-auto-check')
       }
-      updater.setAutoCheck(enabled)
-      return { success: true, enabled }
+      // 私有分发不允许启用自动检查，响应必须与宿主实际执行的策略一致。
+      const appliedEnabled = enabled && !GITHUB_RELEASES_PRIVATE
+      updater.setAutoCheck(appliedEnabled)
+      return { success: true, enabled: appliedEnabled }
     })
 
     // ==================== 其他 API ====================

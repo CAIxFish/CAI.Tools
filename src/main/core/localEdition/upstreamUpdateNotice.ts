@@ -78,7 +78,7 @@ export async function checkUpstreamUpdate(): Promise<UpstreamNotice> {
       method: 'GET',
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'CAI.Tools' }
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'CAI' }
     })
     if (!response.ok) {
       return { kind: 'unavailable', message: `暂时无法检查上游版本（HTTP ${response.status}）` }

@@ -24,4 +24,3 @@ describe('branch release policy', () => {
     expect(() => getReleasePolicy(ref, version, requested)).toThrow()
   })
 })
-

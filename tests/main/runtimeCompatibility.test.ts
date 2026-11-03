@@ -7,7 +7,7 @@ import {
 
 describe('checkRuntimeCompatibility', () => {
   it('directs incompatible local builds to rebuild from local edition source', () => {
-    expect(LOCAL_RUNTIME_REBUILD_INSTRUCTIONS).toContain('CAI.Tools 本地版源码')
+    expect(LOCAL_RUNTIME_REBUILD_INSTRUCTIONS).toContain('CAI 本地版源码')
     expect(LOCAL_RUNTIME_REBUILD_INSTRUCTIONS).toContain('重新安装依赖并构建')
     expect(LOCAL_RUNTIME_REBUILD_INSTRUCTIONS).not.toContain('https://')
   })

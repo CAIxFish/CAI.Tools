@@ -93,7 +93,7 @@ export class PluginUIAPI {
   private showNotification(event: Electron.IpcMainInvokeEvent, body: string): void {
     if (Notification.isSupported()) {
       const options: Electron.NotificationConstructorOptions = {
-        title: 'CAI.Tools',
+        title: 'CAI',
         body: body
       }
 

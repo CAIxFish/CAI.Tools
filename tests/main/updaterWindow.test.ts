@@ -77,6 +77,12 @@ vi.mock('@electron-toolkit/utils', () => ({
   is: { dev: false }
 }))
 
+// 保留公开发布引擎的原有验证；当前私有分发由 privateUpdater.test.ts 独立覆盖。
+vi.mock('../../src/shared/updateSource', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/shared/updateSource')>()),
+  GITHUB_RELEASES_PRIVATE: false
+}))
+
 vi.mock('@platform-updater', () => ({
   default: vi.fn(() => ({
     initialize: mocks.initialize,

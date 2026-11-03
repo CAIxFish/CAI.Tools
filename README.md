@@ -1,12 +1,12 @@
-# CAI.Tools
+# CAI
 
 <div align="center">
 
-<img src="./.github/assets/icon.png" alt="CAI.Tools Logo" width="120">
+<img src="./.github/assets/icon.png" alt="CAI Logo" width="120">
 
 **A Local, Login-Free Application Launcher and Plugin Platform**
 
-_Local-edition fork of [ZTools](https://github.com/ZToolsCenter/ZTools) | Current version 3.2.0-local.21_
+_Independent local project based on [ZTools](https://github.com/ZToolsCenter/ZTools) | Current version 3.2.0-local.22_
 
 [![GitHub release](https://img.shields.io/github/v/release/Caicy/CAI.Tools)](https://github.com/Caicy/CAI.Tools/releases)
 [![License](https://img.shields.io/github/license/Caicy/CAI.Tools)](./LICENSE)
@@ -38,7 +38,7 @@ English | [简体中文](./README_CN.md)
 ## 📸 Preview
 
 <div align="center">
-  <img src="./.github/assets/demo.gif" alt="CAI.Tools Demo" width="600">
+  <img src="./.github/assets/demo.gif" alt="CAI Demo" width="600">
   <p><i>Quick launch and search functionality demo</i></p>
 </div>
 
@@ -71,17 +71,19 @@ English | [简体中文](./README_CN.md)
 
 ## 🔒 Local Edition Boundaries
 
-CAI.Tools is a login-free local edition. The startup chain does not load the official account, payment, or cloud-sync modules; the compatibility entries for those capabilities return `OFFICIAL_CAPABILITY_UNAVAILABLE` explicitly instead of failing silently.
+CAI is a login-free local edition. The startup chain does not load the official account, payment, or cloud-sync modules; the compatibility entries for those capabilities return `OFFICIAL_CAPABILITY_UNAVAILABLE` explicitly instead of failing silently.
 
-| Capability           | Local edition status                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Official account     | Not provided; `getUser` returns `null`                                                                                   |
-| Payment              | Not provided; calls return an explicit failure                                                                           |
-| Official cloud sync  | Not provided; activity heartbeat and sync modules removed from the startup chain                                         |
-| Plugin market        | Anonymous access, requests carry no `Authorization`; account-dependent actions fail before any network call              |
-| AI                   | Self-configured providers only; official AI queries return an explicit failure                                           |
-| Updates              | Manual check against the upstream GitHub Release; auto-check always off, no download or install                          |
-| Plugin compatibility | Plugin APIs report the upstream baseline `3.2.0`, while the app and settings show the full local version `3.2.0-local.3` |
+| Capability           | Local edition status                                                                                                       |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Official account     | Not provided; `getUser` returns `null`                                                                                     |
+| Payment              | Not provided; calls return an explicit failure                                                                             |
+| Official cloud sync  | Not provided; activity heartbeat and sync modules removed from the startup chain                                           |
+| Plugin market        | Anonymous access, requests carry no `Authorization`; account-dependent actions fail before any network call                |
+| AI                   | Self-configured providers only; official AI queries return an explicit failure                                             |
+| Updates              | Private distribution: sign into an authorized GitHub account and manually download from Releases; no anonymous app updates |
+| Plugin compatibility | Plugin APIs report the upstream baseline `3.2.0`, while the app and settings show the full local version `3.2.0-local.3`   |
+
+New builds use the CAI name. Historical release filenames remain unchanged. The GitHub repository is distributed privately; original ZTools attribution and the MIT license remain.
 
 ### Data Directory
 
@@ -111,10 +113,10 @@ Bundled plugins live in `internal-plugins/` and ship inside the app. Being bundl
 
 #### Method 1: Download Pre-built Version (Recommended)
 
-Download the Windows x64 local edition from [Releases](https://github.com/Caicy/CAI.Tools/releases):
+Sign into a GitHub account with repository access, then download the Windows x64 local edition from [Releases](https://github.com/Caicy/CAI.Tools/releases):
 
-- `CAI.Tools-x.x.x-win-x64-setup.exe` - NSIS installer
-- `CAI.Tools-x.x.x-win-x64.zip` - Portable archive
+- `CAI-x.x.x-win-x64-setup.exe` - NSIS installer
+- `CAI-x.x.x-win-x64.zip` - Portable archive
 - `SHA256SUMS.txt` - Checksums
 
 No pre-built macOS or Linux artifacts yet; build from source instead.
@@ -146,7 +148,7 @@ pnpm build:linux     # Linux (host arch)
 
 ## 🧩 Plugin Development
 
-CAI.Tools keeps the ZTools plugin model: simple configuration, rich APIs, and cross-platform support.
+CAI keeps the ZTools plugin model: simple configuration, rich APIs, and cross-platform support.
 
 **Plugin System Features**:
 
@@ -323,11 +325,11 @@ Having issues? Please report them in [Issues](https://github.com/Caicy/CAI.Tools
 When submitting an issue, please include:
 
 - Operating system version
-- CAI.Tools version (settings page or `package.json`)
+- CAI version (settings page or `package.json`)
 - Steps to reproduce
 - Error logs (if any)
 
-CAI.Tools is maintained by [Caicy](https://github.com/Caicy). Report issues with this edition to [Caicy/CAI.Tools Issues](https://github.com/Caicy/CAI.Tools/issues).
+CAI is maintained by [Caicy](https://github.com/Caicy). Report issues with this edition to [Caicy/CAI.Tools Issues](https://github.com/Caicy/CAI.Tools/issues).
 
 ## 📄 License
 
