@@ -22,3 +22,9 @@ _*
 
 # 本地 agy 委派快照、会话和验收副本不进入版本控制。
 /.agy-runs/
+
+# 本地右键菜单设计原型不纳入版本控制。
+/designs/windows-context-menu-redesign/
+
+# 从固定 vendor 源码生成的完整桌宠运行资源。
+/resources/dsh-pet/

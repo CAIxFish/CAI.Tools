@@ -1,5 +1,5 @@
 appId: tools.cai.local
-productName: CAI.Tools
+productName: CAI
 publish:
   provider: github
   owner: Caicy
@@ -24,7 +24,9 @@ files:
   - '!test-results/**'
   - '!.agy-runs/**'
   - '!design-output/**'
+  - '!designs/windows-context-menu-redesign/**'
   - '!tests/**'
+  - '!vendor/**'
   - '!updater/**'
   - '!ztools-api-types/**'
   - '!ztools-plugin-cli/**'
@@ -42,11 +44,12 @@ asarUnpack:
   - '**/node_modules/@img/**/*'
 fileAssociations:
   - ext: zpx
-    name: CAI.Tools Plugin
-    description: CAI.Tools Plugin Package
+    name: CAI Plugin
+    description: CAI Plugin Package
     role: Viewer
 win:
   compression: maximum
+  # 保留已有自启注册和升级启动路径；面向用户的产品与安装包名称使用 CAI。
   executableName: CAI.Tools
   artifactName: ${name}-${version}-${os}-${arch}.${ext}
   target:

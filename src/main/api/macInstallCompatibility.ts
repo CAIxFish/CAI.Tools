@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { promises as fs } from 'fs'
 import path from 'path'
 import yaml from 'yaml'
-import { GITHUB_LATEST_RELEASE_URL } from '@shared/updateSource'
+import { getGitHubUpdateChannel, GITHUB_LATEST_RELEASE_URL } from '@shared/updateSource'
 import { EXPECTED_ELECTRON_VERSION } from '../runtimeCompatibility'
 import { LOCAL_APP_ID } from '../../shared/localEdition'
 
@@ -72,7 +72,7 @@ export function validateMacInstall(
 }
 
 /**
- * 读取当前 macOS 应用的完整安装标记与更新配置并执行兼容校验。
+ * 读取当前 macOS 应用的完整安装标记与更新配置，按当前版本通道执行兼容校验。
  * @returns macOS 安装兼容性结果。
  */
 export async function getMacInstallCompatibility(): Promise<MacInstallCompatibility> {
@@ -97,14 +97,14 @@ export async function getMacInstallCompatibility(): Promise<MacInstallCompatibil
     installInfo = null
   }
 
-  // 仅接受当前公开 GitHub Release 更新源，避免错误源触发整包替换。
+  // 仅接受当前版本对应的 GitHub Release 通道，避免误判 preview/latest 为旧安装。
   try {
     const updateConfig = yaml.parse(await fs.readFile(updateConfigPath, 'utf8'))
     hasUpdateConfig =
       updateConfig?.provider === 'github' &&
       updateConfig?.owner === 'Caicy' &&
       updateConfig?.repo === 'CAI.Tools' &&
-      updateConfig?.channel === 'local' &&
+      updateConfig?.channel === getGitHubUpdateChannel(app.getVersion()) &&
       !updateConfig?.token &&
       !updateConfig?.private
   } catch {

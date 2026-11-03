@@ -69,7 +69,7 @@ async function captureSettings(app: ElectronApplication, filename: string): Prom
   await fs.writeFile(filename, Buffer.from(png, 'base64'))
 }
 
-test('CAI.Tools 品牌、Caicy 项目信息与原作者致谢', /**
+test('CAI 品牌、Caicy 项目信息与原作者致谢', /**
  * 验证真实关于指令、页面品牌及外链目标，保留原作者与许可信息。
  * @param fixtures Playwright 测试夹具。
  * @param testInfo 截图输出上下文。
@@ -93,7 +93,7 @@ test('CAI.Tools 品牌、Caicy 项目信息与原作者致谢', /**
     })
     const main = await app.firstWindow()
     await expect(main.locator('.search-input')).toBeVisible()
-    await expect(main).toHaveTitle('CAI.Tools')
+    await expect(main).toHaveTitle('CAI')
     // 验证真正显示的主窗口设置入口，不能只检查关于页和安装包图标。
     const settingsIcon = main.locator('.avatar-wrapper img.search-btn')
     await expect(settingsIcon).toBeVisible()
@@ -142,12 +142,8 @@ test('CAI.Tools 品牌、Caicy 项目信息与原作者致谢', /**
         }
       }
     )
-    await main.locator('.search-input').fill('关于 CAI.Tools')
-    await main
-      .locator('.app-item, .list-item')
-      .filter({ hasText: '关于 CAI.Tools' })
-      .first()
-      .click()
+    await main.locator('.search-input').fill('关于 CAI')
+    await main.locator('.app-item, .list-item').filter({ hasText: '关于 CAI' }).first().click()
     await expect.poll(() => inSettings(app!, 'document.body.innerText')).toContain('原作者与致谢')
     const body = await inSettings(app, 'document.body.innerText')
     for (const text of [
@@ -162,11 +158,23 @@ test('CAI.Tools 品牌、Caicy 项目信息与原作者致谢', /**
       expect(body).toContain(text)
     }
     expect(body).not.toContain('1076942619')
-    expect(await inSettings(app, "document.querySelector('.about-title').textContent")).toBe(
-      'CAI.Tools'
-    )
+    expect(await inSettings(app, "document.querySelector('.about-title').textContent")).toBe('CAI')
+    // 主品牌区域独立展示 CAI，上游来源集中到致谢区，插件读取同一宿主名称。
+    expect(await inSettings(app, 'window.ztools.getAppName()')).toBe('CAI')
+    expect(
+      await inSettings(app, "document.querySelector('.about-version').textContent")
+    ).not.toContain('ZTools')
+    expect(
+      await inSettings(app, "document.querySelector('.about-cards').textContent")
+    ).not.toContain('ZTools')
+    expect(
+      await inSettings(
+        app,
+        "[...document.querySelectorAll('.about-credits button')].map(button => button.textContent.trim())"
+      )
+    ).toEqual(['原始项目', '支持原作者 Zing'])
     await captureSettings(app, testInfo.outputPath('cai-tools-about.png'))
-    for (const label of ['项目反馈', 'CAI.Tools 源码', '原始项目', '支持原作者 Zing']) {
+    for (const label of ['项目反馈', 'CAI 源码', '原始项目', '支持原作者 Zing']) {
       await inSettings(
         app,
         `(() => {
@@ -209,6 +217,15 @@ test('CAI.Tools 品牌、Caicy 项目信息与原作者致谢', /**
       )
       .toBe(true)
     await captureSettings(app, testInfo.outputPath('cai-tools-credits.png'))
+    // 实际进入通用设置，验证壁纸说明没有继续宣传旧数据目录。
+    await inSettings(
+      app,
+      "[...document.querySelectorAll('.menu-item')].find(item => item.textContent.includes('通用设置')).click(); true"
+    )
+    await expect
+      .poll(() => inSettings(app!, 'document.body.innerText'))
+      .toContain('图片副本保存在本机数据目录的 avatar 文件夹')
+    expect(await inSettings(app, 'document.body.innerText')).not.toContain('.ztools/avatar')
   } finally {
     // 先退出测试应用，确保 LMDB 和窗口资源释放后再清理独立目录。
     await app?.close()

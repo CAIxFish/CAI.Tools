@@ -38,7 +38,7 @@ function setActiveMenu(item: MenuRouterItemType): void {
       </div>
     </div>
     <div class="local-workspace">
-      <strong>CAI.Tools</strong>
+      <strong>CAI</strong>
       <span>本地工作台</span>
     </div>
   </div>

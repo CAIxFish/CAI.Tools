@@ -216,7 +216,7 @@ class McpServer {
 
     if (req.method === 'GET' && pathname === '/mcp') {
       this.sendRawJson(res, 200, {
-        name: 'CAI.Tools MCP',
+        name: 'CAI MCP',
         protocolVersion: MCP_PROTOCOL_VERSION,
         message: 'Use POST /mcp with JSON-RPC 2.0'
       })

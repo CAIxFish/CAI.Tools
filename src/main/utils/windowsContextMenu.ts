@@ -147,7 +147,7 @@ function Format-Error($record) {
   $exception = $record.Exception
   while ($null -ne $exception.InnerException) { $exception = $exception.InnerException }
   if ($exception -is [System.Security.SecurityException] -or $exception -is [System.UnauthorizedAccessException]) {
-    return '拒绝访问：修改所有用户（HKLM）项需要以管理员身份运行 CAI.Tools。'
+    return '拒绝访问：修改所有用户（HKLM）项需要以管理员身份运行 CAI。'
   }
   return $exception.Message
 }

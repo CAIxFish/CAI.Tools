@@ -39,7 +39,7 @@ afterEach(() => {
   for (const root of tempRoots.splice(0)) cleanup(root)
 })
 
-describe('CAI.Tools local storage routing', () => {
+describe('CAI local storage routing', () => {
   it('routes device data and default business data to separate persistent databases', () => {
     const homeDir = makeTempRoot()
     const manager = new StorageManager({ homeDir, mapSize: 128 * 1024 * 1024 })

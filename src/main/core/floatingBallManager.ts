@@ -17,8 +17,11 @@ import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import { clampPetBounds } from './desktopPet/windowGeometry'
 import { RunnerGameManager } from './desktopPet/runnerGameManager'
 import { PetIdleCycle } from './desktopPet/idleCycle'
-import { PetStrokeRecognizer } from './desktopPet/naturalInteraction'
+import { DSH_PET_HEAD, PetStrokeRecognizer } from './desktopPet/naturalInteraction'
 import { CompanionManager } from './desktopPet/companionManager'
+import { DshPetAiAdapter } from './desktopPet/dshPetAiAdapter'
+import { DshPetRuntime } from './desktopPet/dshPetRuntime'
+import { DSH_PET_BUBBLE_SPACE, getDesktopPetViewport } from '../../shared/desktopPetLayout'
 import {
   normalizeDesktopPetConfig,
   type DesktopPetConfig,
@@ -60,7 +63,23 @@ class FloatingBallManager {
   private deliveries = new Set<ReturnType<typeof setTimeout>>()
   private authorizeSettings: ((event: PetEvent) => boolean) | null = null
   private quitting = false
+  private suspended = false
+  private locked = false
   private companion = new CompanionManager()
+  private dshAi = new DshPetAiAdapter()
+  private fullPet = new DshPetRuntime(
+    /**
+     * 将完整桌宠接收的真实文件交给已有启动器流程。
+     * @param files 真实 File 对应的路径列表。
+     * @returns 文件验证及交付完成后的 Promise。
+     */
+    (files) => this.handleFileDrop(files),
+    /**
+     * 托盘关闭仅影响桌宠，不退出 CAI。
+     * @returns 显示开关保存完成后的 Promise。
+     */
+    () => this.setEnabled(false)
+  )
   private runner = new RunnerGameManager({
     /**
      * 将实际结算交给桌宠台词服务。
@@ -91,6 +110,8 @@ class FloatingBallManager {
      */
     restore: () => {
       if (!this.enabled || this.quitting) return
+      // 游戏期间切换角色可能销毁旧浮窗，恢复时按最新配置补建页面。
+      this.createBallWindow()
       this.fitWindow()
       this.ballWindow?.showInactive()
     },
@@ -134,6 +155,10 @@ class FloatingBallManager {
     screen.on('display-added', this.onDisplaysChanged)
     screen.on('display-removed', this.onDisplaysChanged)
     screen.on('display-metrics-changed', this.onDisplaysChanged)
+    powerMonitor.on('suspend', this.onSuspend)
+    powerMonitor.on('lock-screen', this.onLock)
+    powerMonitor.on('resume', this.onResume)
+    powerMonitor.on('unlock-screen', this.onUnlock)
     if (this.enabled) this.createBallWindow()
   }
 
@@ -367,7 +392,11 @@ class FloatingBallManager {
         break
       }
       case 'frame':
-        if (Number.isInteger(intent.index) && intent.index >= 0 && intent.index < this.masks.length)
+        if (
+          Number.isInteger(intent.index) &&
+          intent.index >= 0 &&
+          intent.index < (this.config.petId === 'dsh-pet' ? 2 : this.masks.length)
+        )
           this.frame = intent.index
         break
       case 'coffeeFinished':
@@ -381,6 +410,7 @@ class FloatingBallManager {
           this.publishIdle()
         break
       case 'failure':
+        this.interruptStroke()
         this.error =
           typeof intent.message === 'string' ? intent.message.slice(0, 240) : '宠物加载失败'
         this.dragging = null
@@ -429,18 +459,46 @@ class FloatingBallManager {
       !['small', 'medium', 'large'].includes(data.size) ||
       typeof data.paused !== 'boolean' ||
       data.version !== 1 ||
-      data.petId !== 'builtin-default' ||
+      !['builtin-default', 'dsh-pet'].includes(data.petId) ||
+      (data.aiReactions !== undefined && typeof data.aiReactions !== 'boolean') ||
       data.lookEnabled !== false
     )
       throw new Error('宠物配置无效')
     const next = normalizeDesktopPetConfig(data)
+    const rendererChanged =
+      this.config.petId !== next.petId || (next.petId === 'dsh-pet' && this.error !== null)
     const geometryChanged =
       this.config.mode !== next.mode || this.config.size !== next.size || this.error !== null
     this.persist({ desktopPet: next })
     this.config = next
     this.interruptStroke()
     this.error = null
-    if (geometryChanged) {
+    // 完整桌宠独立管理多窗口；角色切换时先关闭另一种运行时。
+    if (next.petId !== 'dsh-pet')
+      void this.fullPet
+        .update(false)
+        .then(
+          /**
+           * 完整桌宠释放后恢复默认角色，防止无旧球窗口时遗漏重建。
+           * @returns 无返回值。
+           */
+          () => {
+            if (this.enabled && this.config.petId === 'builtin-default' && !this.quitting)
+              this.createBallWindow()
+          }
+        )
+        .catch(console.error)
+    if (next.petId === 'dsh-pet') {
+      if (this.ballWindow) this.destroyBallWindow()
+      this.syncFullPet()
+      return this.getSnapshot()
+    }
+    // 不同角色拥有独立页面与媒体资源；销毁旧页面后再恢复位置及受控 preload。
+    if (rendererChanged && this.ballWindow) {
+      this.savePosition()
+      this.destroyBallWindow()
+      if (this.enabled) this.createBallWindow()
+    } else if (geometryChanged) {
       this.dragging = null
       this.resizeWindow()
     }
@@ -467,6 +525,8 @@ class FloatingBallManager {
       !!this.ballWindow?.isVisible() &&
       this.enabled &&
       !this.quitting &&
+      !this.suspended &&
+      !this.locked &&
       this.config.mode === 'pet' &&
       !this.config.paused &&
       !this.error &&
@@ -488,15 +548,96 @@ class FloatingBallManager {
    */
   private interruptStroke(): void {
     this.stroke.sample(0, 0, performance.now(), false)
+    this.dshAi.cancel()
   }
 
   /**
-   * 只向当前有效宠物发送受控事件，不创建窗口、网络请求或声音。
+   * 交付已确认自然事件，用户开启 AI 后通过现有提供方补充有界短反馈。
    * @param kind 已由真实动作或状态变化确认的事件。
    * @returns 无返回值。
    */
   private emitNatural(kind: PetNaturalEvent): void {
-    if (this.canPollIdle()) this.ballWindow?.webContents.send('desktop-pet:natural', kind)
+    if (!this.canPollIdle()) return
+    const source = this.ballWindow
+    source?.webContents.send('desktop-pet:natural', kind)
+    if (this.config.petId !== 'dsh-pet' || !this.config.aiReactions) return
+    // 适配器持有取消代号；窗口、设置和运行状态仍须在异步交付前重新校验。
+    void this.dshAi.react(kind).then(
+      /**
+       * 只将正文台词送往发起本次事件的有效窗口。
+       * @param line 已过滤的台词；取消或模型不可用时为空。
+       * @returns 无返回值。
+       */
+      (line) => {
+        if (
+          line &&
+          source === this.ballWindow &&
+          this.canPollIdle() &&
+          this.config.petId === 'dsh-pet' &&
+          this.config.aiReactions &&
+          !this.dragging &&
+          !this.menuOpen &&
+          !this.fileHover
+        )
+          source?.webContents.send('desktop-pet:reaction', line)
+      }
+    )
+  }
+
+  /**
+   * 锁屏或挂起时停止采样及 AI，防止在用户离开后交付过期反应。
+   * @returns 无返回值。
+   */
+  private onSuspend = (): void => {
+    this.suspended = true
+    this.stopPetActivity()
+    this.syncFullPet()
+  }
+
+  /**
+   * 单独记录锁屏状态，系统恢复事件不得提前解除锁屏门控。
+   * @returns 无返回值。
+   */
+  private onLock = (): void => {
+    this.locked = true
+    this.stopPetActivity()
+    this.syncFullPet()
+  }
+
+  /**
+   * 释放用户离开时的输入、识别状态和网络请求。
+   * @returns 无返回值。
+   */
+  private stopPetActivity(): void {
+    this.interruptStroke()
+    clearTimeout(this.poll)
+    clearTimeout(this.idlePoll)
+    this.idleCycle.suspend()
+    this.dragging = null
+    this.pressed = this.fileHover = false
+    this.ballWindow?.webContents.send('desktop-pet:reset-input')
+  }
+
+  /**
+   * 恢复或解锁后重新采样，旧会话反馈保持取消。
+   * @returns 无返回值。
+   */
+  private onResume = (): void => {
+    this.suspended = false
+    this.sampleCursor()
+    this.updateIdlePolling()
+    this.syncFullPet()
+  }
+
+  /**
+   * 用户解锁后恢复可用采样，挂起状态仍由系统恢复事件解除。
+   * @returns 无返回值。
+   */
+  private onUnlock = (): void => {
+    this.locked = false
+    this.sampleCursor()
+    this.updateIdlePolling()
+    this.syncFullPet()
   }
 
   /**
@@ -523,13 +664,19 @@ class FloatingBallManager {
   }
 
   /**
-   * 计算有效模式尺寸，错误时恢复球入口。
+   * 计算有效模式尺寸，为视频宠物保留顶部气泡区，错误时恢复球入口。
    * @returns DIP 尺寸。
    */
   private windowSize(): { width: number; height: number } {
     if (this.config.mode === 'ball' || this.error) return { width: 48, height: 48 }
     const width = { small: 96, medium: 144, large: 192 }[this.config.size]
-    return { width, height: Math.round((width * 4) / 3) }
+    const height = Math.round((width * 4) / 3)
+    // dsh 保留原画布尺寸；额外气泡区位于头顶，拖动仍使用原生窗口锚点。
+    const reserveBubble = this.config.petId === 'dsh-pet'
+    return {
+      width: reserveBubble ? Math.round((height * 8) / 9) * 2 : width,
+      height: height + (reserveBubble ? DSH_PET_BUBBLE_SPACE : 0)
+    }
   }
 
   /**
@@ -537,6 +684,10 @@ class FloatingBallManager {
    * @returns 无返回值。
    */
   private createBallWindow(): void {
+    if (this.config.petId === 'dsh-pet') {
+      this.syncFullPet()
+      return
+    }
     // 重复启用设置不能让游戏中的宠物重新出现。
     if (this.runner.isActive()) return
     if (this.ballWindow) {
@@ -654,10 +805,11 @@ class FloatingBallManager {
       }
     )
     // 页面主动请求快照，避免 did-finish-load 之前的配置消息丢失。
+    const page = 'desktop-pet.html'
     const loading =
       is.dev && process.env.ELECTRON_RENDERER_URL
-        ? win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/desktop-pet.html`)
-        : win.loadFile(getRendererPath('desktop-pet.html'))
+        ? win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/${page}`)
+        : win.loadFile(getRendererPath(page))
     void loading.catch(
       /**
        * 处理异步失败并记录可恢复的错误状态。
@@ -672,13 +824,15 @@ class FloatingBallManager {
   }
 
   /**
-   * 调整尺寸后夹取位置并恢复点击。
+   * 调整尺寸后夹取并保存最终位置，再恢复点击。
    * @returns 无返回值。
    */
   private resizeWindow(): void {
     if (!this.ballWindow) return
     this.ballWindow.setBounds({ ...this.ballWindow.getBounds(), ...this.windowSize() })
     this.fitWindow()
+    // 大尺寸可能被工作区边界推移，重启时必须恢复夹取后的实际位置。
+    this.savePosition()
     this.setIgnoring(false)
   }
 
@@ -732,13 +886,13 @@ class FloatingBallManager {
   }
 
   /**
-   * 用系统光标更新拖动、视线及透明区域命中；拖动保持配置尺寸，远离时降低频率。
+   * 用实际画布区域更新拖动、视线及透明命中，排除气泡区并在远离时降低采样频率。
    * @returns 无返回值。
    */
   private sampleCursor = (): void => {
     clearTimeout(this.poll)
     const win = this.ballWindow
-    if (!win || win.isDestroyed() || !win.isVisible()) {
+    if (!win || win.isDestroyed() || !win.isVisible() || this.suspended || this.locked) {
       this.interruptStroke()
       return
     }
@@ -760,12 +914,17 @@ class FloatingBallManager {
         win.setBounds(target, false)
     }
     const bounds = win.getBounds()
-    const x = cursor.x - bounds.x
-    const y = cursor.y - bounds.y
+    // 先扣除头顶文字区偏移，alpha 掩码和抚摸坐标才与原始宠物画布一致。
+    const viewport = getDesktopPetViewport(
+      bounds,
+      this.config.mode === 'pet' && this.config.petId === 'dsh-pet' && !this.error
+    )
+    const x = cursor.x - bounds.x - viewport.x
+    const y = cursor.y - bounds.y - viewport.y
     // 复用命中采样，仅发送变化的相对方向；暂停时停止眼睛跟随。
     if (this.config.mode === 'pet' && !this.error && !this.config.paused) {
-      const dx = (x - bounds.width * (104 / 192)) / (bounds.width * 1.5)
-      const dy = (y - bounds.height * (157 / 256)) / (bounds.height * 1.5)
+      const dx = (x - viewport.width * (104 / 192)) / (viewport.width * 1.5)
+      const dy = (y - viewport.height * (157 / 256)) / (viewport.height * 1.5)
       const length = Math.max(1, Math.hypot(dx, dy))
       const gaze = {
         x: Math.round((dx / length) * 20) / 20,
@@ -777,14 +936,16 @@ class FloatingBallManager {
         win.webContents.send('desktop-pet:gaze', gaze)
       }
     } else this.lastGaze = ''
-    const inside = x >= 0 && y >= 0 && x < bounds.width && y < bounds.height
+    // 即使首帧掩码尚未发布，文字区也不能拦截桌面鼠标或形成可抚摸区域。
+    const inside = x >= 0 && y >= 0 && x < viewport.width && y < viewport.height
     if (!inside) this.fileHover = false
     let hit = inside
-    if (inside && this.config.mode === 'pet' && !this.error && this.masks[this.frame]) {
+    const mask = this.masks[this.config.petId === 'dsh-pet' ? 0 : this.frame]
+    if (inside && this.config.mode === 'pet' && !this.error && mask) {
       hit = false
-      const mx = Math.floor((x * 48) / bounds.width)
-      const my = Math.floor((y * 64) / bounds.height)
-      const radius = Math.max(1, Math.ceil((2 * 48) / bounds.width))
+      const mx = Math.floor((x * 48) / viewport.width)
+      const my = Math.floor((y * 64) / viewport.height)
+      const radius = Math.max(1, Math.ceil((2 * 48) / viewport.width))
       for (let dy = -radius; dy <= radius && !hit; dy++) {
         for (let dx = -radius; dx <= radius; dx++) {
           if (
@@ -792,7 +953,7 @@ class FloatingBallManager {
             mx + dx < 48 &&
             my + dy >= 0 &&
             my + dy < 64 &&
-            this.masks[this.frame][(my + dy) * 48 + mx + dx] > 0
+            mask[(my + dy) * 48 + mx + dx] > 0
           ) {
             hit = true
             break
@@ -800,22 +961,23 @@ class FloatingBallManager {
         }
       }
     }
-    // 待机首行和末两行张望帧均可轻抚；实际 alpha 命中排除透明区域与拖动轨迹。
+    // 图集限定待机/张望帧；视频由页面声明当前是否为待机，仍须实际 alpha 命中。
     const eligible =
       hit &&
-      !!this.masks[this.frame] &&
+      !!mask &&
       this.canPollIdle() &&
-      (this.frame < 8 || this.frame >= 72) &&
+      (this.config.petId === 'dsh-pet' ? this.frame === 0 : this.frame < 8 || this.frame >= 72) &&
       !this.pressed &&
       !this.dragging &&
       !this.menuOpen &&
       !this.fileHover
     if (
       this.stroke.sample(
-        (x * 192) / bounds.width,
-        (y * 256) / bounds.height,
+        (x * 192) / viewport.width,
+        (y * 256) / viewport.height,
         performance.now(),
-        eligible
+        eligible,
+        this.config.petId === 'dsh-pet' ? DSH_PET_HEAD : undefined
       )
     ) {
       this.idleCycle.reset()
@@ -824,7 +986,11 @@ class FloatingBallManager {
     }
     // 按下与系统拖放悬停期间固定命中，避免动画轮廓变化打断手势。
     this.setIgnoring(!(hit || this.dragging || this.menuOpen || this.pressed || this.fileHover))
-    const near = x > -64 && y > -64 && x < bounds.width + 64 && y < bounds.height + 64
+    const near =
+      x > -64 - viewport.x &&
+      y > -64 - viewport.y &&
+      x < bounds.width + 64 - viewport.x &&
+      y < bounds.height + 64 - viewport.y
     this.poll = setTimeout(this.sampleCursor, near ? 16 : 33)
   }
 
@@ -950,7 +1116,7 @@ class FloatingBallManager {
       },
       { type: 'separator' },
       {
-        label: '显示/隐藏 CAI.Tools',
+        label: '显示/隐藏 CAI',
         /**
          * 处理当前回调并同步桌面入口状态。
          * @returns 当前表达式的计算结果。
@@ -992,6 +1158,7 @@ class FloatingBallManager {
     this.enabled = enabled
     if (enabled) this.createBallWindow()
     else {
+      await this.fullPet.update(false)
       // 先关闭开关再结束游戏，阻止恢复回调重新显示宠物。
       this.runner.close()
       this.companion.cancel()
@@ -1032,6 +1199,7 @@ class FloatingBallManager {
    * @returns 无返回值。
    */
   private destroyBallWindow(): void {
+    this.dshAi.cancel()
     // 先停止两种采样，销毁后的窗口不能接收旧循环消息。
     clearTimeout(this.poll)
     clearTimeout(this.idlePoll)
@@ -1063,12 +1231,18 @@ class FloatingBallManager {
    */
   public cleanup(): void {
     this.quitting = true
+    void this.fullPet.update(false).catch(console.error)
     this.runner.close()
     this.companion.cleanup()
+    this.dshAi.cleanup()
     this.destroyBallWindow()
     screen.removeListener('display-added', this.onDisplaysChanged)
     screen.removeListener('display-removed', this.onDisplaysChanged)
     screen.removeListener('display-metrics-changed', this.onDisplaysChanged)
+    powerMonitor.removeListener('suspend', this.onSuspend)
+    powerMonitor.removeListener('lock-screen', this.onLock)
+    powerMonitor.removeListener('resume', this.onResume)
+    powerMonitor.removeListener('unlock-screen', this.onUnlock)
   }
 
   /**
@@ -1086,6 +1260,35 @@ class FloatingBallManager {
       return
     this.companion.cancel()
     this.runner.open(this.ballWindow.getBounds())
+  }
+
+  /**
+   * 依据角色及系统状态协调完整桌宠，不允许锁屏期间继续网络和动画。
+   * @returns 无返回值。
+   */
+  private syncFullPet(): void {
+    void this.fullPet
+      .update(
+        this.enabled &&
+          this.config.petId === 'dsh-pet' &&
+          !this.quitting &&
+          !this.locked &&
+          !this.suspended,
+        this.config.paused
+      )
+      .catch((error: unknown) => {
+        this.error = error instanceof Error ? error.message : '完整桌宠启动失败'
+        this.publish()
+      })
+  }
+
+  /**
+   * 打开完整桌宠的模型、多宠物、语音和互动设置。
+   * @returns 设置页面打开后的 Promise。
+   * @throws 未启用完整桌宠或启动失败时抛错。
+   */
+  public async openFullPetSettings(): Promise<void> {
+    await this.fullPet.openSettings()
   }
 }
 export default new FloatingBallManager()

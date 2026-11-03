@@ -115,7 +115,7 @@ describe('upstream stable version notice', () => {
     expect(mocks.fetch).not.toHaveBeenCalled()
     expect(vi.getTimerCount()).toBe(0)
     expect(handler('handle', 'local-edition:get-info')({})).toEqual({
-      product: 'CAI.Tools',
+      product: 'CAI',
       upstreamBase: '3.2.0',
       officialAccount: false,
       cloudSync: false

@@ -116,7 +116,7 @@ async function enablePet(app: ElectronApplication): Promise<Page> {
        */
       () => settings(app, 'document.body.innerText')
     )
-    .toContain('小屁豚 · 桌面宠物')
+    .toContain('桌面宠物')
   await settings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
   const pet = await pageFor(app, 'desktop-pet.html')
   await expect(pet.locator('#pet')).toHaveAttribute('data-ready', 'true')

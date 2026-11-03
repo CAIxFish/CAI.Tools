@@ -3,7 +3,7 @@
   "title": "字符串处理",
   "version": "1.3.0",
   "description": "常用处理流与多步骤预览、SQL IN 拼接、行整理、查找替换、Unicode、URL、Base64 和 JSON 字符串编解码，完全离线运行",
-  "author": "CAI.Tools",
+  "author": "CAI",
   "main": "index.html",
   "preload": "preload.js",
   "logo": "logo.svg",

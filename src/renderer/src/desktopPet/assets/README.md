@@ -12,4 +12,4 @@
 - `manifest.json` 声明每组真实帧数与时间，`startColumn` 支持闭眼帧定位。`../sprites.ts` 负责原图切片、16 方向选择和舞台绘制；画面与 alpha 掩码共用绘制方法。
 - 桌面快跑复用原始右移、跳跃与失落素材；脚底按原图单格对齐。
 
-原 ChatGPT Pets 制作项目、提示词与验收记录仍保留在用户提供的素材目录；CAI.Tools 不依赖 Pets 服务。
+原 ChatGPT Pets 制作项目、提示词与验收记录仍保留在用户提供的素材目录；CAI 不依赖 Pets 服务。

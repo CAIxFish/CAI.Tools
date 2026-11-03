@@ -1,12 +1,12 @@
-# CAI.Tools
+# CAI
 
 <div align="center">
 
-<img src="./.github/assets/icon.png" alt="CAI.Tools Logo" width="120">
+<img src="./.github/assets/icon.png" alt="CAI Logo" width="120">
 
 **本地免登录的应用启动器与插件平台**
 
-_基于 [ZTools](https://github.com/ZToolsCenter/ZTools) 的本地版分支 | 当前版本 3.2.0-local.21_
+_基于 [ZTools](https://github.com/ZToolsCenter/ZTools) 的独立本地项目 | 当前版本 3.2.0-local.22_
 
 [![GitHub release](https://img.shields.io/github/v/release/Caicy/CAI.Tools)](https://github.com/Caicy/CAI.Tools/releases)
 [![License](https://img.shields.io/github/license/Caicy/CAI.Tools)](./LICENSE)
@@ -38,7 +38,7 @@ _基于 [ZTools](https://github.com/ZToolsCenter/ZTools) 的本地版分支 | �
 ## 📸 预览
 
 <div align="center">
-  <img src="./.github/assets/demo.gif" alt="CAI.Tools 演示" width="600">
+  <img src="./.github/assets/demo.gif" alt="CAI 演示" width="600">
   <p><i>快速启动应用和搜索功能演示</i></p>
 </div>
 
@@ -71,17 +71,17 @@ _基于 [ZTools](https://github.com/ZToolsCenter/ZTools) 的本地版分支 | �
 
 ## 🔒 本地版边界
 
-CAI.Tools 是免登录的本地版本。启动链不加载官方账号、支付与云同步模块，相关兼容入口会明确返回 `OFFICIAL_CAPABILITY_UNAVAILABLE`，而不是静默失败。
+CAI 是免登录的本地版本。启动链不加载官方账号、支付与云同步模块，相关兼容入口会明确返回 `OFFICIAL_CAPABILITY_UNAVAILABLE`，而不是静默失败。
 
-| 能力           | 本地版状态                                                                     |
-| -------------- | ------------------------------------------------------------------------------ |
-| 官方账号与登录 | 不提供；`getUser` 返回 `null`                                                  |
-| 支付与支付记录 | 不提供；调用返回明确失败                                                       |
-| 官方云同步     | 不提供；活动心跳与同步模块已从启动链移除                                       |
-| 插件市场       | 匿名访问，请求不携带 `Authorization`；依赖账号的操作在联网前失败               |
-| AI 能力        | 仅使用自配供应商；官方 AI 查询返回明确失败                                     |
-| 版本更新       | 手动检查上游 GitHub Release，自动检查恒关闭，不下载或安装更新包                |
-| 插件兼容版本   | 插件 API 返回上游基线 `3.2.0`，应用与设置页显示完整本地版本号 `3.2.0-local.21` |
+| 能力           | 本地版状态                                                                           |
+| -------------- | ------------------------------------------------------------------------------------ |
+| 官方账号与登录 | 不提供；`getUser` 返回 `null`                                                        |
+| 支付与支付记录 | 不提供；调用返回明确失败                                                             |
+| 官方云同步     | 不提供；活动心跳与同步模块已从启动链移除                                             |
+| 插件市场       | 匿名访问，请求不携带 `Authorization`；依赖账号的操作在联网前失败                     |
+| AI 能力        | 仅使用自配供应商；官方 AI 查询返回明确失败                                           |
+| 版本更新       | 私有分发：登录有权访问仓库的 GitHub 账号后，在发布页手动下载安装；应用不匿名检查更新 |
+| 插件兼容版本   | 插件 API 返回上游基线 `3.2.0`，应用与设置页显示完整本地版本号 `3.2.0-local.21`       |
 
 ### 数据目录
 
@@ -111,10 +111,12 @@ Git 镜像协议、插件数据投影与 AI 凭据隔离已落地：插件数据
 
 #### 方式 1：下载预编译版本（推荐）
 
+仓库采用私有分发，需先在浏览器登录有访问权限的 GitHub 账号。新构建使用 CAI 名称；历史版本的文件名保留 CAI.Tools。
+
 从 [Releases](https://github.com/Caicy/CAI.Tools/releases) 页面下载 Windows x64 本地版：
 
-- `CAI.Tools-x.x.x-win-x64-setup.exe` - NSIS 安装包
-- `CAI.Tools-x.x.x-win-x64.zip` - 免安装压缩包
+- `CAI-x.x.x-win-x64-setup.exe` - NSIS 安装包
+- `CAI-x.x.x-win-x64.zip` - 免安装压缩包
 - `SHA256SUMS.txt` - 校验文件
 
 macOS 与 Linux 暂无预编译产物，请从源码构建。
@@ -146,7 +148,7 @@ pnpm build:linux     # Linux（当前主机架构）
 
 ## 🧩 插件开发
 
-CAI.Tools 沿用 ZTools 的插件体系，通过简单的配置、丰富的 API 以及跨平台支持开发插件。
+CAI 沿用 ZTools 的插件体系，通过简单的配置、丰富的 API 以及跨平台支持开发插件。
 
 **插件系统特点**：
 
@@ -177,7 +179,7 @@ CAI.Tools 沿用 ZTools 的插件体系，通过简单的配置、丰富的 API 
 ## 📁 项目结构
 
 ```
-CAI.Tools/
+CAI/
 ├── src/
 │   ├── main/                    # 主进程
 │   │   ├── index.ts             # 应用入口、单例锁、运行时兼容性检查
@@ -323,7 +325,7 @@ pnpm sync-api-types   # 同步 ztools-api-types 类型
 提交 Issue 时请包含：
 
 - 操作系统版本
-- CAI.Tools 版本（设置页或 `package.json`）
+- CAI 版本（设置页或 `package.json`）
 - 复现步骤
 - 错误日志（如有）
 
@@ -335,7 +337,7 @@ pnpm sync-api-types   # 同步 ztools-api-types 类型
 
 ## 💝 致谢
 
-- [ZTools](https://github.com/ZToolsCenter/ZTools) - 上游项目，CAI.Tools 基于其代码
+- [ZTools](https://github.com/ZToolsCenter/ZTools) - 上游项目，CAI 基于其代码
 - [uTools](https://u.tools/) - 灵感来源
 - [Electron](https://www.electronjs.org/) - 跨平台桌面应用框架
 - [Vue.js](https://vuejs.org/) - 渐进式 JavaScript 框架

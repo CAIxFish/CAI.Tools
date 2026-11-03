@@ -310,6 +310,18 @@ async function saveDesktopPet(): Promise<void> {
   }
 }
 
+/**
+ * 打开完整桌宠配置并显示宿主报告的错误。
+ * @returns 设置窗口处理完成的 Promise。
+ */
+async function openFullPetSettings(): Promise<void> {
+  try {
+    await window.ztools.internal.openFullPetSettings()
+  } catch (reason) {
+    error(reason instanceof Error ? reason.message : '桌宠设置打开失败')
+  }
+}
+
 // 开机启动设置
 const launchAtLogin = ref(false)
 
@@ -1304,7 +1316,7 @@ async function handleAddCustomInternalApiPluginName(): Promise<void> {
 
   const confirmed = await confirm({
     title: '授权内部 API 风险提示',
-    message: `即将允许插件 "${pluginName}" 调用内部 API。\n\n内部 API 可以读写 CAI.Tools 设置、管理插件、注册快捷键、访问窗口信息并执行其他高权限操作。请仅授权你完全信任的插件；恶意插件可能造成隐私泄露、数据损坏或执行非预期操作。`,
+    message: `即将允许插件 "${pluginName}" 调用内部 API。\n\n内部 API 可以读写 CAI 设置、管理插件、注册快捷键、访问窗口信息并执行其他高权限操作。请仅授权你完全信任的插件；恶意插件可能造成隐私泄露、数据损坏或执行非预期操作。`,
     type: 'danger',
     confirmText: '已知风险，继续授权',
     cancelText: '取消'
@@ -1806,7 +1818,9 @@ onUnmounted(() => {
       <div class="setting-item wallpaper-setting-item">
         <div class="setting-label">
           <span>主搜索窗口壁纸</span>
-          <span class="setting-desc">图片副本保存在 .ztools/avatar，超宽图片会自动压缩</span>
+          <span class="setting-desc"
+            >图片副本保存在本机数据目录的 avatar 文件夹，超宽图片会自动压缩</span
+          >
         </div>
         <div class="setting-control wallpaper-control">
           <div v-if="searchWallpaper" class="wallpaper-preview-wrapper">
@@ -2353,12 +2367,12 @@ onUnmounted(() => {
 
     <!-- ==================== 桌面宠物 ==================== -->
     <div class="setting-group">
-      <h3 class="setting-group-title">小屁豚 · 桌面宠物</h3>
+      <h3 class="setting-group-title">桌面宠物</h3>
 
       <div class="setting-item">
         <div class="setting-label">
           <span>显示桌面宠物</span>
-          <span class="setting-desc">小屁豚陪伴在桌面，点击打开主界面，也可以拖入文件</span>
+          <span class="setting-desc">宠物陪伴在桌面，点击打开主界面，也可以拖入文件</span>
         </div>
         <div class="setting-control">
           <label class="toggle">
@@ -2374,6 +2388,34 @@ onUnmounted(() => {
 
       <template v-if="floatingBallEnabled">
         <div class="setting-item">
+          <div class="setting-label"><span>宠物角色</span></div>
+          <div class="setting-control">
+            <select
+              v-model="desktopPet.petId"
+              class="select"
+              :disabled="desktopPetSaving"
+              @change="saveDesktopPet"
+            >
+              <option value="builtin-default">小屁豚</option>
+              <option value="dsh-pet">蓝色大肥鱼</option>
+            </select>
+          </div>
+        </div>
+        <div v-if="desktopPet.petId === 'dsh-pet'" class="setting-item">
+          <div class="setting-label">
+            <span>完整桌宠设置</span>
+            <span class="setting-desc">动画、漫游、抛掷、多宠物、聊天、记忆、语音、待办与余额</span>
+            <span class="setting-desc"
+              >来自 PC2005-cloud/dsh-pet；代码 MIT，素材与形象限非商业使用并保留署名</span
+            >
+          </div>
+          <div class="setting-control">
+            <button class="btn" :disabled="!floatingBallEnabled" @click="openFullPetSettings">
+              打开设置
+            </button>
+          </div>
+        </div>
+        <div v-if="desktopPet.petId !== 'dsh-pet'" class="setting-item">
           <div class="setting-label"><span>宠物大小</span></div>
           <div class="setting-control">
             <select
@@ -2405,9 +2447,11 @@ onUnmounted(() => {
         <div class="setting-item">
           <div class="setting-label">
             <span>{{ desktopPetError || '宠物显示' }}</span
-            ><span v-if="desktopPetError" class="setting-desc"
-              >暂时显示应急入口，可重试加载小屁豚。</span
-            >
+            ><span v-if="desktopPetError" class="setting-desc">{{
+              desktopPet.petId === 'dsh-pet'
+                ? '完整桌宠未启动，可重试加载或切换角色。'
+                : '暂时显示应急入口，可重试加载当前角色。'
+            }}</span>
           </div>
           <div class="setting-control">
             <button class="btn" :disabled="desktopPetSaving" @click="refreshDesktopPet">
@@ -2424,11 +2468,14 @@ onUnmounted(() => {
         </div>
       </template>
 
-      <div v-if="floatingBallEnabled" class="setting-item">
+      <div
+        v-if="floatingBallEnabled && desktopPet.petId === 'builtin-default'"
+        class="setting-item"
+      >
         <div class="setting-label">
           <span>宠物双击目标指令</span>
           <span class="setting-desc"
-            >配置后双击小屁豚可直接进入对应指令，常用于快速打开 AI 对话等场景</span
+            >配置后双击桌面宠物可直接进入对应指令，常用于快速打开 AI 对话等场景</span
           >
         </div>
         <div class="setting-control">

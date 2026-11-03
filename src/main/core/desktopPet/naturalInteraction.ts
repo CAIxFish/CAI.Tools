@@ -8,7 +8,24 @@ const MAX_DURATION_MS = 1800
 const MAX_SAMPLE_GAP_MS = 250
 const COOLDOWN_MS = 8000
 
-/** 识别源图头部区域内的连续横向抚摸；透明像素资格由调用方提供。 */
+export interface PetHeadRegion {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+const DEFAULT_HEAD: PetHeadRegion = {
+  left: HEAD_LEFT,
+  right: HEAD_RIGHT,
+  top: HEAD_TOP,
+  bottom: HEAD_BOTTOM
+}
+
+// dsh 完整 16:9 画幅按比例归一到识别器坐标；头部位置独立于内置图集。
+export const DSH_PET_HEAD: PetHeadRegion = { left: 68, right: 130, top: 28, bottom: 115 }
+
+/** 识别归一舞台头部区域内的连续横向抚摸；透明像素资格由调用方提供。 */
 export class PetStrokeRecognizer {
   private startedAt: number | undefined
   private lastSampleAt: number | undefined
@@ -18,24 +35,31 @@ export class PetStrokeRecognizer {
   private cooldownUntil = Number.NEGATIVE_INFINITY
 
   /**
-   * 接收一次 192×256 源图坐标采样，完成有效抚摸时仅触发一次。
-   * @param x 源图横坐标，不能直接传入缩放后的屏幕坐标。
-   * @param y 源图纵坐标。
+   * 接收一次 192×256 归一舞台坐标采样，完成有效抚摸时仅触发一次。
+   * @param x 归一舞台横坐标，不能直接传入缩放后的屏幕坐标。
+   * @param y 归一舞台纵坐标。
    * @param now 调用方提供的毫秒时间，同一手势中必须单调不减。
    * @param eligible 调用方完成 alpha 命中及运行状态校验后的资格。
+   * @param head 当前角色在同一舞台坐标中的头部区域，省略时使用原内置角色。
    * @returns 当前采样是否完成三段有效横向运动并进入冷却。
    */
-  public sample(x: number, y: number, now: number, eligible: boolean): boolean {
+  public sample(
+    x: number,
+    y: number,
+    now: number,
+    eligible: boolean,
+    head: PetHeadRegion = DEFAULT_HEAD
+  ): boolean {
     // 非法输入和离开可交互头部只中断手势，不能取消已有冷却。
     if (
       !eligible ||
       !Number.isFinite(x) ||
       !Number.isFinite(y) ||
       !Number.isFinite(now) ||
-      x < HEAD_LEFT ||
-      x > HEAD_RIGHT ||
-      y < HEAD_TOP ||
-      y > HEAD_BOTTOM ||
+      x < head.left ||
+      x > head.right ||
+      y < head.top ||
+      y > head.bottom ||
       (this.lastSampleAt !== undefined && now < this.lastSampleAt)
     ) {
       this.clearPattern()

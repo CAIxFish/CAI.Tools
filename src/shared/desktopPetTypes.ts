@@ -22,9 +22,10 @@ export type PetSize = 'small' | 'medium' | 'large'
 export interface DesktopPetConfig {
   version: 1
   mode: 'ball' | 'pet'
-  petId: 'builtin-default'
+  petId: 'builtin-default' | 'dsh-pet'
   size: PetSize
   paused: boolean
+  aiReactions: boolean
   lookEnabled: false
 }
 
@@ -82,6 +83,7 @@ export const DEFAULT_DESKTOP_PET_CONFIG: DesktopPetConfig = {
   petId: 'builtin-default',
   size: 'medium',
   paused: false,
+  aiReactions: false,
   lookEnabled: false
 }
 
@@ -92,11 +94,13 @@ export const DEFAULT_DESKTOP_PET_CONFIG: DesktopPetConfig = {
  */
 export function normalizeDesktopPetConfig(value: unknown): DesktopPetConfig {
   const data = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-  // 统一使用小屁豚；保留旧版尺寸和暂停偏好，球形仅供加载失败时应急使用。
+  // 旧配置继续使用小屁豚；AI 短反馈必须由用户明确开启，未知角色回退内置素材。
   return {
     ...DEFAULT_DESKTOP_PET_CONFIG,
     mode: 'pet',
+    petId: data.petId === 'dsh-pet' ? 'dsh-pet' : 'builtin-default',
     size: data.size === 'small' || data.size === 'large' ? data.size : 'medium',
-    paused: data.paused === true
+    paused: data.paused === true,
+    aiReactions: data.aiReactions === true
   }
 }

@@ -4,15 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '试用版本号（须与此分支 package.json 一致）'
+        description: '版本号：master 用 x.y.z，preview 用 x.y.z-preview.N；须与 package.json 一致'
         required: true
-        default: '3.2.0-local.22'
       publish_release:
         description: '发布 Windows 安装包和 ZIP 到 GitHub Release'
-        type: boolean
-        default: true
-      prerelease:
-        description: '标记为试用版 Pre-release'
         type: boolean
         default: true
       validate_upgrade:
@@ -43,20 +38,18 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Verify requested version
+      - name: Verify branch and requested version
+        id: policy
         shell: pwsh
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
-          IS_PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          # Reject mismatched tags rather than silently publishing a different package version.
-          $version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
-          if ($env:REQUESTED_VERSION.TrimStart('v') -ne $version) {
-            throw "Requested version must match package.json ($version)."
+          # The preview channel is intended for the private CAI repository.
+          if ('${{ github.ref }}' -eq 'refs/heads/preview' -and '${{ github.event.repository.private }}' -ne 'true') {
+            throw 'Preview builds require the private CAI repository.'
           }
-          if ($version -notmatch '^\d+\.\d+\.\d+-local\.\d+$' -or $env:IS_PRERELEASE -ne 'true') {
-            throw 'local update channel requires a local.x version and prerelease=true.'
-          }
+          node scripts/release-policy.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Release policy validation failed.' }
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -76,7 +69,7 @@ jobs:
               if (error.status === 404) return
               throw error
             }
-            throw new Error(`Tag v${version} already exists; increment the local version.`)
+            throw new Error(`Tag v${version} already exists; increment the version.`)
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -115,7 +108,7 @@ jobs:
         run: pnpm build
 
       - name: Verify context menu and natural pet interactions with source Electron
-        run: pnpm test:e2e tests/e2e/windows-context-menu.spec.ts tests/e2e/desktop-pet-natural.spec.ts tests/e2e/desktop-pet.spec.ts
+        run: pnpm test:e2e tests/e2e/windows-context-menu.spec.ts tests/e2e/desktop-pet-natural.spec.ts tests/e2e/desktop-pet.spec.ts tests/e2e/dsh-pet.spec.ts
 
       - name: Upload context menu verification evidence
         if: always()
@@ -136,7 +129,7 @@ jobs:
           try {
             # Invoke the installed binary directly; pnpm exec would reinstall the
             # workspace after noticing the temporarily relocated manifest.
-            & .\node_modules\.bin\electron-builder.cmd --win --publish never
+            & .\node_modules\.bin\electron-builder.cmd --win --publish never --config.publish.channel=${{ steps.policy.outputs.channel }} --config.publish.releaseType=${{ steps.policy.outputs.releaseType }}
             if ($LASTEXITCODE -ne 0) {
               throw 'Windows packaging failed.'
             }
@@ -173,7 +166,7 @@ jobs:
             throw 'Expected exactly one Windows installer and one ZIP package.'
           }
           $packages = @($installers) + @($archives)
-          $packages += @(Get-ChildItem -LiteralPath dist -Filter 'local.yml' -File)
+          $packages += @(Get-ChildItem -LiteralPath dist -Filter '${{ steps.policy.outputs.channel }}.yml' -File)
           $packages += @(Get-ChildItem -LiteralPath dist -Filter '*-setup.exe.blockmap' -File)
           $checksums = foreach ($package in $packages) {
             $digest = Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256
@@ -189,12 +182,12 @@ jobs:
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: CAI.Tools-windows-x64
+          name: CAI-windows-x64
           if-no-files-found: error
           path: |
             dist/*-setup.exe
             dist/*.zip
-            dist/local.yml
+            dist/${{ steps.policy.outputs.channel }}.yml
             dist/*-setup.exe.blockmap
             dist/SHA256SUMS.txt
 
@@ -203,32 +196,28 @@ jobs:
         if: inputs.publish_release
         uses: softprops/action-gh-release@v2
         with:
-          name: CAI.Tools ${{ steps.metadata.outputs.tag }}
+          name: CAI ${{ steps.metadata.outputs.tag }}
           tag_name: ${{ steps.metadata.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          prerelease: ${{ inputs.prerelease }}
+          prerelease: ${{ steps.policy.outputs.prerelease }}
           draft: true
-          make_latest: false
+          make_latest: ${{ steps.policy.outputs.latest }}
           fail_on_unmatched_files: true
           body: |
-            CAI.Tools Windows x64 本地版预发布构建。
-
-            本版更新：
-            - 调整字符串处理工作台的界面和单步操作，切换工具时保留未保存修改的保护。
-            - 调整桌宠各动作帧的显示比例和锚点，减少动作切换时的主体大小变化，并同步桌面快跑画面。
+            CAI Windows x64 构建，发布通道：${{ steps.policy.outputs.channel }}。
 
             已知验证边界：尚未验收本版真实安装升级及多显示器/DPI、不同硬件环境。
 
-            首次安装请使用 *-setup.exe。启用自有自动更新的安装版可在软件内检查、下载和安装后续 local.x 版本。
-            ZIP 为便携分发，不支持软件内替换；请先使用完整安装程序安装。
-            更新保留本地设置、插件和数据库。更新元数据 local.yml、差分 blockmap 与 SHA256SUMS.txt 随本版本发布。
-            旧 local.1～local.3 首次切换仍需手动安装启用更新的完整版本。
+            请使用有权访问私有仓库的 GitHub 账号，在发布页手动下载 *-setup.exe 并安装。
+            ZIP 为便携分发；已有安装请使用完整安装程序原位更新。
+            更新保留本地设置、插件和数据库。更新元数据 ${{ steps.policy.outputs.channel }}.yml、差分 blockmap 与 SHA256SUMS.txt 随本版本发布。
+            旧版本同样需要登录私有发布页，手动下载完整安装程序后更新。
 
             本流水线校验更新制品的版本、来源和摘要；实际安装升级验证结果请查阅对应版本的验收记录。
           files: |
             dist/*-setup.exe
             dist/*.zip
-            dist/local.yml
+            dist/${{ steps.policy.outputs.channel }}.yml
             dist/*-setup.exe.blockmap
             dist/SHA256SUMS.txt
 
@@ -242,8 +231,8 @@ jobs:
               ...context.repo,
               release_id: Number('${{ steps.release.outputs.id }}'),
               draft: false,
-              prerelease: true,
-              make_latest: 'false'
+              prerelease: ${{ steps.policy.outputs.prerelease }},
+              make_latest: '${{ steps.policy.outputs.latest }}'
             })
 
   windows-upgrade:
@@ -254,6 +243,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Reject obsolete public-feed upgrade acceptance
+        shell: pwsh
+        run: throw 'Private CAI distribution requires manual installation; this legacy public-feed automatic upgrade harness is unavailable.'
       - name: Check out acceptance harness
         uses: actions/checkout@v4
         with:
@@ -286,6 +278,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: CAI.Tools-windows-upgrade-evidence
+          name: CAI-windows-upgrade-evidence
           if-no-files-found: warn
           path: test-results/windows-upgrade/

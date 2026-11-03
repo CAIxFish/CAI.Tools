@@ -6,7 +6,12 @@ import type { PlatformUpdateInfo, PlatformUpdaterService } from './platformUpdat
 import databaseAPI from './shared/database.js'
 import windowManager from '../managers/windowManager'
 import { applyWindowMaterial, getDefaultWindowMaterial } from '../utils/windowUtils.js'
-import { isInAppUpdateSource } from '../../shared/updateSource'
+import {
+  GITHUB_RELEASES_PRIVATE,
+  GITHUB_RELEASES_URL,
+  PRIVATE_RELEASE_UPDATE_MESSAGE,
+  isInAppUpdateSource
+} from '../../shared/updateSource'
 
 const AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000
 
@@ -25,7 +30,7 @@ export class UpdaterAPI {
   private initialized = false
 
   /**
-   * 初始化平台更新服务并注册更新窗口使用的 IPC。
+   * 注册更新 IPC；私有分发不创建平台更新器，公开分发才初始化自动更新服务。
    * @param mainWindow 接收更新状态事件的主窗口。
    * @returns 无返回值。
    */
@@ -33,6 +38,12 @@ export class UpdaterAPI {
     if (this.initialized) return
     this.initialized = true
     this.mainWindow = mainWindow
+    // 私有仓库无法通过匿名 feed 更新，旧的自动检查偏好也不得启动联网。
+    if (GITHUB_RELEASES_PRIVATE) {
+      this.setupIPC()
+      this.setAutoCheck(false)
+      return
+    }
     this.platformUpdater = createPlatformUpdater({
       onDownloadStart: (info) => this.sendUpdateEvent('update-download-start', info),
       onDownloadProgress: (info) => this.sendUpdateEvent('update-download-progress', info),
@@ -130,11 +141,13 @@ export class UpdaterAPI {
   }
 
   /**
-   * 启用或停止自动检查更新，并将最新开关状态同步给主窗口。
+   * 应用自动检查偏好并同步主窗口；私有分发始终保持关闭。
    * @param enabled 是否启用自动检查更新
    * @returns 无返回值
    */
   public setAutoCheck(enabled: boolean): void {
+    // 忽略旧设置或 IPC 传入的启用请求，不启动无凭据的私有仓库查询。
+    enabled = enabled && !GITHUB_RELEASES_PRIVATE
     this.autoCheckEnabled = enabled
     this.sendUpdateEvent('auto-check-update-changed', enabled)
     if (!enabled) {
@@ -151,11 +164,11 @@ export class UpdaterAPI {
   }
 
   /**
-   * 通过自有 GitHub 源查询版本，同一版本只自动提示一次。
+   * 仅在公开分发时查询自有 GitHub 版本，同一版本只自动提示一次。
    * @returns 更新检查处理完成后的 Promise。
    */
   private async checkAutomatically(): Promise<void> {
-    if (!this.autoCheckEnabled || this.autoCheckInFlight) return
+    if (GITHUB_RELEASES_PRIVATE || !this.autoCheckEnabled || this.autoCheckInFlight) return
     this.autoCheckInFlight = true
     try {
       await this.initializationPromise
@@ -206,7 +219,7 @@ export class UpdaterAPI {
   }
 
   /**
-   * 安装已下载的更新，开发环境则显示不支持升级的提示。
+   * 公开分发时安装已下载更新；私有分发拒绝安装，开发环境显示不支持升级的提示。
    * @returns 安装流程启动结果。
    */
   private async installDownloadedUpdate(): Promise<{
@@ -214,6 +227,8 @@ export class UpdaterAPI {
     migrationRequired?: boolean
     error?: string
   }> {
+    // 先执行分发策略，旧下载状态和打包状态均不能绕过私有发布边界。
+    if (GITHUB_RELEASES_PRIVATE) return this.rejectPrivateUpdate()
     // 任何安装入口都不得在未打包运行时替换开发中的应用。
     if (!app.isPackaged) return this.rejectDevelopmentUpdate()
 
@@ -235,12 +250,22 @@ export class UpdaterAPI {
   }
 
   /**
-   * 从平台更新器读取自有 GitHub 版本并展示可用更新。
+   * 私有分发返回手动下载说明，公开分发从平台更新器读取版本并展示更新。
    * @returns 包含版本、下载来源或错误的检查结果。
    */
   public async checkUpdate(): Promise<
     Awaited<ReturnType<PlatformUpdaterService['checkForUpdates']>>
   > {
+    // 不将私有 feed 的鉴权失败误报成没有新版本，也不在应用中请求仓库凭据。
+    if (GITHUB_RELEASES_PRIVATE) {
+      return {
+        ...this.rejectPrivateUpdate(),
+        status: 'manual-download-required',
+        hasUpdate: false,
+        currentVersion: app.getVersion(),
+        releaseUrl: GITHUB_RELEASES_URL
+      }
+    }
     try {
       await this.initializationPromise
       if (this.initializationError) {
@@ -272,7 +297,7 @@ export class UpdaterAPI {
   }
 
   /**
-   * 使用检查结果中的 GitHub 来源执行更新。
+   * 公开分发使用已检查的 GitHub 来源更新；私有分发返回手动下载说明。
    * @param sourceID 用户在更新窗口中选择的下载源标识；未提供时沿用默认渠道。
    * @returns 更新流程启动结果。
    */
@@ -282,6 +307,8 @@ export class UpdaterAPI {
     migrationRequired?: boolean
     error?: string
   }> {
+    // 分发策略必须先于下载源选择，防止复用先前保存的更新状态。
+    if (GITHUB_RELEASES_PRIVATE) return this.rejectPrivateUpdate()
     const updateInfo = this.availableUpdateInfo ?? this.downloadedUpdateInfo
     if (!updateInfo) return { success: false, error: '没有可用的更新' }
 
@@ -323,7 +350,7 @@ export class UpdaterAPI {
   }
 
   /**
-   * 取消平台更新器当前正在执行的下载。
+   * 公开分发取消当前下载；私有分发没有平台下载并返回手动下载说明。
    * @returns 取消请求处理结果。
    */
   public async cancelUpdate(): Promise<{
@@ -331,6 +358,7 @@ export class UpdaterAPI {
     cancelled?: boolean
     error?: string
   }> {
+    if (GITHUB_RELEASES_PRIVATE) return this.rejectPrivateUpdate()
     await this.initializationPromise
     if (this.initializationError) return { success: false, error: this.initializationError }
     if (!this.platformUpdater) return { success: false, error: '更新器尚未初始化' }
@@ -338,13 +366,15 @@ export class UpdaterAPI {
   }
 
   /**
-   * 使用系统浏览器打开当前版本中已由服务端登记的下载源。
+   * 公开分发打开已登记的下载源；私有分发拒绝使用旧的下载来源。
    * @param sourceID 下载接口返回的下载源标识。
    * @returns 浏览器是否成功打开对应 HTTPS 地址。
    */
   private async openDownloadSource(
     sourceID: number
   ): Promise<{ success: boolean; error?: string }> {
+    // 私有发布只允许设置页提供固定发布页，不能沿用旧下载状态里的地址。
+    if (GITHUB_RELEASES_PRIVATE) return this.rejectPrivateUpdate()
     const info = this.availableUpdateInfo ?? this.downloadedUpdateInfo
     const source = info?.sources?.find((item) => item.id === sourceID)
     if (!source) return { success: false, error: '下载地址不存在' }
@@ -359,6 +389,14 @@ export class UpdaterAPI {
   }
 
   /**
+   * 为私有分发的旧更新入口生成明确的手动下载说明。
+   * @returns 固定的失败状态与登录发布页下载提示。
+   */
+  private rejectPrivateUpdate(): { success: false; error: string } {
+    return { success: false, error: PRIVATE_RELEASE_UPDATE_MESSAGE }
+  }
+
+  /**
    * 显示开发环境不支持升级的原生提示并返回失败结果。
    * @returns 固定的开发环境升级失败结果。
    */
@@ -366,7 +404,7 @@ export class UpdaterAPI {
     const error = '开发环境不支持升级'
     const options: Electron.MessageBoxOptions = {
       type: 'info',
-      title: 'CAI.Tools',
+      title: 'CAI',
       message: error,
       buttons: ['知道了'],
       defaultId: 0,
@@ -386,10 +424,11 @@ export class UpdaterAPI {
   }
 
   /**
-   * 重新显示已检查或下载的更新窗口。
+   * 公开分发重新显示更新窗口；私有分发拒绝恢复旧的下载与安装入口。
    * @returns 窗口显示结果。
    */
   private showUpdateWindow(): { success: boolean; error?: string } {
+    if (GITHUB_RELEASES_PRIVATE) return this.rejectPrivateUpdate()
     if (!this.availableUpdateInfo && !this.downloadedUpdateInfo) {
       return { success: false, error: '没有可用的更新' }
     }
