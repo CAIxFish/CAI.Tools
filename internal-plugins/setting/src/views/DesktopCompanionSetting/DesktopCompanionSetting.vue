@@ -734,7 +734,7 @@ footer {
   position: sticky;
   bottom: -24px;
   padding: 14px 0;
-  background: var(--bg-color);
+  background: var(--dialog-bg);
   border-top: 1px solid var(--border-color);
 }
 .primary {

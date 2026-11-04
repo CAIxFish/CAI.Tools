@@ -422,7 +422,9 @@ test('原生伙伴设置保存并在重启后恢复', /**
     })()`
     )
     expect(protectedPreference).toBe(true)
-    await inSettings(app, "location.hash = '#/desktopCompanion'")
+    await expect
+      .poll(() => inSettings(app!, "(location.hash = '#/desktopCompanion', true)"))
+      .toBe(true)
     await expect
       .poll(() => inSettings(app!, "!!document.querySelector('[data-testid=companion-name]')"))
       .toBe(true)
@@ -459,7 +461,9 @@ test('原生伙伴设置保存并在重启后恢复', /**
     await app.close()
     app = await launch(dataRoot)
     await openGeneralSettings(app)
-    await inSettings(app, "location.hash = '#/desktopCompanion'")
+    await expect
+      .poll(() => inSettings(app!, "(location.hash = '#/desktopCompanion', true)"))
+      .toBe(true)
     await expect
       .poll(() => inSettings(app!, "document.querySelector('[data-testid=companion-name]')?.value"))
       .toBe('CAI 原生伙伴')
