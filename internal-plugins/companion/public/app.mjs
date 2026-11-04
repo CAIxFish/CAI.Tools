@@ -11,6 +11,7 @@ const reload = document.querySelector('#reload')
 const createButton = document.querySelector('#create')
 let state
 let focusPending = false
+let editDraft = null
 
 /**
  * 将到期时间转为用户本地可读格式。
@@ -20,6 +21,67 @@ let focusPending = false
 function formatDue(timestamp) {
   if (timestamp === null || !Number.isFinite(timestamp)) return '无到期时间'
   return `到期 ${new Date(timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+}
+
+/**
+ * 将已有时间转换为本地日期输入框的值。
+ * @param {number|null} timestamp 原始毫秒时间戳。
+ * @returns {string} 本地日期时间或空字符串。
+ */
+function inputDue(timestamp) {
+  if (timestamp === null || !Number.isFinite(timestamp)) return ''
+  const date = new Date(timestamp)
+  const local = new Date(timestamp - date.getTimezoneOffset() * 60_000)
+  return Number.isFinite(local.getTime()) ? local.toISOString().slice(0, 16) : ''
+}
+
+/**
+ * 创建行内编辑表单，读取失败时保留用户输入。
+ * @param {object} item 当前待办。
+ * @returns {HTMLFormElement} 可键盘操作的编辑表单。
+ */
+function createEditForm(item) {
+  const form = document.createElement('form')
+  form.className = 'edit-form'
+  const title = document.createElement('input')
+  title.type = 'text'
+  title.value = editDraft.text
+  title.required = true
+  title.setAttribute('aria-label', '编辑待办内容')
+  title.disabled = state.busy
+  title.addEventListener('input', () => {
+    editDraft.text = title.value
+  })
+  const time = document.createElement('input')
+  time.type = 'datetime-local'
+  time.value = editDraft.due
+  time.setAttribute('aria-label', '编辑到期时间')
+  time.disabled = state.busy
+  time.addEventListener('input', () => {
+    editDraft.due = time.value
+    editDraft.dueChanged = time.value !== editDraft.originalDue
+  })
+  const save = document.createElement('button')
+  save.type = 'submit'
+  save.textContent = '保存'
+  save.disabled = state.busy
+  const cancel = document.createElement('button')
+  cancel.type = 'button'
+  cancel.textContent = '取消'
+  cancel.disabled = state.busy
+  cancel.addEventListener('click', () => {
+    editDraft = null
+    render(controller.state)
+  })
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (await controller.edit(item.id, editDraft.text, editDraft.due, editDraft.dueChanged)) {
+      editDraft = null
+      render(controller.state)
+    }
+  })
+  form.append(title, time, save, cancel)
+  return form
 }
 
 /**
@@ -40,6 +102,11 @@ function createRow(item) {
   })
   const content = document.createElement('div')
   content.className = 'todo-content'
+  if (editDraft?.id === item.id) {
+    content.append(createEditForm(item))
+    row.append(checkbox, content)
+    return row
+  }
   const title = document.createElement('span')
   title.className = 'todo-title'
   title.textContent = item.text
@@ -47,6 +114,18 @@ function createRow(item) {
   meta.className = 'todo-meta'
   meta.textContent = formatDue(item.dueAt)
   content.append(title, meta)
+  const edit = document.createElement('button')
+  edit.type = 'button'
+  edit.className = 'edit-button'
+  edit.textContent = '编辑'
+  edit.disabled = state.busy
+  edit.setAttribute('aria-label', `编辑 ${item.text}`)
+  edit.addEventListener('click', () => {
+    const due = inputDue(item.dueAt)
+    editDraft = { id: item.id, text: item.text, due, originalDue: due, dueChanged: false }
+    render(controller.state)
+    list.querySelector('.edit-form input[type=text]')?.focus()
+  })
   const remove = document.createElement('button')
   remove.type = 'button'
   remove.className = 'delete-button'
@@ -56,7 +135,7 @@ function createRow(item) {
   remove.addEventListener('click', () => {
     if (window.confirm('确定删除这条待办吗？')) void controller.remove(item.id)
   })
-  row.append(checkbox, content, remove)
+  row.append(checkbox, content, edit, remove)
   return row
 }
 

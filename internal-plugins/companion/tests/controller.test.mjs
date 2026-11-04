@@ -128,3 +128,21 @@ test('missing record deletion does not report success', async () => {
   assert.match(controller.state.error, /不存在/)
   assert.equal(controller.state.items.length, 1)
 })
+
+test('editing updates the shared record and leaves the saved value intact on failure', async () => {
+  const api = fixture()
+  const controller = createTodoController(api, () => {})
+  await controller.load()
+  assert.equal(await controller.edit('one', '  新名称  ', '2026-12-03T14:25', true), true)
+  assert.equal(api.items[0].text, '新名称')
+  assert.equal(api.items[0].dueAt, new Date('2026-12-03T14:25').getTime())
+  api.items[0].dueAt += 12345
+  assert.equal(await controller.edit('one', '只修改正文', '2026-12-03T14:25', false), true)
+  assert.equal(api.items[0].dueAt, new Date('2026-12-03T14:25').getTime() + 12345)
+  api.update = async () => {
+    throw new Error('写入失败')
+  }
+  assert.equal(await controller.edit('one', '未保存草稿', '', true), false)
+  assert.equal(controller.state.items[0].text, '只修改正文')
+  assert.match(controller.state.error, /写入失败/)
+})

@@ -156,6 +156,20 @@ test('隐藏伙伴时原生待办与兼容视图共享并跨重启保存', async
     await expect
       .poll(() => inView(app!, 'todo', "document.querySelector('#todos')?.innerText"))
       .toContain('隔离原生待办')
+    await inView(app, 'todo', "document.querySelector('#todos .edit-button').click()")
+    await inView(
+      app,
+      'todo',
+      `(() => {
+      const input = document.querySelector('.edit-form input[type=text]')
+      input.value = '已编辑的原生待办'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('.edit-form').requestSubmit()
+    })()`
+    )
+    await expect
+      .poll(() => inView(app!, 'todo', "document.querySelector('#todos')?.innerText"))
+      .toContain('已编辑的原生待办')
     await inView(app, 'todo', "document.querySelector('#todos input[type=checkbox]').click()")
     await expect
       .poll(() =>
@@ -193,14 +207,14 @@ test('隐藏伙伴时原生待办与兼容视图共享并跨重启保存', async
         })
       )
       .toEqual(
-        expect.arrayContaining([expect.objectContaining({ text: '隔离原生待办', done: true })])
+        expect.arrayContaining([expect.objectContaining({ text: '已编辑的原生待办', done: true })])
       )
     await app.close()
     app = await launch(dataRoot)
     await search(app, '待办')
     await expect
       .poll(() => inView(app!, 'todo', "document.querySelector('#todos')?.innerText"))
-      .toContain('隔离原生待办')
+      .toContain('已编辑的原生待办')
     await expect
       .poll(() =>
         inView(app!, 'todo', "document.querySelector('#todos input[type=checkbox]')?.checked")

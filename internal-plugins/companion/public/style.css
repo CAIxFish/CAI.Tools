@@ -197,7 +197,7 @@ select {
   padding: 15px 12px;
   border-bottom: 1px solid var(--border);
 }
-.todo-row input {
+.todo-row input[type='checkbox'] {
   flex-shrink: 0;
   width: 17px;
   height: 17px;
@@ -222,12 +222,25 @@ select {
   color: var(--muted);
   font-size: 12px;
 }
+.edit-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.edit-form input[type='text'] {
+  min-width: 160px;
+}
+.edit-button,
 .delete-button {
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--muted);
   padding: 3px 7px;
+}
+.edit-button:hover {
+  color: var(--accent);
+  background: var(--surface);
 }
 .delete-button:hover {
   color: var(--danger);

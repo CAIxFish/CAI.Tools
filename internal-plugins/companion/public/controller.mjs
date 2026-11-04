@@ -19,7 +19,7 @@ export function parseDraft(inputText, inputDue) {
  * 创建只通过宿主服务读写的待办页面状态。
  * @param {object} api 已授权的具名待办接口。
  * @param {(state: object) => void} changed 状态更新通知。
- * @returns {{state: object, load: Function, create: Function, update: Function, remove: Function}} 页面控制器。
+ * @returns {{state: object, load: Function, create: Function, update: Function, edit: Function, remove: Function}} 页面控制器。
  */
 export function createTodoController(api, changed) {
   const state = { items: [], loaded: false, busy: false, error: '', notice: '' }
@@ -98,6 +98,23 @@ export function createTodoController(api, changed) {
         const item = await api.update(id, { done })
         state.items = state.items.map((current) => (current.id === id ? item : current))
         state.notice = done ? '已完成待办。' : '已重新打开待办。'
+      }),
+    /**
+     * 保存待办正文和到期时间，失败时由页面保留草稿。
+     * @param {string} id 稳定待办 ID。
+     * @param {string} text 编辑后的正文。
+     * @param {string} due 编辑后的本地到期时间。
+     * @param {boolean} dueChanged 用户是否修改过到期时间。
+     * @returns {Promise<boolean>} 是否保存成功。
+     */
+    edit: (id, text, due, dueChanged) =>
+      run(async () => {
+        const draft = parseDraft(text, dueChanged ? due : '')
+        // 未编辑时间时不回写，避免日期输入框的分钟精度截断原有秒数。
+        const patch = dueChanged ? draft : { text: draft.text }
+        const item = await api.update(id, patch)
+        state.items = state.items.map((current) => (current.id === id ? item : current))
+        state.notice = '已保存待办。'
       }),
     /**
      * 删除指定待办；不存在时明确提示并保留列表。
