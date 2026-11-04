@@ -344,7 +344,9 @@ async function start(options) {
       await finish(() => context?.dispose())
       release(() => ai?.dispose())
       await finish(() => server?.close())
-      // 服务收尾之后才排空持久化队列，退出不得截断已受理写入。
+      // 请求入口和提醒已停止；关闭待办队列并等待已入队的事务。
+      await finish(() => context?.ctx?.caiTodoStorage?.close())
+      // 服务收尾之后才排空配置及记忆队列，退出不得截断已受理写入。
       await finish(() => storage?.idle())
       for (const [name, value] of previous) {
         if (value === undefined) delete process.env[name]

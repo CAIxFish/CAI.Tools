@@ -117,6 +117,7 @@ async function harness(options: Record<string, unknown> = {}) {
   }
   const context = {
     ctx: {
+      caiTodoStorage: undefined as undefined | { close(): Promise<void> },
       standaloneAi: {} as {
         isReady?: () => boolean
         automaticGenerationGuard?: () => () => boolean
@@ -237,6 +238,32 @@ async function harness(options: Record<string, unknown> = {}) {
 }
 
 describe('desktop pet wrapper and surface ownership', () => {
+  it('stops new traffic and waits for accepted todo transactions before storage drain', /**
+   * 受控待办写入未结束时，退出必须等待而不是提前结束存储生命周期。
+   * @returns 验证完成后的 Promise。
+   */ async () => {
+    const h = await harness()
+    let finishTodo!: () => void
+    const pending = new Promise<void>((resolve) => {
+      finishTodo = resolve
+    })
+    const close = vi.fn(() => pending)
+    h.context.ctx.caiTodoStorage = { close }
+    let completed = false
+    const stopping = h.service.stop().then(() => {
+      completed = true
+    })
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(h.context.dispose).toHaveBeenCalledOnce()
+    expect(h.server.close).toHaveBeenCalledOnce()
+    expect(h.storage.idle).not.toHaveBeenCalled()
+    expect(completed).toBe(false)
+    finishTodo()
+    await stopping
+    expect(h.storage.idle).toHaveBeenCalledOnce()
+    expect(completed).toBe(true)
+  })
+
   it('hides by destroying surfaces but keeps backend resources and committed requests alive', async () => {
     const h = await harness()
     expect(h.windows.size).toBe(1)
