@@ -1,8 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 
 const m = vi.hoisted(() => ({
   handles: 0,
   runnerOptions: null as any,
+  drop: null as ((files: unknown) => Promise<void>) | null,
+  showWindow: vi.fn(),
+  send: vi.fn(),
   handlers: new Map<string, (...args: any[]) => any>(),
   listeners: new Map<string, () => void>(),
   data: {} as any,
@@ -51,12 +57,15 @@ vi.mock('../../src/main/managers/windowManager', () => ({
   default: {
     setDesktopCompanionTrayItems: m.tray,
     refreshTrayMenu: m.refresh,
+    showWindow: m.showWindow,
+    getMainWindow: () => ({ webContents: { send: m.send } }),
     showSettings: vi.fn()
   }
 }))
 vi.mock('../../src/main/core/desktopPet/dshPetRuntime', () => ({
   DshPetRuntime: class {
-    constructor() {
+    constructor(drop: (files: unknown) => Promise<void>) {
+      m.drop = drop
       return m.runtime
     }
   }
@@ -133,9 +142,102 @@ beforeEach(() => {
   m.runtime.saveConfiguration.mockResolvedValue({ ok: true })
   m.runner.isActive.mockReturnValue(false)
   m.stat.mockReset()
+  m.drop = null
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('桌面伙伴宿主回归', () => {
+  it('真实文件和目录经拖放回调延迟交付，过滤无效路径', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-host-drop-'))
+    try {
+      const file = path.join(root, 'hello.txt')
+      const directory = path.join(root, 'folder')
+      await fs.writeFile(file, 'hello')
+      await fs.mkdir(directory)
+      m.stat.mockImplementation(fs.stat)
+      const h = await host()
+      await h.init()
+      await h.setEnabled(true)
+      vi.useFakeTimers()
+      await m.drop!([file, directory, 'relative.txt', null, path.join(root, 'missing')])
+      expect(m.showWindow).toHaveBeenCalledOnce()
+      expect(m.send).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(m.send).toHaveBeenCalledExactlyOnceWith('floating-ball-files', [
+        { path: file, name: 'hello.txt', isDirectory: false },
+        { path: directory, name: 'folder', isDirectory: true }
+      ])
+      m.showWindow.mockClear()
+      m.send.mockClear()
+      await m.drop!(['relative.txt', path.join(root, 'missing'), 42])
+      await m.drop!('invalid')
+      await m.drop!(Array(101).fill(file))
+      await vi.advanceTimersByTimeAsync(500)
+      expect(m.showWindow).not.toHaveBeenCalled()
+      expect(m.send).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it.each(['hide', 'lock', 'quit'] as const)(
+    '已安排的文件投递在 %s 后取消',
+    async (action) => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-host-drop-'))
+      try {
+        const file = path.join(root, 'hello.txt')
+        await fs.writeFile(file, 'hello')
+        m.stat.mockImplementation(fs.stat)
+        const h = await host()
+        await h.init()
+        await h.setEnabled(true)
+        vi.useFakeTimers()
+        await m.drop!([file])
+        expect(m.showWindow).toHaveBeenCalledOnce()
+        if (action === 'hide') await h.setEnabled(false)
+        if (action === 'lock') m.listeners.get('lock-screen')!()
+        if (action === 'quit') await h.cleanup()
+        await vi.advanceTimersByTimeAsync(500)
+        expect(m.send).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+        await fs.rm(root, { recursive: true, force: true })
+      }
+    }
+  )
+
+  it('文件校验期间显示代次变化时丢弃过期投递', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-host-drop-'))
+    try {
+      const file = path.join(root, 'hello.txt')
+      await fs.writeFile(file, 'hello')
+      const gate = barrier()
+      m.stat.mockImplementation(async (name) => {
+        await gate.promise
+        return fs.stat(name)
+      })
+      const h = await host()
+      await h.init()
+      await h.setEnabled(true)
+      vi.useFakeTimers()
+      const dropping = m.drop!([file])
+      await h.setEnabled(false)
+      await h.setEnabled(true)
+      gate.resolve()
+      await dropping
+      await vi.advanceTimersByTimeAsync(500)
+      expect(m.showWindow).not.toHaveBeenCalled()
+      expect(m.send).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('隐藏保留服务和独立游戏', async () => {
     const h = await host()
     await h.init()
