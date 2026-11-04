@@ -44,6 +44,8 @@ export async function patchedFixture() {
         "export { createHttpRoute, registerHttpRoute } from './src/host/plugin/http-route.ts'",
         "export { readAllConfig, saveUserConfig } from './src/host/config.ts'",
         "export { createChatMemory } from './src/host/plugin/chat-memory.ts'",
+        "export { TodoStore } from './src/host/todo/store.ts'",
+        "export { handleTodoRoutes } from './src/host/routes/todos.ts'",
         "export { registerLoops } from './src/host/plugin/loops.ts'",
         "export { generateWhisper } from './src/host/whisper.ts'",
         "export { coreScript } from './src/standalone/settings-page/script/core.ts'",

@@ -1,0 +1,181 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { patchedFixture } from '../helpers/desktopPetPatchedFixture'
+
+const fs = createRequire(import.meta.url)('node:fs/promises')
+let fixture: Awaited<ReturnType<typeof patchedFixture>>
+let counter = 0
+
+beforeAll(async () => {
+  fixture = await patchedFixture()
+}, 90_000)
+afterEach(() => {
+  vi.restoreAllMocks()
+  syncBuiltinESMExports()
+})
+afterAll(async () => {
+  await fixture?.dispose()
+})
+
+/**
+ * 建立与其他测试隔离的真实上游待办存储。
+ * @returns 文件位置与新建存储的方法。
+ */
+async function createService() {
+  const directory = join(fixture.owner, `todo-${++counter}`)
+  await mkdir(directory)
+  const file = join(directory, 'todos.json')
+  const make = () => new fixture.api.TodoStore({ file, log: { warn: vi.fn() }, now: () => 1000 })
+  return { directory, file, make }
+}
+
+const item = {
+  id: 'one',
+  text: '保留',
+  dueAt: null,
+  done: false,
+  createdAt: 1,
+  updatedAt: 1,
+  completedAt: null,
+  lastRemindedAt: null
+}
+
+describe('patched todo storage protects original data', () => {
+  it('creates missing data, serializes concurrent operations and reads it after restart', async () => {
+    const { file, make } = await createService()
+    const store = make()
+    const [a, b] = await Promise.all([
+      store.create({ text: '第一条', dueAt: null }),
+      store.create({ text: '第二条', dueAt: null })
+    ])
+    expect(a.id).not.toBe(b.id)
+    await store.update(a.id, { done: true })
+    expect((await make().list()).map((value: any) => value.text).sort()).toEqual([
+      '第一条',
+      '第二条'
+    ])
+    const next = await make().create({ text: '重启后', dueAt: null })
+    expect([a.id, b.id]).not.toContain(next.id)
+    expect(JSON.parse(await readFile(file, 'utf8')).todos).toHaveLength(3)
+  })
+
+  it('retains valid legacy records that omitted optional fields', async () => {
+    const { file, make } = await createService()
+    await writeFile(file, JSON.stringify({ todos: [{ id: 'legacy', text: '旧记录' }] }))
+    await make().create({ text: '新增', dueAt: null })
+    const saved = JSON.parse(await readFile(file, 'utf8'))
+    expect(saved.todos).toHaveLength(2)
+    expect(saved.todos[0]).toMatchObject({ id: 'legacy', text: '旧记录' })
+  })
+
+  it.each([
+    '{broken',
+    'null',
+    '{"version":2,"todos":[]}',
+    '{"version":1,"todos":{}}',
+    '{"version":1,"version":1,"todos":[]}',
+    '{"version":1,"todos":[{"id":"one","text":"first","text":"second"}]}',
+    JSON.stringify({ version: 1, todos: [item, item] }),
+    JSON.stringify({ version: 1, todos: [item, { id: 'bad', text: '' }] }),
+    JSON.stringify({ version: 1, todos: [{ ...item, custom: 'do not discard' }] }),
+    JSON.stringify({ version: 1, todos: [{ ...item, text: ' 会变化 ' }] }),
+    JSON.stringify({ version: 1, todos: [], custom: 'do not discard' })
+  ])('rejects damaged, incompatible or lossy data without changing bytes: %s', async (original) => {
+    const { directory, file, make } = await createService()
+    await writeFile(file, original)
+    const store = make()
+    await expect(store.create({ text: '禁止覆盖', dueAt: null })).rejects.toThrow()
+    expect(await readFile(file, 'utf8')).toBe(original)
+    expect(await readdir(directory)).toEqual(['todos.json'])
+  })
+
+  it('does not let an earlier cached read hide a later damaged file', async () => {
+    const { file, make } = await createService()
+    const store = make()
+    await store.create({ text: '已有记录', dueAt: null })
+    await writeFile(file, '{外部损坏')
+    await expect(store.create({ text: '禁止覆盖', dueAt: null })).rejects.toThrow()
+    expect(await readFile(file, 'utf8')).toBe('{外部损坏')
+  })
+
+  it('propagates non-ENOENT read errors instead of treating them as empty', async () => {
+    const { file, make } = await createService()
+    await mkdir(file)
+    await expect(make().create({ text: '禁止覆盖', dueAt: null })).rejects.toThrow()
+  })
+
+  it('preserves old bytes and cleans staging after atomic replacement failure', async () => {
+    const { directory, file, make } = await createService()
+    const original = JSON.stringify({ version: 1, todos: [item] })
+    await writeFile(file, original)
+    vi.spyOn(fs, 'rename').mockRejectedValue(
+      Object.assign(new Error('injected rename'), { code: 'EIO' })
+    )
+    syncBuiltinESMExports()
+    await expect(make().create({ text: '不会写入', dueAt: null })).rejects.toThrow(
+      'injected rename'
+    )
+    expect(await readFile(file, 'utf8')).toBe(original)
+    expect(await readdir(directory)).toEqual(['todos.json'])
+  })
+
+  it('preserves old bytes when creating the exclusive temporary file fails', async () => {
+    const { directory, file, make } = await createService()
+    const original = JSON.stringify({ version: 1, todos: [item] })
+    await writeFile(file, original)
+    vi.spyOn(fs, 'open').mockRejectedValue(
+      Object.assign(new Error('injected open'), { code: 'EACCES' })
+    )
+    syncBuiltinESMExports()
+    await expect(make().create({ text: '不会写入', dueAt: null })).rejects.toThrow('injected open')
+    expect(await readFile(file, 'utf8')).toBe(original)
+    expect(await readdir(directory)).toEqual(['todos.json'])
+  })
+
+  it.skipIf(process.platform !== 'win32')(
+    'retries transient Windows sharing violations',
+    async () => {
+      const { file, make } = await createService()
+      const originalRename = fs.rename
+      const rename = vi
+        .spyOn(fs, 'rename')
+        .mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EPERM' }))
+        .mockImplementation(originalRename)
+      syncBuiltinESMExports()
+      await make().create({ text: '新待办', dueAt: null })
+      expect(rename).toHaveBeenCalledTimes(2)
+      expect(JSON.parse(await readFile(file, 'utf8')).todos[0].text).toBe('新待办')
+    }
+  )
+
+  it.skipIf(process.platform !== 'win32')(
+    'retains old data after repeated Windows sharing violations',
+    async () => {
+      const { directory, file, make } = await createService()
+      const original = JSON.stringify({ version: 1, todos: [item] })
+      await writeFile(file, original)
+      const rename = vi
+        .spyOn(fs, 'rename')
+        .mockRejectedValue(Object.assign(new Error('busy'), { code: 'EBUSY' }))
+      syncBuiltinESMExports()
+      await expect(make().create({ text: '不会写入', dueAt: null })).rejects.toThrow('busy')
+      expect(rename).toHaveBeenCalledTimes(4)
+      expect(await readFile(file, 'utf8')).toBe(original)
+      expect(await readdir(directory)).toEqual(['todos.json'])
+    }
+  )
+
+  it('returns an explicit route failure when stored data cannot be read', async () => {
+    const { file, make } = await createService()
+    const original = '{坏数据'
+    await writeFile(file, original)
+    const result = await fixture.api.handleTodoRoutes(
+      { todos: make(), log: { warn: vi.fn() } },
+      { rest: 'todos', method: 'POST', body: JSON.stringify({ text: '禁止覆盖' }) }
+    )
+    expect(result.obj).toMatchObject({ ok: false, reason: 'internal-error' })
+    expect(await readFile(file, 'utf8')).toBe(original)
+  })
+})

@@ -15,12 +15,14 @@
 
 ## Ordered replay
 
-The source lock fixes five standard unified diffs in order:
+The source lock fixes six standard unified diffs in order:
 
 1. `0001-cai-defaults.patch`: built-in display name and initial desktop surface.
 2. `0002-isolated-home.patch`: host-owned isolated data directory.
 3. `0003-os-file-drop.patch`: guarded delivery of real OS File paths.
 4. `0004-automatic-generation-gate.patch`: queued whisper, sleep-talk and every model retry consult the host generation epoch. Explicit chat/manual requests stay independent; stale autonomous results are discarded.
 5. `0005-unified-storage.patch`: configuration and memory each use one host queue and atomic writer; legacy settings retain their draft ETag and send If-Match, stale writes return 412. Existing unknown instance fields survive only from the same prior ID, while known clearing semantics remain unchanged.
+
+6. `0006-safe-todo-storage.patch`: reject corrupt, lossy or unsupported todo records without overwriting them; serialize reads and writes and publish through an exclusive atomic temporary file.
 
 The optional host capabilities preserve original DSH behavior when absent. Raw vendor bytes remain unchanged. Both original and final patched digests are checked; applying a patch alone is not compatibility evidence. Tests are under `tests/scripts/desktopPetUpstream.test.ts`, `tests/main/desktopPetStorage*.test.ts` and source Electron E2E.
