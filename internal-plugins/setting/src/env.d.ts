@@ -3,6 +3,11 @@
 
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { DesktopPetConfig, PetSnapshot } from '@shared/desktopPetTypes'
+import type {
+  CompanionConfigurationSnapshot,
+  CompanionConfigurationInput,
+  CompanionConfigurationResult
+} from '@shared/desktopCompanionContracts'
 import type { LocalEditionInfo, UpstreamNotice } from '@shared/localEdition'
 import type {
   AiProviderInput,
@@ -38,6 +43,11 @@ declare global {
       hideMainWindow: (isRestorePreWindow?: boolean) => boolean | Promise<boolean>
 
       internal: {
+        getCompanionConfiguration: () => Promise<CompanionConfigurationSnapshot>
+        saveCompanionConfiguration: (
+          input: CompanionConfigurationInput
+        ) => Promise<CompanionConfigurationResult>
+        startCompanionRunner: () => Promise<void>
         getLocalEditionInfo: () => Promise<LocalEditionInfo>
         checkUpstreamUpdate: () => Promise<UpstreamNotice>
         openUpstreamRelease: (

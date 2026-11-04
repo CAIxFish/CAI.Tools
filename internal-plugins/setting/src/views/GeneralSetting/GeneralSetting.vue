@@ -279,7 +279,6 @@ const floatingBallEnabled = ref(false)
 const floatingBallLetter = ref('Z')
 const desktopPet = ref(normalizeDesktopPetConfig(null))
 const desktopPetError = ref<string | null>(null)
-const desktopPetSaving = ref(false)
 
 /**
  * 从宿主读取实际配置，供加载与失败回滚使用。
@@ -292,34 +291,11 @@ async function refreshDesktopPet(): Promise<void> {
 }
 
 /**
- * 保存外观选项，失败时恢复宿主配置并向用户反馈。
- * @returns 保存处理完成的 Promise。
+ * 将伙伴编辑集中到原生伙伴页。
+ * @returns 路由切换结果。
  */
-async function saveDesktopPet(): Promise<void> {
-  desktopPetSaving.value = true
-  try {
-    // 转成普通对象后传过 IPC，避免 Vue Proxy 无法结构化克隆。
-    const snapshot = await window.ztools.internal.setDesktopPetConfig({ ...desktopPet.value })
-    desktopPet.value = snapshot.config
-    desktopPetError.value = snapshot.error
-  } catch (reason) {
-    error(reason instanceof Error ? reason.message : '宠物设置保存失败')
-    await refreshDesktopPet().catch(console.error)
-  } finally {
-    desktopPetSaving.value = false
-  }
-}
-
-/**
- * 打开完整桌宠配置并显示宿主报告的错误。
- * @returns 设置窗口处理完成的 Promise。
- */
-async function openFullPetSettings(): Promise<void> {
-  try {
-    await window.ztools.internal.openFullPetSettings()
-  } catch (reason) {
-    error(reason instanceof Error ? reason.message : '桌宠设置打开失败')
-  }
+function manageDesktopCompanion(): Promise<unknown> {
+  return router.push('/desktopCompanion')
 }
 
 // 开机启动设置
@@ -2365,140 +2341,37 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- ==================== 桌面宠物 ==================== -->
+    <!-- ==================== 桌面伙伴 ==================== -->
     <div class="setting-group">
-      <h3 class="setting-group-title">桌面宠物</h3>
-
+      <h3 class="setting-group-title">桌面伙伴</h3>
       <div class="setting-item">
         <div class="setting-label">
-          <span>显示桌面宠物</span>
-          <span class="setting-desc">宠物陪伴在桌面，点击打开主界面，也可以拖入文件</span>
+          <span>显示桌面伙伴</span
+          ><span class="setting-desc">仅控制桌面显示，隐藏后保留对话、待办与已有数据</span>
         </div>
         <div class="setting-control">
-          <label class="toggle">
-            <input
+          <label class="toggle"
+            ><input
               v-model="floatingBallEnabled"
               type="checkbox"
-              @change="handleFloatingBallChange"
-            />
-            <span class="toggle-slider"></span>
-          </label>
+              @change="handleFloatingBallChange" /><span class="toggle-slider"></span
+          ></label>
         </div>
       </div>
-
-      <template v-if="floatingBallEnabled">
-        <div class="setting-item">
-          <div class="setting-label"><span>宠物角色</span></div>
-          <div class="setting-control">
-            <select
-              v-model="desktopPet.petId"
-              class="select"
-              :disabled="desktopPetSaving"
-              @change="saveDesktopPet"
-            >
-              <option value="builtin-default">小屁豚</option>
-              <option value="dsh-pet">蓝色大肥鱼</option>
-            </select>
-          </div>
-        </div>
-        <div v-if="desktopPet.petId === 'dsh-pet'" class="setting-item">
-          <div class="setting-label">
-            <span>完整桌宠设置</span>
-            <span class="setting-desc">动画、漫游、抛掷、多宠物、聊天、记忆、语音、待办与余额</span>
-            <span class="setting-desc"
-              >来自 PC2005-cloud/dsh-pet；代码 MIT，素材与形象限非商业使用并保留署名</span
-            >
-          </div>
-          <div class="setting-control">
-            <button class="btn" :disabled="!floatingBallEnabled" @click="openFullPetSettings">
-              打开设置
-            </button>
-          </div>
-        </div>
-        <div v-if="desktopPet.petId !== 'dsh-pet'" class="setting-item">
-          <div class="setting-label"><span>宠物大小</span></div>
-          <div class="setting-control">
-            <select
-              v-model="desktopPet.size"
-              class="select"
-              :disabled="desktopPetSaving"
-              @change="saveDesktopPet"
-            >
-              <option value="small">小</option>
-              <option value="medium">中</option>
-              <option value="large">大</option>
-            </select>
-          </div>
-        </div>
-        <div class="setting-item">
-          <div class="setting-label">
-            <span>暂停动画</span><span class="setting-desc">暂停后仍可点击、拖动和接收文件</span>
-          </div>
-          <div class="setting-control">
-            <label class="toggle"
-              ><input
-                v-model="desktopPet.paused"
-                type="checkbox"
-                :disabled="desktopPetSaving"
-                @change="saveDesktopPet" /><span class="toggle-slider"></span
-            ></label>
-          </div>
-        </div>
-        <div class="setting-item">
-          <div class="setting-label">
-            <span>{{ desktopPetError || '宠物显示' }}</span
-            ><span v-if="desktopPetError" class="setting-desc">{{
-              desktopPet.petId === 'dsh-pet'
-                ? '完整桌宠未启动，可重试加载或切换角色。'
-                : '暂时显示应急入口，可重试加载当前角色。'
-            }}</span>
-          </div>
-          <div class="setting-control">
-            <button class="btn" :disabled="desktopPetSaving" @click="refreshDesktopPet">
-              刷新状态</button
-            ><button
-              v-if="desktopPetError"
-              class="btn"
-              :disabled="desktopPetSaving"
-              @click="saveDesktopPet"
-            >
-              重试加载
-            </button>
-          </div>
-        </div>
-      </template>
-
-      <div
-        v-if="floatingBallEnabled && desktopPet.petId === 'builtin-default'"
-        class="setting-item"
-      >
+      <div class="setting-item">
         <div class="setting-label">
-          <span>宠物双击目标指令</span>
-          <span class="setting-desc"
-            >配置后双击桌面宠物可直接进入对应指令，常用于快速打开 AI 对话等场景</span
-          >
+          <span>{{ desktopPetError || '蓝色大肥鱼与自定义伙伴' }}</span
+          ><span class="setting-desc">{{
+            desktopPet.paused
+              ? '动画与自主调度已暂停'
+              : '实例、行为、声音与高级偏好统一在伙伴设置中管理'
+          }}</span>
         </div>
         <div class="setting-control">
-          <input
-            v-model="floatingBallDoubleClickCommand"
-            type="text"
-            class="input"
-            placeholder="例如：AI助手/对话"
-            @blur="handleFloatingBallDoubleClickChange"
-            @keyup.enter="handleFloatingBallDoubleClickChange"
-          />
-          <button
-            v-if="floatingBallDoubleClickCommand"
-            class="btn btn-icon"
-            title="清除"
-            @click="handleClearFloatingBallDoubleClick"
-          >
-            <div class="i-z-close font-size-20px" />
-          </button>
+          <button class="btn" @click="manageDesktopCompanion">管理桌面伙伴</button>
         </div>
       </div>
     </div>
-
     <!-- ==================== 网络 ==================== -->
     <div class="setting-group">
       <h3 class="setting-group-title">网络</h3>

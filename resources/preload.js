@@ -1678,6 +1678,24 @@ window.ztools = {
      */
     getDesktopPetConfig: () => electron.ipcRenderer.invoke('internal:get-desktop-pet-config'),
     /**
+     * 获取可信设置页使用的伙伴配置与版本。
+     * @returns {Promise<object>} 配置快照。
+     */
+    getCompanionConfiguration: () =>
+      electron.ipcRenderer.invoke('internal:get-companion-configuration'),
+    /**
+     * 按读取版本保存完整种类草稿。
+     * @param {object} input 配置及版本。
+     * @returns {Promise<object>} 保存或冲突结果。
+     */
+    saveCompanionConfiguration: (input) =>
+      electron.ipcRenderer.invoke('internal:save-companion-configuration', input),
+    /**
+     * 打开独立桌面快跑。
+     * @returns {Promise<void>} 打开安排完成后的 Promise。
+     */
+    startCompanionRunner: () => electron.ipcRenderer.invoke('internal:start-companion-runner'),
+    /**
      * 打开蓝色大肥鱼完整设置。
      * @returns {Promise<void>} 设置页面打开后的 Promise。
      */

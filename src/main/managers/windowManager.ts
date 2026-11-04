@@ -7,7 +7,8 @@ import {
   nativeImage,
   // nativeTheme,
   screen,
-  Tray
+  Tray,
+  type MenuItemConstructorOptions
 } from 'electron'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 // import trayIconLight from '../../../resources/icons/trayTemplate@2x-light.png?asset'
@@ -65,6 +66,7 @@ class WindowManager {
   private mainWindow: BrowserWindow | null = null
   private tray: Tray | null = null
   private trayMenu: Menu | null = null // 托盘菜单
+  private desktopCompanionTrayItems: (() => MenuItemConstructorOptions[]) | null = null
   private currentShortcut = 'Option+Z' // 当前注册的快捷键
   private isDoubleTapMode = false // 当前呼出快捷键是否为双击修饰键模式
   private static readonly MODIFIER_NAMES = ['Command', 'Ctrl', 'Alt', 'Option', 'Shift']
@@ -672,6 +674,12 @@ class WindowManager {
 
     // 使用普通菜单项显示游戏模式状态，避免原生 checkbox 为整个菜单预留勾选栏。
     this.trayMenu = Menu.buildFromTemplate([
+      ...(this.desktopCompanionTrayItems
+        ? [
+            { label: '桌面伙伴', submenu: this.desktopCompanionTrayItems() },
+            { type: 'separator' as const }
+          ]
+        : []),
       {
         label: '显示/隐藏',
         click: () => {
@@ -721,6 +729,16 @@ class WindowManager {
     if (platform.isLinux) {
       this.tray.setContextMenu(this.trayMenu)
     }
+  }
+
+  /**
+   * 注入伙伴菜单提供器，避免窗口管理器反向依赖伙伴单例。
+   * @param provider 动态菜单提供器，null 表示退出时移除。
+   * @returns 无返回值。
+   */
+  public setDesktopCompanionTrayItems(provider: (() => MenuItemConstructorOptions[]) | null): void {
+    this.desktopCompanionTrayItems = provider
+    this.refreshTrayMenu()
   }
 
   /**
@@ -1626,9 +1644,13 @@ class WindowManager {
   }
 
   /**
-   * 显示设置页面
+   * 显示设置插件中的通用页或伙伴页。
+   * @param route 可信的设置路由名。
+   * @returns 页面打开处理完成的 Promise。
    */
-  public async showSettings(): Promise<void> {
+  public async showSettings(
+    route: 'GeneralSetting' | 'DesktopCompanion' = 'GeneralSetting'
+  ): Promise<void> {
     if (!this.mainWindow) return
 
     // 如果当前有插件在显示，先隐藏插件
@@ -1660,7 +1682,7 @@ class WindowManager {
       const result = await api.launchPlugin({
         path: settingPlugin.path,
         type: 'plugin',
-        featureCode: 'main',
+        featureCode: route === 'GeneralSetting' ? 'main' : 'ui.router?router=DesktopCompanion',
         name: '设置'
       })
 

@@ -28,3 +28,7 @@ _*
 
 # 从固定 vendor 源码生成的完整桌宠运行资源。
 /resources/dsh-pet/
+/resources/.dsh-pet-build-*/
+
+# 未激活的上游候选只在本机审查，不能进入提交或安装包。
+/patches/dsh-pet/candidates/

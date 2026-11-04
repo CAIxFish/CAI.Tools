@@ -36,6 +36,12 @@ const homeRoutes: MenuRouterItemType[] = [
     }
   },
   {
+    path: '/desktopCompanion',
+    name: 'DesktopCompanion',
+    component: () => import('@/views/DesktopCompanionSetting/DesktopCompanionSetting.vue'),
+    meta: { menu: { label: '桌面伙伴', icon: 'i-z-settings' } }
+  },
+  {
     path: '/shortcuts',
     name: 'Shortcuts',
     component: () => import('@/views/ShortcutsSetting/ShortcutsSetting.vue'),

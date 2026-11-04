@@ -33,6 +33,7 @@ import {
   type CommandAliasStore
 } from '@shared/commandShared'
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
+import type { CompanionConfigurationInput } from '../../../shared/desktopCompanionContracts'
 
 /**
  * 权限错误类
@@ -116,11 +117,63 @@ export class InternalPluginAPI {
   }
 
   /**
+   * 完整伙伴配置只授予可信宿主和 setting 顶层，其他内部插件不自动获得权限。
+   * @param event 当前调用事件。
+   * @returns 无返回值。
+   * @throws 身份或 frame 不符合时抛错。
+   */
+  private requireCompanionSettings(event: IpcMainInvokeEvent): void {
+    const plugin = this.pluginManager?.getPluginInfoByWebContents(event.sender)
+    const allowed =
+      event.sender === this.mainWindow?.webContents ||
+      (plugin?.name === 'setting' && plugin.canUseInternalApi === true)
+    if (!allowed || event.senderFrame !== event.sender.mainFrame)
+      throw new PermissionDeniedError('desktop-companion-settings')
+  }
+
+  /**
    * 注册仅允许内置插件访问的 IPC 能力。
    * @returns 无返回值
    */
   private setupIPC(): void {
     registerWindowsContextMenuIPC(this.pluginManager)
+    ipcMain.handle(
+      'internal:get-companion-configuration',
+      /**
+       * 返回可信设置页的原子配置快照。
+       * @param event 当前调用事件。
+       * @returns 配置与读取版本。
+       * @throws 未授权或读取失败时拒绝。
+       */ (event) => {
+        this.requireCompanionSettings(event)
+        return floatingBallManager.getCompanionConfiguration()
+      }
+    )
+    ipcMain.handle(
+      'internal:save-companion-configuration',
+      /**
+       * 保存版本化配置，陈旧草稿由门面拒绝。
+       * @param event 当前调用事件。
+       * @param input 层草稿及其读取版本。
+       * @returns 保存或冲突结果。
+       * @throws 未授权或参数无效时拒绝。
+       */ (event, input: CompanionConfigurationInput) => {
+        this.requireCompanionSettings(event)
+        return floatingBallManager.saveCompanionConfiguration(input)
+      }
+    )
+    ipcMain.handle(
+      'internal:start-companion-runner',
+      /**
+       * 从伙伴设置启动独立游戏，不恢复旧常驻角色。
+       * @param event 当前调用事件。
+       * @returns 无返回值。
+       * @throws 未授权时拒绝。
+       */ (event) => {
+        this.requireCompanionSettings(event)
+        floatingBallManager.startRunner()
+      }
+    )
     ipcMain.handle(
       'internal:open-full-pet-settings',
       /**
@@ -182,6 +235,8 @@ export class InternalPluginAPI {
           const current = databaseAPI.dbGet(key)
           if (current?.desktopPet !== undefined)
             value = { ...value, desktopPet: current.desktopPet }
+          if (current?.desktopCompanionMigration !== undefined)
+            value = { ...value, desktopCompanionMigration: current.desktopCompanionMigration }
         }
         return databaseAPI.dbPut(key, value)
       }

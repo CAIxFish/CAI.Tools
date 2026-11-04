@@ -27,6 +27,8 @@ files:
   - '!designs/windows-context-menu-redesign/**'
   - '!tests/**'
   - '!vendor/**'
+  - '!patches/**'
+  - '!resources/.dsh-pet-build-*/**'
   - '!updater/**'
   - '!ztools-api-types/**'
   - '!ztools-plugin-cli/**'

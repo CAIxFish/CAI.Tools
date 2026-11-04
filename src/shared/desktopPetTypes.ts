@@ -80,7 +80,7 @@ export interface DesktopPetBridge {
 export const DEFAULT_DESKTOP_PET_CONFIG: DesktopPetConfig = {
   version: 1,
   mode: 'pet',
-  petId: 'builtin-default',
+  petId: 'dsh-pet',
   size: 'medium',
   paused: false,
   aiReactions: false,
@@ -88,17 +88,17 @@ export const DEFAULT_DESKTOP_PET_CONFIG: DesktopPetConfig = {
 }
 
 /**
- * 将设备配置规范为桌面宠物配置，兼容旧悬浮球数据。
+ * 将设备配置规范为唯一完整伙伴引擎，旧角色标识只作为迁移输入。
  * @param value 数据库或设置页输入。
  * @returns 不共享引用的规范配置。
  */
 export function normalizeDesktopPetConfig(value: unknown): DesktopPetConfig {
   const data = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-  // 旧配置继续使用小屁豚；AI 短反馈必须由用户明确开启，未知角色回退内置素材。
+  // 角色切换不再回落旧渲染器；暂停与显式 AI 偏好继续保留。
   return {
     ...DEFAULT_DESKTOP_PET_CONFIG,
     mode: 'pet',
-    petId: data.petId === 'dsh-pet' ? 'dsh-pet' : 'builtin-default',
+    petId: 'dsh-pet',
     size: data.size === 'small' || data.size === 'large' ? data.size : 'medium',
     paused: data.paused === true,
     aiReactions: data.aiReactions === true

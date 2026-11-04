@@ -81,7 +81,7 @@ async function openGeneralSettings(app: ElectronApplication): Promise<void> {
   await expect(main.locator('.search-input')).toBeVisible()
   await main.locator('.search-input').fill('通用设置')
   await main.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
-  await expect.poll(() => inSettings(app, 'document.body.innerText')).toContain('桌面宠物')
+  await expect.poll(() => inSettings(app, 'document.body.innerText')).toContain('桌面伙伴')
 }
 
 /**
@@ -264,6 +264,7 @@ async function capture(page: Page, testInfo: TestInfo, name: string): Promise<vo
  */
 async function unauthorizedCalls(app: ElectronApplication): Promise<{
   settingsDenied: boolean
+  configurationDenied: boolean
   captureDenied: boolean
   boundsUnchanged: boolean
 }> {
@@ -284,10 +285,12 @@ async function unauthorizedCalls(app: ElectronApplication): Promise<{
         const result = await outsider.webContents.executeJavaScript(`(async () => {
           const { ipcRenderer } = require('electron')
           let settingsDenied = false
+          let configurationDenied = false
           try { await ipcRenderer.invoke('internal:open-full-pet-settings') } catch { settingsDenied = true }
+          try { await ipcRenderer.invoke('internal:get-companion-configuration') } catch { configurationDenied = true }
           const capture = await ipcRenderer.invoke('pet:capture-screen')
           ipcRenderer.send('pet:set-bounds', { x: 1, y: 1, width: 1, height: 1 })
-          return { settingsDenied, captureDenied: capture === null }
+          return { settingsDenied, configurationDenied, captureDenied: capture === null }
         })()`)
         // 等待一次 IPC 往返，确保单向边界伪造已交付，而非仅比较发送前状态。
         await outsider.webContents.executeJavaScript('Promise.resolve(true)')
@@ -355,20 +358,22 @@ test('完整桌宠媒体、多宠物、待办、角色切换和访问控制', /*
     await capture(pet, testInfo, 'full-pet-todo')
     expect(await unauthorizedCalls(app)).toEqual({
       settingsDenied: true,
+      configurationDenied: true,
       captureDenied: true,
       boundsUnchanged: true
     })
 
     await selectPet(app, 'builtin-default')
-    await expect.poll(() => petPages(app!).length).toBe(0)
-    await expect.poll(() => fullSettings.isClosed()).toBe(true)
-    await expect
-      .poll(() => app!.windows().some((page) => page.url().includes('desktop-pet.html')))
-      .toBe(true)
-    await selectPet(app, 'dsh-pet')
     await waitForPets(app, 2)
+    expect(
+      (await inSettings(app, 'window.ztools.internal.getDesktopPetConfig()')).config.petId
+    ).toBe('dsh-pet')
+    expect(fullSettings.isClosed()).toBe(false)
     await inSettings(app, 'window.ztools.internal.setFloatingBallEnabled(false)')
     await expect.poll(() => petPages(app!).length).toBe(0)
+    expect(JSON.stringify(await readPetApi(fullSettings, '/todos'))).toContain(
+      '完整桌宠隔离测试待办'
+    )
     await inSettings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
     await waitForPets(app, 2)
 
@@ -386,6 +391,60 @@ test('完整桌宠媒体、多宠物、待办、角色切换和访问控制', /*
     expect(config.main.pets[1].name).toBe('第二只测试大肥鱼')
     await inSettings(app, 'window.ztools.internal.setFloatingBallEnabled(false)')
     await expect.poll(() => petPages(app!).length).toBe(0)
+  } finally {
+    await app?.close()
+    await fs.rm(dataRoot, { recursive: true, force: true })
+  }
+})
+
+test('原生伙伴设置保存并在重启后恢复', /**
+ * 从真实设置插件保存伙伴名称，截图并验证隔离数据重启后的状态。
+ * @param fixtures Playwright 夹具。
+ * @param testInfo 当前测试输出。
+ * @returns 测试结束后的 Promise。
+ */ async ({}, testInfo) => {
+  test.setTimeout(180_000)
+  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-companion-native-'))
+  let app: ElectronApplication | undefined
+  try {
+    app = await launch(dataRoot)
+    await openGeneralSettings(app)
+    await inSettings(app, "location.hash = '#/desktopCompanion'")
+    await expect
+      .poll(() => inSettings(app!, "!!document.querySelector('[data-testid=companion-name]')"))
+      .toBe(true)
+    await inSettings(
+      app,
+      `(() => {
+      const input = document.querySelector('[data-testid=companion-name]')
+      input.value = 'CAI 原生伙伴'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('[data-testid=companion-save]').click()
+    })()`
+    )
+    await expect
+      .poll(
+        async () =>
+          (await inSettings(app!, 'window.ztools.internal.getCompanionConfiguration()'))?.config
+            ?.main?.pets?.[0]?.name
+      )
+      .toBe('CAI 原生伙伴')
+    const screenshot = await app.evaluate(async ({ webContents }, url) => {
+      const view = webContents.getAllWebContents().find((item) => item.getURL().startsWith(url))
+      if (!view) throw new Error('设置插件视图不可用')
+      return Array.from((await view.capturePage()).toPNG())
+    }, settingUrl)
+    const body = Buffer.from(screenshot)
+    await fs.writeFile(testInfo.outputPath('companion-setting.png'), body)
+    await testInfo.attach('companion-setting', { body, contentType: 'image/png' })
+    await expect.poll(() => petPages(app!).length).toBe(0)
+    await app.close()
+    app = await launch(dataRoot)
+    await openGeneralSettings(app)
+    await inSettings(app, "location.hash = '#/desktopCompanion'")
+    await expect
+      .poll(() => inSettings(app!, "document.querySelector('[data-testid=companion-name]')?.value"))
+      .toBe('CAI 原生伙伴')
   } finally {
     await app?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })

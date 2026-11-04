@@ -9,12 +9,12 @@ describe('dsh pet configuration and natural geometry', /**
  * 验证配置迁移与角色独立头部识别边界。
  * @returns 无返回值。
  */ () => {
-  it('preserves the original character and keeps AI disabled for legacy settings', /**
-   * 旧配置不得隐式切换角色或开启模型调用。
+  it('migrates the original character and keeps AI disabled for legacy settings', /**
+   * 旧配置切换到统一角色时不得隐式开启模型调用。
    * @returns 无返回值。
    */ () => {
     expect(normalizeDesktopPetConfig({ size: 'large', paused: true })).toMatchObject({
-      petId: 'builtin-default',
+      petId: 'dsh-pet',
       size: 'large',
       paused: true,
       aiReactions: false
@@ -30,7 +30,7 @@ describe('dsh pet configuration and natural geometry', /**
       aiReactions: true
     })
     expect(normalizeDesktopPetConfig({ petId: 'unknown', aiReactions: 'true' })).toMatchObject({
-      petId: 'builtin-default',
+      petId: 'dsh-pet',
       aiReactions: false
     })
   })
