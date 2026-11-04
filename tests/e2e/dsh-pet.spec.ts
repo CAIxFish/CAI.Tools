@@ -472,3 +472,58 @@ test('原生伙伴设置保存并在重启后恢复', /**
     await fs.rm(dataRoot, { recursive: true, force: true })
   }
 })
+
+test('旧桌宠偏好在真实数据目录中迁移并保留备份', /**
+ * 在隔离 LMDB 中写入旧偏好，重启并验证迁移后的配置与原始备份。
+ * @returns 迁移验证完成后的 Promise。
+ */ async () => {
+  test.setTimeout(180_000)
+  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-companion-migration-'))
+  let app: ElectronApplication | undefined
+  try {
+    app = await launch(dataRoot)
+    const main = app.windows().find((page) => page.url().includes('/index.html'))!
+    await main.evaluate(async () => {
+      const current = (await window.ztools.dbGet('settings-general')) || {}
+      await window.ztools.dbPut('settings-general', {
+        ...current,
+        floatingBallEnabled: false,
+        desktopPet: {
+          version: 1,
+          mode: 'pet',
+          petId: 'builtin-default',
+          size: 'small',
+          paused: true,
+          aiReactions: false,
+          lookEnabled: false
+        },
+        floatingBallPosition: { x: 100, y: 100 }
+      })
+    })
+    await app.close()
+    app = await launch(dataRoot)
+    await openGeneralSettings(app)
+    const migrated = await inSettings(app, "window.ztools.internal.dbGet('settings-general')")
+    expect(migrated.desktopPet).toMatchObject({
+      petId: 'dsh-pet',
+      paused: true,
+      aiReactions: false
+    })
+    expect(migrated.floatingBallEnabled).toBe(false)
+    expect(migrated.desktopCompanionMigration.previousDesktopPet.petId).toBe('builtin-default')
+    await expect
+      .poll(() => inSettings(app!, "(location.hash = '#/desktopCompanion', true)"))
+      .toBe(true)
+    await expect
+      .poll(() => inSettings(app!, "!!document.querySelector('[data-testid=companion-name]')"))
+      .toBe(true)
+    const after = await inSettings(app, "window.ztools.internal.dbGet('settings-general')")
+    expect(after.desktopCompanionMigration.geometryStatus).toBe('applied')
+    const config = await inSettings(app, 'window.ztools.internal.getCompanionConfiguration()')
+    expect(config.config.main.pets[0].size).toBe(228)
+    await expect.poll(() => petPages(app!).length).toBe(0)
+  } finally {
+    await app?.close()
+    await fs.rm(dataRoot, { recursive: true, force: true })
+  }
+})
