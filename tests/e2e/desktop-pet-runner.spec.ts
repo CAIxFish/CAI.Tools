@@ -219,11 +219,15 @@ test('快跑：真实跳跃、失焦暂停、结算重开、返回恢复与重�
     await expect(game).toHaveAttribute('data-phase', 'running')
     await expect(game).toHaveAttribute('data-phase', 'gameOver', { timeout: 15_000 })
     await expect(runner.locator('#save-status')).toHaveText('纪录已保存在本机')
+    // 旧桌宠退役后仍须保留独立游戏的本地结算短评。
+    await expect(runner.locator('#pet-review')).toContainText('小屁豚：')
+    await expect(runner.locator('#pet-review')).toHaveAttribute('data-source', 'local')
     const best = Number(await runner.locator('#best').textContent())
     expect(best).toBeGreaterThan(0)
     await runner.screenshot({ path: testInfo.outputPath('runner-game-over.png') })
     await runner.getByRole('button', { name: '再跑一次', exact: true }).click()
     await expect(game).toHaveAttribute('data-phase', 'countdown')
+    await expect(runner.locator('#pet-review')).toBeEmpty()
     await runner.locator('#exit').click()
     await expect
       .poll(() => settings(app!, 'window.ztools.internal.getFloatingBallEnabled()'))
