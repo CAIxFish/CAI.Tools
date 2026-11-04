@@ -74,6 +74,8 @@ describe('complete pet standalone bundle', () => {
     host.apply(context.ctx)
     expect(context.failures).toEqual([])
     const endpoint = `http://127.0.0.1:${server.port}/dsh-pet-7340/todos`
+    // 本机普通进程也不能不带凭据读取用户的待办内容。
+    expect((await fetch(endpoint)).status).toBe(403)
     const rejected = await fetch(endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
