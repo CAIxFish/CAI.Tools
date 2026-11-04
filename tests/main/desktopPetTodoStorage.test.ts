@@ -100,6 +100,48 @@ describe('patched todo storage protects original data', () => {
     expect(await readFile(file, 'utf8')).toBe('{外部损坏')
   })
 
+  it('rejects invalid UTF-8 without replacing bytes inside otherwise valid JSON', async () => {
+    const { file, make } = await createService()
+    const prefix = Buffer.from('{"version":1,"todos":[{"id":"legacy","text":"')
+    const suffix = Buffer.from('"}]}')
+    const original = Buffer.concat([prefix, Buffer.from([0xc3, 0x28]), suffix])
+    await writeFile(file, original)
+    await expect(make().create({ text: '禁止覆盖', dueAt: null })).rejects.toThrow()
+    expect(await readFile(file)).toEqual(original)
+  })
+
+  it('rejects new transactions at close while draining already accepted writes', async () => {
+    const { file, make } = await createService()
+    const store = make()
+    let release!: () => void
+    let started!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const opened = new Promise<void>((resolve) => { started = resolve })
+    const originalOpen = fs.open
+    vi.spyOn(fs, 'open').mockImplementation(async (...args: any[]) => {
+      started()
+      await gate
+      return originalOpen(...args)
+    })
+    syncBuiltinESMExports()
+    const first = store.create({ text: '排空一', dueAt: null })
+    await opened
+    const second = store.create({ text: '排空二', dueAt: null })
+    const closing = store.close()
+    expect(store.close()).toBe(closing)
+    let drained = false
+    void closing.then(() => { drained = true })
+    try {
+      await expect(store.list()).rejects.toThrow('Todo store is closed')
+      expect(drained).toBe(false)
+    } finally {
+      release()
+    }
+    await Promise.all([first, second, closing])
+    expect(JSON.parse(await readFile(file, 'utf8')).todos).toHaveLength(2)
+    await expect(store.create({ text: '不能接受', dueAt: null })).rejects.toThrow('Todo store is closed')
+  })
+
   it('propagates non-ENOENT read errors instead of treating them as empty', async () => {
     const { file, make } = await createService()
     await mkdir(file)

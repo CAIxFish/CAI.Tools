@@ -4426,7 +4426,7 @@
     {
       "file": "patches/dsh-pet/PATCHES.md",
       "artifactName": "PATCHES.md",
-      "sha256": "228ba36f926c4c73cf8075fa021def27251649ae8bfad50b31379e274df54108"
+      "sha256": "16dfb6f50050ce2c6bf47478d65ea17b43c5fc6c920ee96ad2afcd0e1f9fc3fd"
     },
     {
       "file": "patches/dsh-pet/provenance.json",
@@ -4457,7 +4457,7 @@
     },
     {
       "file": "patches/dsh-pet/0006-safe-todo-storage.patch",
-      "sha256": "e381b67ccb141550100d70e8a2717c79a76b06fe4eaea07b2a05fecdab890d36"
+      "sha256": "3b230847460cbde5d13ff041ef5dd0096f82643beefd3be80357849acadcd9a2"
     }
   ],
   "patchedFiles": [
@@ -4533,8 +4533,13 @@
     },
     {
       "file": "src/host/todo/store.ts",
-      "bytes": 10560,
-      "sha256": "89c55e1452aeed4840c6ebc3e3daa807b1ebd1d583416e09de931c9cddb73bef"
+      "bytes": 11303,
+      "sha256": "e811a9f0d2e4ebd5051d262f88425c8c42e0e81469e3cdebdd170b96606f727d"
+    },
+    {
+      "file": "src/host/index.ts",
+      "bytes": 6990,
+      "sha256": "ee5242c91747db4331425b8cb22a11ed4c932724fbc3f07f59c83a1a49634d8a"
     }
   ]
 }
