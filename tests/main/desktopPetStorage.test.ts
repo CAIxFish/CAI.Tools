@@ -61,6 +61,38 @@ function barrier() {
 }
 
 describe('desktop pet persistence authority', () => {
+  it('rejects damaged memory without changing its original bytes', async () => {
+    const f = await fixture()
+    const memory = join(f.owner, 'data/memory.json')
+    await expect(f.store.readMemoryStrict()).resolves.toEqual({})
+    const valid = Buffer.from(
+      '{"main":{"pet":{"messages":[{"role":"user","content":"hi","ts":1}]}}}'
+    )
+    await writeFile(memory, valid)
+    expect(await f.store.readMemoryStrict()).toMatchObject({
+      main: { pet: { messages: [{ content: 'hi' }] } }
+    })
+    const failedRead = vi.spyOn(fs, 'readFile').mockRejectedValueOnce(
+      Object.assign(new Error('denied'), { code: 'EACCES' })
+    )
+    await expect(f.store.readMemoryStrict()).rejects.toThrow('denied')
+    failedRead.mockRestore()
+    expect(await readFile(memory)).toEqual(valid)
+    for (const bytes of [
+      Buffer.from('{"main":'),
+      Buffer.from('{"main":{},"main":{}}'),
+      Buffer.from('{"main":{"pet":{"messages":{}}}}'),
+      Buffer.concat([
+        Buffer.from('{"main":{"pet":{"messages":[{"content":"'),
+        Buffer.from([0xff]),
+        Buffer.from('"}]}}}')
+      ])
+    ]) {
+      await writeFile(memory, bytes)
+      await expect(f.store.readMemoryStrict()).rejects.toThrow()
+      expect(await readFile(memory)).toEqual(bytes)
+    }
+  })
   it('uses stable raw-byte revisions across service instances and detects manual and kind edits', async () => {
     const f = await fixture(),
       first = await f.store.snapshot()
@@ -189,25 +221,34 @@ describe('desktop pet persistence authority', () => {
     expect(await readFile(f.paths.userFile, 'utf8')).toBe(f.old)
   })
 
-  it.skipIf(process.platform !== 'win32')('retries a transient Windows sharing failure', async () => {
-    const f = await fixture()
-    const originalRename = fs.rename
-    const rename = vi.spyOn(fs, 'rename')
-      .mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EPERM' }))
-      .mockImplementation(originalRename)
-    await f.store.writeTextAtomic(f.paths.userFile, 'new')
-    expect(rename).toHaveBeenCalledTimes(2)
-    expect(await readFile(f.paths.userFile, 'utf8')).toBe('new')
-  })
+  it.skipIf(process.platform !== 'win32')(
+    'retries a transient Windows sharing failure',
+    async () => {
+      const f = await fixture()
+      const originalRename = fs.rename
+      const rename = vi
+        .spyOn(fs, 'rename')
+        .mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EPERM' }))
+        .mockImplementation(originalRename)
+      await f.store.writeTextAtomic(f.paths.userFile, 'new')
+      expect(rename).toHaveBeenCalledTimes(2)
+      expect(await readFile(f.paths.userFile, 'utf8')).toBe('new')
+    }
+  )
 
-  it.skipIf(process.platform !== 'win32')('preserves old bytes after persistent Windows sharing failure', async () => {
-    const f = await fixture()
-    const rename = vi.spyOn(fs, 'rename').mockRejectedValue(Object.assign(new Error('busy'), { code: 'EBUSY' }))
-    await expect(f.store.writeTextAtomic(f.paths.userFile, 'new')).rejects.toThrow('busy')
-    expect(rename).toHaveBeenCalledTimes(4)
-    expect(await readFile(f.paths.userFile, 'utf8')).toBe(f.old)
-    expect(await readdir(join(f.owner, 'data'))).toEqual(['main-config.jsonc'])
-  })
+  it.skipIf(process.platform !== 'win32')(
+    'preserves old bytes after persistent Windows sharing failure',
+    async () => {
+      const f = await fixture()
+      const rename = vi
+        .spyOn(fs, 'rename')
+        .mockRejectedValue(Object.assign(new Error('busy'), { code: 'EBUSY' }))
+      await expect(f.store.writeTextAtomic(f.paths.userFile, 'new')).rejects.toThrow('busy')
+      expect(rename).toHaveBeenCalledTimes(4)
+      expect(await readFile(f.paths.userFile, 'utf8')).toBe(f.old)
+      expect(await readdir(join(f.owner, 'data'))).toEqual(['main-config.jsonc'])
+    }
+  )
 
   it('replaces only the selected file and leaves unrelated temporary files intact', async () => {
     const f = await fixture(),

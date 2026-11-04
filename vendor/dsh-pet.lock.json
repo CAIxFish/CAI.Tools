@@ -4426,8 +4426,8 @@
     {
       "file": "patches/dsh-pet/PATCHES.md",
       "artifactName": "PATCHES.md",
-      "sha256": "99d94d4bef59f8c3d4ed1f3335bfce637f2e268d9981d2d1f29d1370e747e6fb",
-      "bytes": 2328
+      "sha256": "0a32385828ba92264f98390e7799c2419e10b3e68b268cf4b52ffbb44b1cdb51",
+      "bytes": 2483
     },
     {
       "file": "patches/dsh-pet/provenance.json",
@@ -4463,6 +4463,10 @@
     {
       "file": "patches/dsh-pet/0007-private-todo-read.patch",
       "sha256": "c4d216ba2d74f0802c5bb2ba7893188e25d3baf7f1b7362dd7c8199d369246d7"
+    },
+    {
+      "file": "patches/dsh-pet/0008-safe-memory-read.patch",
+      "sha256": "ed05b93789c1907b0f49eb6d20fa91784d06b97141e94794ac425208e9681cfc"
     }
   ],
   "patchedFiles": [
@@ -4488,8 +4492,8 @@
     },
     {
       "file": "src/host/plugin/chat-memory.ts",
-      "bytes": 21888,
-      "sha256": "e8cb29621f57e3abe98b0efdee62721da00639a926ea2df86aa99ee970a5d8cf"
+      "bytes": 22063,
+      "sha256": "9513d802cc8ca293a53d21441ba4cc2c5ca66e4ebe44e4a59d227d144e491505"
     },
     {
       "file": "src/host/plugin/loops.ts",

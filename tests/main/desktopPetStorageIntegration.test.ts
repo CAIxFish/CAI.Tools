@@ -288,6 +288,25 @@ describe('real patched configuration and memory integration', () => {
     expect(await readFile(memory, 'utf8')).toBe('{}')
   })
 
+  it('refuses to rewrite incompatible history through the real chat service', async () => {
+    const s = await service(),
+      memory = join(s.userRoot, 'memory.json')
+    const original = '{"main":{"main":{"messages":{"lost":"history"}}}}'
+    await writeFile(memory, original)
+    const chat = fixture.api.createChatMemory({
+      ctx: { caiPetStorage: s.storage },
+      configPaths: s.paths,
+      log: s.log,
+      memeDirsFor: () => [],
+      playback: { create: vi.fn() },
+      state: s.state,
+      userRoot: s.userRoot
+    })
+    await expect(chat.deleteHistory('main')).rejects.toThrow('Invalid memory messages')
+    await expect(chat.chatWithPet('main', 'new message')).rejects.toThrow('Invalid memory messages')
+    expect(await readFile(memory, 'utf8')).toBe(original)
+  })
+
   it('keeps standalone and browser client draft ETags after a 412', async () => {
     const responses = [
       new Response(JSON.stringify({ main: { pets: [] } }), { headers: { ETag: '"draft-one"' } }),

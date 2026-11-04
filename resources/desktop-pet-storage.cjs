@@ -43,6 +43,86 @@ function absolutePath(value) {
 }
 
 /**
+ * 拒绝 JSON 中的重复对象键，避免解析时静默丢失已有记忆。
+ * @param {string} source 已通过 JSON.parse 的原始 JSON。
+ * @returns {void} 无返回值。
+ * @throws 对象包含重复键时抛错。
+ */
+function assertUniqueJsonKeys(source) {
+  let index = 0
+  /**
+   * 跳过值之间的空白。
+   * @returns {void} 无返回值。
+   */
+  function whitespace() {
+    while (index < source.length && /\s/.test(source[index])) index++
+  }
+  /**
+   * 读取一个 JSON 字符串。
+   * @returns {string} 解码后的字符串。
+   */
+  function string() {
+    const start = index++
+    while (index < source.length) {
+      const char = source[index++]
+      if (char === '\\') index++
+      else if (char === '"') break
+    }
+    return JSON.parse(source.slice(start, index))
+  }
+  /**
+   * 递归检查 JSON 值。
+   * @returns {void} 无返回值。
+   * @throws 对象键重复时抛错。
+   */
+  function value() {
+    whitespace()
+    if (source[index] === '{') {
+      index++
+      const keys = new Set()
+      whitespace()
+      while (source[index] !== '}') {
+        const key = string()
+        if (keys.has(key)) throw new Error('Duplicate memory JSON property')
+        keys.add(key)
+        whitespace()
+        index++
+        value()
+        whitespace()
+        if (source[index] === ',') {
+          index++
+          whitespace()
+        } else break
+      }
+      index++
+    } else if (source[index] === '[') {
+      index++
+      whitespace()
+      while (source[index] !== ']') {
+        value()
+        whitespace()
+        if (source[index] === ',') {
+          index++
+          whitespace()
+        } else break
+      }
+      index++
+    } else if (source[index] === '"') string()
+    else while (index < source.length && !/[\s,\]}]/.test(source[index])) index++
+  }
+  value()
+}
+
+/**
+ * 判断记忆节点是否为 JSON 对象。
+ * @param {unknown} value 待检查的节点。
+ * @returns {boolean} 是否为非数组对象。
+ */
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
  * 检查现有祖先，拒绝目录 junction 和符号链接。
  * @param {string} path 已校验的绝对路径。
  * @returns {Promise<object|undefined>} 目标 lstat 或不存在。
@@ -214,6 +294,27 @@ function createPetStorage({ paths, readConfig }) {
     return memoryQueue.run(operation)
   }
   /**
+   * 严格读取记忆树；无法无损解析的源文件不得被后续对话覆盖。
+   * @returns {Promise<object>} 原始记忆树，文件缺失时为空对象。
+   * @throws 读取失败、无效 UTF-8、重复键或不兼容结构时抛错。
+   */
+  async function readMemoryStrict() {
+    const bytes = await readBytes(memoryFile, true)
+    if (bytes === null) return {}
+    const raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    const data = JSON.parse(raw)
+    assertUniqueJsonKeys(raw)
+    if (!isRecord(data)) throw new Error('Invalid memory root')
+    // 上游遇到不兼容桶时会重建为空，拒绝写入以保留已有内容。
+    for (const bucket of Object.values(data)) {
+      if (!isRecord(bucket)) throw new Error('Invalid memory bucket')
+      for (const pet of Object.values(bucket))
+        if (!isRecord(pet) || !Array.isArray(pet.messages))
+          throw new Error('Invalid memory messages')
+    }
+    return data
+  }
+  /**
    * 完整准备同目录唯一临时文件后交给原子发布回调。
    * @param {string} target 已允许的目标路径。
    * @param {string} text 完整文本。
@@ -264,7 +365,11 @@ function createPetStorage({ paths, readConfig }) {
           await fs.rename(temporary, target)
           return
         } catch (error) {
-          if (process.platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error.code) || attempt >= 3)
+          if (
+            process.platform !== 'win32' ||
+            !['EPERM', 'EBUSY'].includes(error.code) ||
+            attempt >= 3
+          )
             throw error
           await new Promise((resolve) => setTimeout(resolve, 25 * 2 ** attempt))
         }
@@ -301,6 +406,14 @@ function createPetStorage({ paths, readConfig }) {
   async function idle() {
     await Promise.all([configQueue.idle(), memoryQueue.idle()])
   }
-  return { prepare, snapshot, runConfigRoute, runMemoryTransaction, writeTextAtomic, idle }
+  return {
+    prepare,
+    snapshot,
+    runConfigRoute,
+    runMemoryTransaction,
+    readMemoryStrict,
+    writeTextAtomic,
+    idle
+  }
 }
 module.exports = { createPetStorage }
