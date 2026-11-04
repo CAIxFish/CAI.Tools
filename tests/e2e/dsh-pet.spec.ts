@@ -85,6 +85,27 @@ async function openGeneralSettings(app: ElectronApplication): Promise<void> {
 }
 
 /**
+ * 从设置侧栏进入伙伴页面并等待实际正文，兼容插件启动时的路由初始化。
+ * @param app 隔离实例。
+ * @returns 伙伴页面就绪后的 Promise。
+ */
+async function openCompanionSettings(app: ElectronApplication): Promise<void> {
+  await expect
+    .poll(() =>
+      inSettings(
+        app,
+        `(() => {
+    if (document.querySelector('[data-testid=companion-name]')) return true
+    const item = [...document.querySelectorAll('.menu-item')].find((node) => node.textContent.trim() === '桌面伙伴')
+    item?.click()
+    return false
+  })()`
+      )
+    )
+    .toBe(true)
+}
+
+/**
  * 在当前配置上只切换宠物角色。
  * @param app 隔离实例。
  * @param petId 目标角色。
@@ -422,12 +443,7 @@ test('原生伙伴设置保存并在重启后恢复', /**
     })()`
     )
     expect(protectedPreference).toBe(true)
-    await expect
-      .poll(() => inSettings(app!, "(location.hash = '#/desktopCompanion', true)"))
-      .toBe(true)
-    await expect
-      .poll(() => inSettings(app!, "!!document.querySelector('[data-testid=companion-name]')"))
-      .toBe(true)
+    await openCompanionSettings(app)
     await inSettings(
       app,
       `(() => {
@@ -461,9 +477,7 @@ test('原生伙伴设置保存并在重启后恢复', /**
     await app.close()
     app = await launch(dataRoot)
     await openGeneralSettings(app)
-    await expect
-      .poll(() => inSettings(app!, "(location.hash = '#/desktopCompanion', true)"))
-      .toBe(true)
+    await openCompanionSettings(app)
     await expect
       .poll(() => inSettings(app!, "document.querySelector('[data-testid=companion-name]')?.value"))
       .toBe('CAI 原生伙伴')
@@ -511,12 +525,7 @@ test('旧桌宠偏好在真实数据目录中迁移并保留备份', /**
     })
     expect(migrated.floatingBallEnabled).toBe(false)
     expect(migrated.desktopCompanionMigration.previousDesktopPet.petId).toBe('builtin-default')
-    await expect
-      .poll(() => inSettings(app!, "(location.hash = '#/desktopCompanion', true)"))
-      .toBe(true)
-    await expect
-      .poll(() => inSettings(app!, "!!document.querySelector('[data-testid=companion-name]')"))
-      .toBe(true)
+    await openCompanionSettings(app)
     const after = await inSettings(app, "window.ztools.internal.dbGet('settings-general')")
     expect(after.desktopCompanionMigration.geometryStatus).toBe('applied')
     const config = await inSettings(app, 'window.ztools.internal.getCompanionConfiguration()')
