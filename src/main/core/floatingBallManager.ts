@@ -552,6 +552,46 @@ class FloatingBallManager {
     return this.fullPet.saveConfiguration(input)
   }
   /**
+   * 读取同一后台服务的全局待办。
+   * @returns 服务原始响应。
+   * @throws 服务不可用或正在退出时抛错。
+   */
+  public async listCompanionTodos(): Promise<unknown> {
+    await this.prepareService()
+    return this.fullPet.request('/todos')
+  }
+  /**
+   * 在全局待办中新增一项。
+   * @param input 已校验的内容和期限。
+   * @returns 服务原始响应。
+   * @throws 服务不可用或正在退出时抛错。
+   */
+  public async createCompanionTodo(input: { text: string; dueAt: number | null }): Promise<unknown> {
+    await this.prepareService()
+    return this.fullPet.request('/todos', 'POST', input)
+  }
+  /**
+   * 更新一条已校验的全局待办。
+   * @param id 已校验的待办标识。
+   * @param patch 已校验的更新字段。
+   * @returns 服务原始响应。
+   * @throws 服务不可用或正在退出时抛错。
+   */
+  public async updateCompanionTodo(id: string, patch: Record<string, unknown>): Promise<unknown> {
+    await this.prepareService()
+    return this.fullPet.request(`/todos/${id}`, 'PATCH', patch)
+  }
+  /**
+   * 删除一条已校验的全局待办。
+   * @param id 已校验的待办标识。
+   * @returns 服务原始响应。
+   * @throws 服务不可用或正在退出时抛错。
+   */
+  public async removeCompanionTodo(id: string): Promise<unknown> {
+    await this.prepareService()
+    return this.fullPet.request(`/todos/${id}`, 'DELETE')
+  }
+  /**
    * 独立启动快跑，不要求旧角色窗口或显示开关存在。
    * @returns 无返回值。
    */

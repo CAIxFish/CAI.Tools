@@ -376,6 +376,32 @@ async function requestPluginPayment(input, callback) {
 }
 
 window.ztools = {
+  companionTodos: {
+    /**
+     * 读取全局待办。
+     * @returns {Promise<Array<object>>} 待办列表。
+     */
+    list: () => electron.ipcRenderer.invoke('companion-todos:list'),
+    /**
+     * 新增一条待办。
+     * @param {object} input 待办正文与到期时间。
+     * @returns {Promise<object>} 新增的待办。
+     */
+    create: (input) => electron.ipcRenderer.invoke('companion-todos:create', toIpcCloneable(input)),
+    /**
+     * 更新指定待办。
+     * @param {string} id 待办标识。
+     * @param {object} patch 更新字段。
+     * @returns {Promise<object>} 更新后的待办。
+     */
+    update: (id, patch) => electron.ipcRenderer.invoke('companion-todos:update', id, toIpcCloneable(patch)),
+    /**
+     * 删除指定待办。
+     * @param {string} id 待办标识。
+     * @returns {Promise<boolean>} 是否删除。
+     */
+    remove: (id) => electron.ipcRenderer.invoke('companion-todos:remove', id)
+  },
   requestPayment: requestPluginPayment,
   getPaymentRecords: (query = {}) => ipcInvoke('getPaymentRecords', toIpcCloneable(query)),
   /**

@@ -9,6 +9,7 @@ export const BUNDLED_INTERNAL_PLUGIN_NAMES = [
   'setting',
   'system',
   'string-tools',
+  'companion',
   'windows-context-menu'
 ] as const
 

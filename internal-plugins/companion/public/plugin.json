@@ -1,0 +1,13 @@
+{
+  "name": "companion",
+  "title": "伙伴待办",
+  "description": "在 CAI 中管理桌面伙伴的待办清单",
+  "author": "CAI",
+  "version": "1.0.0",
+  "main": "index.html",
+  "logo": "logo.svg",
+  "features": [
+    { "code": "todos", "explain": "伙伴待办", "cmds": ["待办", "伙伴待办", "待办事项"] },
+    { "code": "todo-add", "explain": "新增待办", "cmds": ["新增待办", "添加待办"] }
+  ]
+}
