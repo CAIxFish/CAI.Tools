@@ -1,0 +1,183 @@
+diff --git a/src/host/whisper.ts b/src/host/whisper.ts
+index ce36c993..ea44db21 100644
+--- a/src/host/whisper.ts
++++ b/src/host/whisper.ts
+@@ -53,7 +53,19 @@ function userTextWithMeme(meme: { name: string; desc: string }): string {
+ }
+ 
+ /** 一次生成请求：人设必填，其余可选。参数改对象是为了不再往函数签名上挂第 5 个参数。 */
++/**
++ * 捕获宿主的自主生成代次，DSH 无此可选能力时保持原行为。
++ * @param ctx 宿主上下文。
++ * @returns 在真正开始生成前复核的谓词。
++ */
++export function automaticGenerationGuard(ctx: { get?: (name: string, required?: boolean) => unknown; standaloneAi?: unknown }): () => boolean {
++  const policy = (typeof ctx.get === 'function' ? ctx.get('standaloneAi', false) : ctx.standaloneAi) as { automaticGenerationGuard?: () => () => boolean } | undefined;
++  return policy?.automaticGenerationGuard?.() ?? (() => true);
++}
++
+ export interface WhisperRequest {
++  /** 只有自主来源传入，主动聊天与手动触发不受影响。 */
++  canGenerate?: () => boolean;
+   /** 人设 system 提示词（whisperPrompt）。 */
+   system: string;
+   /** 配图（开启配图时传入；缺省 = 纯文本碎碎念）。生成成功时原样带回，客户端据此展示图片。 */
+@@ -89,6 +101,8 @@ export async function generateWhisper(
+   // 兜底文案与失败分支同源，避免两处字面量漂移
+   let last: WhisperGenerateResult = { ok: false, reason: 'generate-error', message: noTextReason(undefined) };
+   for (const [i, sel] of candidates.entries()) {
++    // 每个候选重试前复核，先前请求失败期间可能已经隐藏或锁屏。
++    if (request.canGenerate && !request.canGenerate()) return { ok: false, reason: 'generate-error', message: '自主生成已暂停' };
+     const result = await generateWith(ctx, llm, sel, request);
+     if (result.ok) return result;
+     last = result;
+@@ -103,7 +117,14 @@ export async function generateWhisper(
+   return last;
+ }
+ 
+-/** 用一个确定的 provider/model 跑一次生成（候选链的一环；失败原样返回结构化原因，不吞）。 */
++/**
++ * 用确定候选生成，在异步准备后复核自主来源。
++ * @param ctx 模型查询上下文。
++ * @param llm 模型流服务。
++ * @param sel 当前候选。
++ * @param request 人设和可选自主门控。
++ * @returns 正文或结构化失败。
++ */
+ async function generateWith(
+   ctx: { llm?: unknown },
+   llm: { stream(o: unknown): AsyncIterable<unknown> },
+@@ -137,6 +158,8 @@ async function generateWith(
+     signal: deadline,
+   };
+ 
++  // 能力查询包含 await，在实际发起模型前再次读取门控。
++  if (request.canGenerate && !request.canGenerate()) return { ok: false, reason: 'generate-error', message: '自主生成已暂停' };
+   const assembler = new BlockAssembler();
+   try {
+     for await (const chunk of llm.stream(options)) {
+diff --git a/src/host/plugin/chat-memory.ts b/src/host/plugin/chat-memory.ts
+index 8eb36ab7..227d34c3 100644
+--- a/src/host/plugin/chat-memory.ts
++++ b/src/host/plugin/chat-memory.ts
+@@ -13,7 +13,7 @@ import { composeSystemPrompt, petPersona } from '../persona.ts';
+ import { findPetInstance, readAllConfig, removeRoundsByTs, sliceMemoryRounds } from '../config.ts';
+ import type { PetImageRef } from '../image-attachment.ts';
+ import { limitPool, matchMeme, pickMeme, readMemePool } from '../memes.ts';
+-import { generateWhisper } from '../whisper.ts';
++import { automaticGenerationGuard, generateWhisper } from '../whisper.ts';
+ import { createMemoryOrphans } from './memory-orphans.ts';
+ import { configuredModel } from '../model-selection.ts';
+ import { SLEEP_TALK_INSTRUCTION } from '../whisper.ts';
+@@ -127,6 +127,7 @@ export function createChatMemory(deps: ChatMemoryInput) {
+    *  路由层带 `?surface=` 的会显式传请求面，其余调用点留空即可。
+    *  @param kind - 这次生成的来源：`whisper` = 周期调度，受 `voiceWhisperEnabled` 管；`manual` = 菜单、
+    *  斜杠命令、路由主动触发，不看那个开关（用户主动点的就是这一句）。缺省 `manual`。
++   *  @returns 正文或结构化失败，自主来源遵循宿主代次。
+    */
+   const publishWhisper = async (
+     petId: string,
+@@ -137,6 +138,8 @@ export function createChatMemory(deps: ChatMemoryInput) {
+     | { ok: true; text: string; image?: string }
+     | { ok: false; reason: 'provider-missing' | 'generate-error' | 'unknown-pet' | 'unknown-image'; message?: string }
+   > => {
++    const canGenerate = kind === 'whisper' ? automaticGenerationGuard(ctx) : undefined;
++    if (canGenerate && !canGenerate()) return { ok: false, reason: 'generate-error', message: '自主生成已暂停' };
+     const cfg = readAllConfig(configPaths);
+     const found = findPetInstance(cfg, petId);
+     // 宠物可能在「校验那次读」与这里之间被删（配置随时会变，两次读之间就是窗口）：
+@@ -159,9 +162,12 @@ export function createChatMemory(deps: ChatMemoryInput) {
+     // 模型：条目配置的 whisperModel 优先（留空 = 不指定）；生成侧失败会回落到当前对话的模型重试一次
+     const result = await generateWhisper(ctx, {
+       system,
++      canGenerate,
+       meme,
+       preferred: configuredModel(found.conf, 'whisperModel'),
+     });
++    // 已发起的自主请求不再补发到恢复后的显示端。
++    if (canGenerate && !canGenerate()) return { ok: false, reason: 'generate-error', message: '自主生成已暂停' };
+     if (!result.ok) {
+       // 失败不写 S：静默跳过 + warn，不伪造文案、不弹错误气泡
+       log.warn(
+@@ -191,8 +197,11 @@ export function createChatMemory(deps: ChatMemoryInput) {
+ 
+   /** 生成并写一句梦话：system 只用人设，功能指令在 whisper（与碎碎念同属代码常量）；不配图、不念、不换动画。
+    *  睡着时「换动画」本身就是打扰，所以写 `say` 显式 `anim: false`，也不写 `voiceTo`。
++   *  @param petId 目标实例标识。
+    *  @returns 是否真的生成并写进了 S；失败只留一行日志，调度下一拍再试。 */
+   const publishSleepTalk = async (petId: string): Promise<boolean> => {
++    const canGenerate = automaticGenerationGuard(ctx);
++    if (!canGenerate()) return false;
+     const cfg = readAllConfig(configPaths);
+     const found = findPetInstance(cfg, petId);
+     if (!found) return false;
+@@ -201,7 +210,9 @@ export function createChatMemory(deps: ChatMemoryInput) {
+       system,
+       preferred: configuredModel(found.conf, 'whisperModel'),
+       instruction: SLEEP_TALK_INSTRUCTION,
++      canGenerate,
+     });
++    if (!canGenerate()) return false;
+     if (!result.ok) {
+       log.warn(
+         '[dsh-pet] 梦话生成失败 pet=' +
+diff --git a/src/host/plugin/loops.ts b/src/host/plugin/loops.ts
+index b5f1e613..1e23f168 100644
+--- a/src/host/plugin/loops.ts
++++ b/src/host/plugin/loops.ts
+@@ -12,6 +12,7 @@ import type { ChatMemory } from './chat-memory.ts';
+ import type { PetLookup } from './pet-lookup.ts';
+ import type { HostSetup } from './setup.ts';
+ import type { HostContext } from './context.ts';
++import { automaticGenerationGuard } from '../whisper.ts';
+ 
+ /** 梦话周期的兜底值（秒）：配置里 eventsRefreshSec.sleepTalk 缺失/非法时用它。 */
+ const SLEEP_TALK_DEFAULT_SEC = 60;
+@@ -102,7 +103,7 @@ export function registerLoops(deps: LoopsInput): void {
+     let disposed = false;
+     let timer: ReturnType<typeof setTimeout> | null = null;
+     /** 待发布的宠物（FIFO）；一次只发一只，两只之间隔 {@link WHISPER_STAGGER_MS}。 */
+-    const pending: string[] = [];
++    const pending: Array<{ petId: string; canGenerate: () => boolean }> = [];
+     /** 队列内相邻两只之间的等待句柄；与拍定时器分开计，两者都要在卸载时清掉。 */
+     let drainTimer: ReturnType<typeof setTimeout> | null = null;
+ 
+@@ -115,10 +116,16 @@ export function registerLoops(deps: LoopsInput): void {
+      * 间隔从「文字真的写进状态」算起，而不是从发起点算：单次生成耗时在 3–15 秒之间波动，
+      * 从发起点算的固定间隔会被慢的那只吃掉，两只又撞到一起。
+      */
++    /**
++     * 出队前复核入队代次，恢复后丢弃旧积压而不发起模型。
++     * @returns 本次队列推进完成的 Promise。
++     */
+     async function pump(): Promise<void> {
+       if (disposed || pumping || drainTimer !== null) return;
+-      const petId = pending.shift();
+-      if (petId === undefined) return;
++      const next = pending.shift();
++      if (next === undefined) return;
++      if (!next.canGenerate()) { void pump(); return; }
++      const petId = next.petId;
+       pumping = true;
+       try {
+         // kind=whisper 让生成侧按 voiceWhisperEnabled 决定要不要带 voiceTo。
+@@ -139,6 +146,10 @@ export function registerLoops(deps: LoopsInput): void {
+       if (disposed) return;
+       timer = setTimeout(() => void tick(), Math.max(1000, sec * 1000));
+     }
++    /**
++     * 为当前有效配置创建带宿主代次的自主队列项。
++     * @returns 无返回值。
++     */
+     function tick(): void {
+       let next = 300;
+       try {
+@@ -204,7 +215,7 @@ export function registerLoops(deps: LoopsInput): void {
+           // 在调度时记：排队不改变周期语义，单只仍然每 sec 秒一句。
+           lastWhisperAt.set(petId, now);
+           log.info(`[dsh-pet] 碎碎念到点 pet=${petId}（周期 ${sec}s），入队待发`);
+-          pending.push(petId);
++          pending.push({ petId, canGenerate: automaticGenerationGuard(ctx) });
+         }
+         void pump(); // 本拍到点的宠物开始逐只发布
+         if (Number.isFinite(min)) next = min;

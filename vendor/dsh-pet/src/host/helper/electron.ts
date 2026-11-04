@@ -6,7 +6,7 @@
  * @module dsh-pet/src/host/helper/electron
  */
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { type LoggerLike } from '../log-file.ts';
 import { PACKAGE_ROOT } from '../paths.ts';
@@ -91,16 +91,10 @@ export function hasGraphicalDisplay(): boolean {
   return Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
 }
 
-/**
- * Resolve the CAI-owned pet data directory without reading DSH's user data.
- * @returns The explicitly configured absolute CAI pet home.
- * @throws When the CAI host has not supplied an absolute isolated data root.
- */
+/** $DSH_HOME（默认 ~/.dsh）；测试与独立模式共用这一处推导。 */
 export function dshHomeDir(): string {
-  // A missing host configuration must fail before any upstream fallback creates data.
-  const home = process.env.CAI_DESKTOP_PET_HOME;
-  if (!home || !isAbsolute(home)) throw new Error('CAI_DESKTOP_PET_HOME must be an absolute path');
-  return home;
+  const userProfile = process.env.USERPROFILE || process.env.HOME || '';
+  return process.env.DSH_HOME || join(userProfile, '.dsh');
 }
 
 // Electron 官方发布包按平台/架构不同：win32 解压出 electron.exe + 散文件，darwin 是 Electron.app

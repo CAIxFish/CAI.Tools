@@ -1,11 +1,10 @@
 import { createRequire } from 'node:module'
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { buildFromSnapshot, containedPath, listFiles, sha256 } from './lib/desktopPetUpstream.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const vendor = join(root, 'vendor/dsh-pet')
-const output = join(root, 'resources/dsh-pet')
 const require = createRequire(import.meta.url)
 const viteRequire = createRequire(require.resolve('vite'))
 const { build } = viteRequire('esbuild')
@@ -26,15 +25,24 @@ function dependency(name) {
 
 /**
  * Build the audited standalone module graph and copy its original desktop resources.
+ * @param {string} vendor Verified patched source directory.
+ * @param {string} output Empty staging directory.
+ * @param {object} lock Verified source and patch manifest.
  * @returns {Promise<void>} Resolves when all runtime artifacts have been produced.
  * @throws When input files, dependencies, or any bundling operation fail.
  */
-async function main() {
+export async function buildRuntime(vendor, output, lock) {
   // Resolve every mandatory dependency before touching existing build artifacts.
   const dependencies = Object.fromEntries(
-    ['zod', 'openai', '@anthropic-ai/sdk', '@andresaya/edge-tts', 'react', 'react-dom/client', 'react/jsx-runtime'].map(
-      (name) => [name, dependency(name)]
-    )
+    [
+      'zod',
+      'openai',
+      '@anthropic-ai/sdk',
+      '@andresaya/edge-tts',
+      'react',
+      'react-dom/client',
+      'react/jsx-runtime'
+    ].map((name) => [name, dependency(name)])
   )
   await mkdir(join(output, 'lib'), { recursive: true })
   await cp(join(vendor, 'assets'), join(output, 'assets'), { recursive: true })
@@ -43,9 +51,16 @@ async function main() {
     // CAI owns Electron lifecycle; the upstream executable entry must never be loaded.
     filter: (file) => file !== join(vendor, 'runtime/electron-helper/main.js')
   })
-  for (const file of ['LICENSE', 'NOTICE.md', 'PATCHES.md', 'UPSTREAM_README.md', 'provenance.json', 'package.json']) {
+  for (const file of ['LICENSE', 'README.md', 'package.json']) {
     await cp(join(vendor, file), join(output, file))
   }
+  for (const file of lock.metadata)
+    await cp(await containedPath(root, file.file), join(output, file.artifactName))
+  /**
+   * Resolve a compatibility shim from the verified source tree.
+   * @param {string} name Compatibility module name.
+   * @returns {string} Absolute module path.
+   */
   const shim = (name) => join(vendor, 'src/standalone/shims', `${name}.ts`)
   const entry = [
     "export { createStandaloneContext } from './src/standalone/context.ts'",
@@ -75,7 +90,9 @@ async function main() {
     },
     external: ['electron', '@electron/get', '@electron-internal/extract-zip'],
     // Bundled CommonJS libraries may still need Node builtins at runtime.
-    banner: { js: "import { createRequire as __caiCreateRequire } from 'node:module'; const require = __caiCreateRequire(import.meta.url);" }
+    banner: {
+      js: "import { createRequire as __caiCreateRequire } from 'node:module'; const require = __caiCreateRequire(import.meta.url);"
+    }
   })
   await build({
     entryPoints: [join(vendor, 'src/shared/index.ts')],
@@ -97,9 +114,26 @@ async function main() {
     outfile: join(output, 'lib/chat-panel.js')
   })
   // Keep generated provenance next to the entry consumed by the CAI lifecycle manager.
-  const provenance = JSON.parse(await readFile(join(vendor, 'provenance.json'), 'utf8'))
-  await writeFile(join(output, 'build.json'), `${JSON.stringify({ revision: provenance.revision, entry: 'lib/host.mjs' }, null, 2)}\n`)
-  console.log(`Built complete pet runtime from ${provenance.revision}`)
+  const artifacts = []
+  for (const file of await listFiles(output)) {
+    const bytes = await readFile(join(output, file))
+    artifacts.push({ file, bytes: bytes.length, sha256: sha256(bytes) })
+  }
+  await writeFile(
+    join(output, 'build.json'),
+    `${JSON.stringify({ revision: lock.source.revision, source: lock.source, entry: 'lib/host.mjs', patches: lock.patches, patchedFiles: lock.patchedFiles, originalManifestSha256: sha256(JSON.stringify(lock.files)), artifacts }, null, 2)}\n`
+  )
 }
 
-await main()
+/**
+ * Verify pinned source, replay patches and atomically publish a complete build.
+ * @returns {Promise<void>} Resolves after the complete new resource generation is published.
+ * @throws When source validation, bundling or publication fails.
+ */
+export async function main() {
+  const lock = await buildFromSnapshot(root, buildRuntime)
+  console.log(`Built complete pet runtime from ${lock.source.revision}`)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+  await main()

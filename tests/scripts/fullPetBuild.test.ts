@@ -38,7 +38,7 @@ describe('complete pet standalone bundle', () => {
     const config = host.readAllConfig(host.configPathsFor(host.PACKAGE_ROOT, home))
     expect(host.flattenPetList(config).length).toBeGreaterThan(0)
     expect(host.PACKAGE_ROOT.replaceAll('\\', '/')).toMatch(/resources\/dsh-pet$/)
-    const provenance = JSON.parse(await readFile('vendor/dsh-pet/provenance.json', 'utf8'))
+    const provenance = JSON.parse(await readFile('patches/dsh-pet/provenance.json', 'utf8'))
     const animations = provenance.files.filter((file: { file: string }) =>
       file.file.startsWith('assets/webm/')
     )

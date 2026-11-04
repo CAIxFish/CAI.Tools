@@ -243,7 +243,7 @@
   // whisperPrompt（可选：这只宠物自己的人设，写了取代条目顶层那份；不写/留空 = 跟随条目）
   "pets": [
     {
-      "name": "蓝色大肥鱼",
+      "name": "蓝毛小女仆",
       "id": "main",
       "size": 462,
       "balanceEnabled": true,
@@ -261,7 +261,7 @@
       // 余额/碎碎念/工作状态事件动画、点击回应与拖拽一律照常——用户主动触发的不受此限制。
       // 设置页有同名勾选框。改动后刷新或重启生效。
       "fixedEnabled": false,
-      "display": "desktop",
+      "display": "both",
       "position": {
         "corner": "top-right",
         "marginX": 24,

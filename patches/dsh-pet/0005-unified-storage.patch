@@ -1,0 +1,338 @@
+diff --git a/src/host/plugin/http-route.ts b/src/host/plugin/http-route.ts
+index 48a9d11c..d42dc703 100644
+--- a/src/host/plugin/http-route.ts
++++ b/src/host/plugin/http-route.ts
+@@ -19,6 +19,7 @@ export type HttpRouteHandler = (
+   method: string,
+   body?: string,
+   signal?: AbortSignal,
++  expectedRevision?: string,
+ ) => Promise<RouteResult>;
+ 
+ /**
+@@ -33,12 +34,19 @@ export function createHttpRoute(deps: PetRouteDeps): { handlePetRoute: HttpRoute
+ 
+   /** 单次业务路由（HTTP 落盘与桌面 Helper 管道共用同一份实现）：输入 rawUrl + method + body 文本，
+    *  返回 RouteResult，消费方各自落盘——业务逻辑只有一份，两端天然一致。
+-   *  signal 可选：调用方断开时中止挂起等待（只有 /playback 的 wait 分支会用到；管道侧不传）。 */
++   *  @param rawUrl 原始请求地址。
++   *  @param method 规范化请求方法。
++   *  @param body 可选请求正文。
++   *  @param signal 可选断连信号。
++   *  @param expectedRevision 可选 If-Match 版本。
++   *  @returns 路由响应或版本冲突。
++   */
+   const handlePetRoute = async (
+     rawUrl: string,
+     method: string,
+     body?: string,
+     signal?: AbortSignal,
++    expectedRevision?: string,
+   ): Promise<RouteResult> => {
+     const url = new URL(rawUrl, 'http://localhost');
+     const rest = decodeURIComponent(url.pathname.slice(ROUTE_SEGMENT.length + 1));
+@@ -48,6 +56,8 @@ export function createHttpRoute(deps: PetRouteDeps): { handlePetRoute: HttpRoute
+     // GET /config 同样排队，避免写入尚未完成时读到空文件而回退内置默认。
+     const isConfigQueue = rest === 'config' || ((rest === 'pet-display' || rest === 'pet-config') && method === 'POST');
+     if (isConfigQueue) {
++      // 新旧入口共用宿主的配置事务；原路由内部不再嵌套该队列。
++      if (deps.ctx.caiPetStorage) return deps.ctx.caiPetStorage.runConfigRoute({ method, expectedRevision }, run);
+       const pending = configQueue.then(run, run);
+       configQueue = pending.then(
+         () => undefined,
+@@ -85,7 +95,8 @@ export function registerHttpRoute(ctx: HostContext, handlePetRoute: HttpRouteHan
+             // PATCH 也带体（待办的部分更新）；GET / DELETE 不读，避免无谓地等一个不会来的结束事件。
+             const readsBody = req.method === 'PUT' || req.method === 'POST' || req.method === 'PATCH';
+             const body = readsBody ? await readBody(req) : undefined;
+-            const result = await handlePetRoute(req.url ?? '/', req.method ?? 'GET', body, abort.signal);
++            const expected = req.headers['if-match'];
++            const result = await handlePetRoute(req.url ?? '/', req.method ?? 'GET', body, abort.signal, Array.isArray(expected) ? expected.join(',') : expected);
+             res.off('close', onClose);
+             if (result.kind === 'json') sendJson(res, result.status, result.obj, result.headers);
+             else if (result.kind === 'text') sendText(res, result.status, result.body);
+diff --git a/src/host/routes/config/save.ts b/src/host/routes/config/save.ts
+index 9b1cdb79..982babf6 100644
+--- a/src/host/routes/config/save.ts
++++ b/src/host/routes/config/save.ts
+@@ -12,7 +12,7 @@ import {
+   syncUserConfigFromDefault,
+   userConfigUnparsable,
+ } from '../../config.ts';
+-import { mkdir, writeFile } from 'node:fs/promises';
++import { mkdir, readFile, writeFile } from 'node:fs/promises';
+ import { type RouteResult } from '../../http.ts';
+ import type { PetRouteDeps, RouteInput } from '../types.ts';
+ import { failResult, invalidJson, methodNotAllowed, okResult } from '../result.ts';
+@@ -28,7 +28,12 @@ export async function saveConfigRoute(deps: PetRouteDeps, input: RouteInput): Pr
+   return methodNotAllowed();
+ }
+ 
+-/** 白名单重建用户层后写盘，响应体是保存后的成品聚合。 */
++/**
++ * 白名单重建用户层后通过唯一宿主能力原子写盘。
++ * @param deps 配置路由依赖。
++ * @param input 当前请求。
++ * @returns 保存后的聚合或失败结论。
++ */
+ async function saveUserLayer(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult> {
+   const { configPaths, ctx, requestRestart, userConfigPath, userRoot } = deps;
+   let parsed: unknown;
+@@ -60,7 +65,8 @@ async function saveUserLayer(deps: PetRouteDeps, input: RouteInput): Promise<Rou
+       });
+     }
+     await mkdir(userRoot, { recursive: true });
+-    await writeFile(userConfigPath, JSON.stringify(clean, null, 2), 'utf8');
++    if (ctx.caiPetStorage) await ctx.caiPetStorage.writeTextAtomic(userConfigPath, JSON.stringify(clean, null, 2));
++    else await writeFile(userConfigPath, JSON.stringify(clean, null, 2), 'utf8');
+     void requestRestart(); // display/size 等可能变化：重解析桌面宠物并重启 Helper（异步，不阻塞保存响应）
+     // 响应体 = 保存后的成品聚合（与 GET /config 同一份，字段已填满）：设置页直接交给
+     // flattenConfigPets 拍平渲染，客户端的条目级字段只有这一处填充。
+@@ -76,11 +82,14 @@ async function saveUserLayer(deps: PetRouteDeps, input: RouteInput): Promise<Rou
+  *
+  * 既是「恢复默认」（合并结果 = 内置默认），又给用户留下一份可直接编辑的完整配置，
+  * 不必再自己从包内复制一份（见 ../config 的 syncUserConfigFromDefault）。
++ * @param deps 配置路径与重启依赖。
++ * @returns 同步后的聚合或失败结论。
+  */
+-function syncFromDefault(deps: PetRouteDeps): RouteResult {
++async function syncFromDefault(deps: PetRouteDeps): Promise<RouteResult> {
+   const { configPaths, requestRestart } = deps;
+   try {
+-    syncUserConfigFromDefault(configPaths);
++    if (deps.ctx.caiPetStorage) await deps.ctx.caiPetStorage.writeTextAtomic(configPaths.userFile, await readFile(configPaths.defaultFile, 'utf8'));
++    else syncUserConfigFromDefault(configPaths);
+   } catch (e) {
+     // 默认文件缺失 / 用户目录不可写：显式失败，绝不静默留下半个配置文件
+     return failResult('generate-error', e instanceof Error ? e.message : String(e));
+diff --git a/src/host/routes/config/display.ts b/src/host/routes/config/display.ts
+index b9b7e0b9..5245e7c3 100644
+--- a/src/host/routes/config/display.ts
++++ b/src/host/routes/config/display.ts
+@@ -18,6 +18,9 @@ import { failResult, invalidJson, methodNotAllowed, okResult } from '../result.t
+  *
+  * 失败一律 200 + 失败实体：缺 id / display 非法 / 宠物不存在 / 写盘失败都是业务结论；
+  * 方法不对与 JSON 坏了发生在业务之前，由协议构造器给真实状态码。
++ * @param deps 配置与宿主存储依赖。
++ * @param input 当前请求。
++ * @returns 保存后的聚合或失败结论。
+  */
+ export async function setPetDisplay(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult> {
+   if (input.method !== 'POST') return methodNotAllowed();
+@@ -57,7 +60,8 @@ export async function setPetDisplay(deps: PetRouteDeps, input: RouteInput): Prom
+   if (!clean) return failResult('bad-request', '宠物配置非法');
+   try {
+     await mkdir(layer.dir, { recursive: true });
+-    await writeFile(layer.path, JSON.stringify(clean, null, 2), 'utf8');
++    if (deps.ctx.caiPetStorage) await deps.ctx.caiPetStorage.writeTextAtomic(layer.path, JSON.stringify(clean, null, 2));
++    else await writeFile(layer.path, JSON.stringify(clean, null, 2), 'utf8');
+   } catch (e) {
+     return failResult('generate-error', e instanceof Error ? e.message : String(e));
+   }
+diff --git a/src/host/routes/config/entry.ts b/src/host/routes/config/entry.ts
+index 353b9112..e5486046 100644
+--- a/src/host/routes/config/entry.ts
++++ b/src/host/routes/config/entry.ts
+@@ -89,7 +89,8 @@ export async function savePetLayer(deps: PetRouteDeps, input: RouteInput): Promi
+   if (conflicts.length > 0) return failResult('bad-request', '宠物 id 与其它种类冲突：' + conflicts.join('、'));
+   try {
+     await mkdir(layer.dir, { recursive: true });
+-    await writeFile(layer.path, JSON.stringify(clean, null, 2), 'utf8');
++    if (deps.ctx.caiPetStorage) await deps.ctx.caiPetStorage.writeTextAtomic(layer.path, JSON.stringify(clean, null, 2));
++    else await writeFile(layer.path, JSON.stringify(clean, null, 2), 'utf8');
+   } catch (e) {
+     return failResult('generate-error', e instanceof Error ? e.message : String(e));
+   }
+diff --git a/src/host/plugin/chat-memory.ts b/src/host/plugin/chat-memory.ts
+index 227d34c3..0fc5d78f 100644
+--- a/src/host/plugin/chat-memory.ts
++++ b/src/host/plugin/chat-memory.ts
+@@ -76,13 +76,25 @@ export function createChatMemory(deps: ChatMemoryInput) {
+     }
+   };
+ 
++  /**
++   * 原子替换完整记忆，调用者已持有唯一记忆事务。
++   * @param mem 完整记忆树。
++   * @returns 保存完成的 Promise。
++   * @throws 原子保存失败时抛错，旧记忆保留。
++   */
+   const writeMemory = async (mem: Record<string, Record<string, { messages: ChatMemoryMessage[] }>>): Promise<void> => {
+     await mkdir(userRoot, { recursive: true });
+-    await writeFile(memoryPath, JSON.stringify(mem, null, 2), 'utf8');
++    if (ctx.caiPetStorage) await ctx.caiPetStorage.writeTextAtomic(memoryPath, JSON.stringify(mem, null, 2));
++    else await writeFile(memoryPath, JSON.stringify(mem, null, 2), 'utf8');
+   };
+ 
+-  /** 把一次读写封进串行队列（同进程内防交错），返回 fn 的结果 */
++  /**
++   * 将全部记忆读改写委托唯一队列，不阻塞独立配置队列。
++   * @param fn 当前记忆事务。
++   * @returns 当前事务结果。
++   */
+   const withMemoryLock = <T>(fn: () => Promise<T>): Promise<T> => {
++    if (ctx.caiPetStorage) return ctx.caiPetStorage.runMemoryTransaction(fn);
+     const run = chatQueue.then(fn, fn);
+     chatQueue = run.then(
+       () => undefined,
+diff --git a/src/host/config/save.ts b/src/host/config/save.ts
+index 8e30caf7..cb58700c 100644
+--- a/src/host/config/save.ts
++++ b/src/host/config/save.ts
+@@ -18,6 +18,9 @@ import { fontValid, modelSelectionValid, physicsValid, topFieldValid } from './v
+  * 非白名单顶层字段（whisperPrompt、eventsRefreshSec、memes 等）从 existing 原样透传保留——
+  * 用户手动编辑的精调配置不会被设置页保存抹掉；白名单字段也只在请求体真的传了时才算白名单。
+  * 非法 → 返回 null，由路由回 200 + 失败实体。与读取分离：文件宠物永不回写。
++ * @param raw 请求的可编辑配置。
++ * @param existing 当前层原始配置，用于保留既有未知字段。
++ * @returns 白名单配置或非法输入时的 null。
+  */
+ export function saveUserConfig(
+   raw: unknown,
+@@ -27,6 +30,7 @@ export function saveUserConfig(
+   const arr = Array.isArray(o.pets) ? o.pets : null;
+   if (!arr || !arr.length) return null;
+   const out: unknown[] = [];
++  const editablePetKeys = new Set(['id', 'name', 'size', 'sizePercent', 'balanceEnabled', 'whisperEnabled', 'workStatusEnabled', 'fixedEnabled', 'display', 'position', 'whisperPrompt']);
+   const seenIds = new Set<string>();
+   for (const p of arr) {
+     if (!p || typeof p !== 'object') return null;
+@@ -73,7 +77,14 @@ export function saveUserConfig(
+     const rawPersona = pp.whisperPrompt;
+     if (rawPersona !== undefined && rawPersona !== null && typeof rawPersona !== 'string') return null;
+     const persona = typeof rawPersona === 'string' ? rawPersona.trim() : '';
++    // 只从同 ID 的旧实例保留未知键，不接受请求新增的任意字段。
++    const retained: Record<string, unknown> = Object.create(null);
++    for (const previous of Array.isArray(existing?.pets) ? existing.pets : []) {
++      if (!previous || typeof previous !== 'object' || (previous as Record<string, unknown>).id !== id) continue;
++      for (const key of Object.keys(previous)) if (!editablePetKeys.has(key)) retained[key] = (previous as Record<string, unknown>)[key];
++    }
+     const pet: Record<string, unknown> = {
++      ...retained,
+       id,
+       name,
+       size,
+diff --git a/src/standalone/settings-page/script/core.ts b/src/standalone/settings-page/script/core.ts
+index dc77a2b1..b1f67c9b 100644
+--- a/src/standalone/settings-page/script/core.ts
++++ b/src/standalone/settings-page/script/core.ts
+@@ -43,6 +43,7 @@ const CORNERS = ${JSON.stringify(consts.corners)};
+ const FALLBACK_PHYSICS = ${JSON.stringify(consts.physics)};
+ const FALLBACK_FONT = ${JSON.stringify(consts.font)};
+ const FALLBACK_INTERVAL_SEC = 300;
++let configEtag = '';
+ const state = { config: null, meta: null, globals: null, pets: {}, prompts: {}, entry: 'main', petIndex: 0, dirty: false };
+ 
+ function byId(id) {
+@@ -85,14 +86,24 @@ function markDirty(value) {
+   if (badge) badge.hidden = !value;
+ }
+ 
++/**
++ * 使用当前草稿的配置版本请求服务，冲突不推进草稿版本。
++ * @param method 请求方法。
++ * @param path 相对路径。
++ * @param body 可选正文。
++ * @returns 已解析响应。
++ * @throws 协议、权限或版本冲突时抛错。
++ */
+ async function callApi(method, path, body) {
++  const configPath = path.split('?')[0];
++  const tracksConfig = configPath === '/config' || configPath === '/pet-config' || configPath === '/pet-display';
++  const headers = body ? { 'X-DSH-Pet-Token': TOKEN, 'Content-Type': 'application/json' } : { 'X-DSH-Pet-Token': TOKEN };
++  if (tracksConfig && method !== 'GET' && configEtag) headers['If-Match'] = configEtag;
+   const response = await fetch(API + path, {
+     method: method,
+     credentials: 'same-origin',
+     cache: 'no-store',
+-    headers: body
+-      ? { 'X-DSH-Pet-Token': TOKEN, 'Content-Type': 'application/json' }
+-      : { 'X-DSH-Pet-Token': TOKEN },
++    headers: headers,
+     body: body ? JSON.stringify(body) : undefined,
+   });
+   const data = await response.json().catch(() => null);
+@@ -101,6 +112,7 @@ async function callApi(method, path, body) {
+     if (response.status === 429) throw new Error('保存过于频繁，请稍等一分钟再试。');
+     throw new Error((data && (data.message || data.error)) || '本机接口暂时无法处理请求');
+   }
++  if (tracksConfig && data && data.ok !== false) configEtag = response.headers.get('etag') || configEtag;
+   return data;
+ }
+ `;
+diff --git a/src/client/settings/config/http.ts b/src/client/settings/config/http.ts
+index f2cfc2af..b3fa186d 100644
+--- a/src/client/settings/config/http.ts
++++ b/src/client/settings/config/http.ts
+@@ -9,6 +9,15 @@ import type { FontConfig, ModelSelection, Pet, PhysicsParams } from '../../../sh
+ import type { ModelCatalogGroup } from '../picker/index.ts';
+ import type { MergedConfig } from './read.ts';
+ 
++let configEtag = '';
++/**
++ * 在当前设置页面读取版本后为保存提供条件请求头。
++ * @returns 配置保存请求头。
++ */
++function configHeaders(): Record<string, string> {
++  return { 'content-type': 'application/json', ...(configEtag ? { 'if-match': configEtag } : {}) };
++}
++
+ /** 配置文件路径与存储位置清单；宿主按平台推导，反推不出 `profile` 时为空串。 */
+ export interface ConfigMeta {
+   user: string;
+@@ -105,6 +114,7 @@ export async function loadConfig(signal?: AbortSignal): Promise<MergedConfig | n
+     const body = (await response.json()) as MergedConfig & { ok?: unknown };
+     // 业务失败也是 200：ok:false 不是成品配置，按读不到处理（否则会拿失败体去拍平）
+     if (body.ok === false) return null;
++    configEtag = response.headers.get('etag') || configEtag;
+     return body;
+   } catch {
+     return null;
+@@ -154,7 +164,7 @@ export async function saveConfig(body: Record<string, unknown>, force: boolean):
+   try {
+     const response = await fetch(ROUTE_PATH + '/config' + (force === true ? '?force=1' : ''), {
+       method: 'PUT',
+-      headers: { 'content-type': 'application/json' },
++      headers: configHeaders(),
+       body: JSON.stringify(body),
+     });
+     // 接口统一 200 + 实体：失败看体里的 ok/reason，状态码只兜传输层故障。
+@@ -172,6 +182,7 @@ export async function saveConfig(body: Record<string, unknown>, force: boolean):
+       return { kind: 'error' };
+     }
+     if (!response.ok) return { kind: 'error' };
++    configEtag = response.headers.get('etag') || configEtag;
+     return { kind: 'ok', merged: payload as MergedConfig };
+   } catch {
+     return { kind: 'error' };
+@@ -185,9 +196,12 @@ export async function saveConfig(body: Record<string, unknown>, force: boolean):
+  */
+ export async function syncConfig(): Promise<MergedConfig | null> {
+   try {
+-    const response = await fetch(ROUTE_PATH + '/config', { method: 'POST' });
++    const response = await fetch(ROUTE_PATH + '/config', { method: 'POST', headers: configHeaders() });
+     if (!response.ok) return null;
+-    return (await response.json()) as MergedConfig;
++    const body = (await response.json()) as MergedConfig & { ok?: unknown };
++    if (body.ok === false) return null;
++    configEtag = response.headers.get('etag') || configEtag;
++    return body;
+   } catch {
+     return null;
+   }
+@@ -210,7 +224,7 @@ export async function savePetLayer(entry: string, pets: readonly Pet[]): Promise
+   try {
+     const response = await fetch(ROUTE_PATH + '/pet-config', {
+       method: 'POST',
+-      headers: { 'content-type': 'application/json' },
++      headers: configHeaders(),
+       body: JSON.stringify({ entry, pets }),
+     });
+     const payload = (await response.json().catch(() => null)) as {
+@@ -226,6 +240,7 @@ export async function savePetLayer(entry: string, pets: readonly Pet[]): Promise
+       return { kind: 'error' };
+     }
+     if (!response.ok) return { kind: 'error' };
++    configEtag = response.headers.get('etag') || configEtag;
+     return { kind: 'ok', merged: payload as MergedConfig };
+   } catch {
+     return { kind: 'error' };

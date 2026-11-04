@@ -1,0 +1,26 @@
+# CAI integration patches
+
+- `src/host/helper/electron.ts`: `dshHomeDir()` requires
+  `CAI_DESKTOP_PET_HOME`. This prevents upstream `DSH_HOME` or `~/.dsh` fallback
+  from crossing CAI's isolated application-data boundary.
+- The executable upstream `runtime/electron-helper/main.js` is retained only
+  as source, excluded from generated resources. CAI owns app identity, window
+  lifetime, IPC authorization and shutdown.
+- `scripts/build-full-pet.mjs` in the host repository supplies the independent
+  host export entry and bundles the original standalone compatibility shims.
+
+- CAI defaults: built-in display name is 蓝色大肥鱼; initial surface is desktop.
+
+- CAI preload delivers only OS File paths through a guarded file-drop channel.
+
+## Ordered replay
+
+The source lock fixes five standard unified diffs in order:
+
+1. `0001-cai-defaults.patch`: built-in display name and initial desktop surface.
+2. `0002-isolated-home.patch`: host-owned isolated data directory.
+3. `0003-os-file-drop.patch`: guarded delivery of real OS File paths.
+4. `0004-automatic-generation-gate.patch`: queued whisper, sleep-talk and every model retry consult the host generation epoch. Explicit chat/manual requests stay independent; stale autonomous results are discarded.
+5. `0005-unified-storage.patch`: configuration and memory each use one host queue and atomic writer; legacy settings retain their draft ETag and send If-Match, stale writes return 412. Existing unknown instance fields survive only from the same prior ID, while known clearing semantics remain unchanged.
+
+The optional host capabilities preserve original DSH behavior when absent. Raw vendor bytes remain unchanged. Both original and final patched digests are checked; applying a patch alone is not compatibility evidence. Tests are under `tests/scripts/desktopPetUpstream.test.ts`, `tests/main/desktopPetStorage*.test.ts` and source Electron E2E.

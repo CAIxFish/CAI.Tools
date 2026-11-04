@@ -1,0 +1,2763 @@
+{
+  "repository": "https://github.com/PC2005-cloud/dsh-pet",
+  "revision": "86d9a9341c874c8155e7b90687374783fb37f910",
+  "codeLicense": "MIT",
+  "assetLicense": "Non-commercial; character CC BY-NC-SA 4.0; see NOTICE.md",
+  "files": [
+    {
+      "file": "assets/config.jsonc",
+      "bytes": 35468,
+      "sha256": "cdd1b4758a5c5d456a358b277c5c69eb50de58d9d3faa38738c1cd03048f2f7f"
+    },
+    {
+      "file": "assets/fonts/上首软糖体.ttf",
+      "bytes": 4083908,
+      "sha256": "5f5099a065b5eb3ba55e9bd293af7707fdbd7858bf99d9381b7c6319445c2e62"
+    },
+    {
+      "file": "assets/logo.png",
+      "bytes": 25058,
+      "sha256": "fc73bbee8bca13b40ede3ec42af1a827f705ab6dd76b7eaaad489650e0848560"
+    },
+    {
+      "file": "assets/memes/Ciallo.png",
+      "bytes": 160895,
+      "sha256": "8cc22d31effa951f6a9e6cbf26ec98c762b86f8569fa81d58e0b10c99db112b3"
+    },
+    {
+      "file": "assets/memes/token给妈妈保管.png",
+      "bytes": 163283,
+      "sha256": "1ff2f370be90545ebcb84e718353070d078ec78d1cbb204785f3d7d24d86327d"
+    },
+    {
+      "file": "assets/memes/假如给我三天多模态.png",
+      "bytes": 220102,
+      "sha256": "8d25880a3f2c546dc4fb57e96954b16cdc254a0faf8945411d9af8f0025b19e7"
+    },
+    {
+      "file": "assets/memes/先养着吧.png",
+      "bytes": 166797,
+      "sha256": "74d5ec30a583b9126af1246d41de5d5b23a20c45dc4464e64cb1fa090d869f05"
+    },
+    {
+      "file": "assets/memes/厉害了我的鲸.png",
+      "bytes": 180872,
+      "sha256": "30617cca18b9f3be4045dd68ba0c98600c319b68ea755ee7008d8959ff28347e"
+    },
+    {
+      "file": "assets/memes/压力一只大肥鱼.png",
+      "bytes": 197054,
+      "sha256": "748d4c2664c6dc40380e883f9ec713a7c2a4fb410401d639111ae3cdbed15819"
+    },
+    {
+      "file": "assets/memes/可爱.png",
+      "bytes": 166125,
+      "sha256": "4ac8a61a368d9ee43e58ca5f16db73dd9124ebb7d8ca2fd0486f2f969789dae5"
+    },
+    {
+      "file": "assets/memes/吃白饭的大肥鱼.png",
+      "bytes": 242557,
+      "sha256": "2d3a5f07684cee0da30a2b5717dd9a1f226da21b98ca1900097617e5de374428"
+    },
+    {
+      "file": "assets/memes/吃饱饱摸肚子.png",
+      "bytes": 145500,
+      "sha256": "128afd60aef0c610261271806beb6df2dedd33f159d3cc65676a2f6fed613585"
+    },
+    {
+      "file": "assets/memes/哦鲸鲸.png",
+      "bytes": 107978,
+      "sha256": "96d954bd3f9d60e77273643a96b6c2a5c4680ed4d6a4b3f1fe087189cd8fdd8a"
+    },
+    {
+      "file": "assets/memes/哪来的电脑病毒.png",
+      "bytes": 130669,
+      "sha256": "aea1b932b1bdd7d2c35e9fdd2a72ed944d42ad1dfb2608fc600924511e11bea0"
+    },
+    {
+      "file": "assets/memes/大师这个区是什么意思.png",
+      "bytes": 179969,
+      "sha256": "51f1d36d7b78c2726df8a26d20f34447ecd1280232bd285ce2c985ebd5e87723"
+    },
+    {
+      "file": "assets/memes/大烧货.png",
+      "bytes": 127882,
+      "sha256": "9e6f7147e961ab45b7271dcae0b1d10e67bc76df62449f2165aab7d0d2fe3249"
+    },
+    {
+      "file": "assets/memes/大的药来了.png",
+      "bytes": 212012,
+      "sha256": "ae314fdb1f0c6904bc286d6436750f2a04981e74437b9a234eff0f627a904b48"
+    },
+    {
+      "file": "assets/memes/大的要来啦.png",
+      "bytes": 162265,
+      "sha256": "253ae478c398ff3238170547033e7b477e2e5eae2400221bbed5ac2064ef1d80"
+    },
+    {
+      "file": "assets/memes/完蛋了把黄油删了.png",
+      "bytes": 170812,
+      "sha256": "bbd70ca8b0e7301f5bb6a326109ab86560a154782bce0769b28de29a4e79dbbf"
+    },
+    {
+      "file": "assets/memes/就一碗.png",
+      "bytes": 189025,
+      "sha256": "f01520b68b5526814adb9ee3d10e87f5f0ab76c9cea8159c28c09497194340ce"
+    },
+    {
+      "file": "assets/memes/就骚了怎么滴吧.png",
+      "bytes": 173093,
+      "sha256": "8edbcd5583971bc448c6a19f65d1ef3b47c565e039806ea9bd27e5bcdc540ed3"
+    },
+    {
+      "file": "assets/memes/我不更新你们用什么.png",
+      "bytes": 163758,
+      "sha256": "a71b82c49a5aa30e6026af60ac912171e28200ea961df71784497c59df76e277"
+    },
+    {
+      "file": "assets/memes/死掉了.png",
+      "bytes": 176876,
+      "sha256": "b042ac22e84ba1a1ffffd7ec246b53d40d1db3dc4c19d3443d63f243af14b25b"
+    },
+    {
+      "file": "assets/memes/深度睡眠.png",
+      "bytes": 133276,
+      "sha256": "c250e326c62c270cd04efc6f61013dff65b16f5be5d5d06cc1751a59443c155d"
+    },
+    {
+      "file": "assets/memes/电死你.png",
+      "bytes": 273358,
+      "sha256": "b0edc4eccf8f93acb8a2d885030994667431373674a3f81c755020ad5c7b5f22"
+    },
+    {
+      "file": "assets/memes/要不直接骂他.png",
+      "bytes": 201577,
+      "sha256": "4bb9aff0cd35b1f2a2cec1c09f285263524498dda5bac6b64ed006444996cee4"
+    },
+    {
+      "file": "assets/memes/誓死践行开源精神.png",
+      "bytes": 161668,
+      "sha256": "96d02fcef0801d2fc04d2c9d8c336b053842f3e949d81ebf97bf438741ced840"
+    },
+    {
+      "file": "assets/memes/除了调情没啥用.png",
+      "bytes": 172423,
+      "sha256": "a42585f22cf470ecaea1c465170ff1bee4eeb45a7ed92331b78533cb8b768a48"
+    },
+    {
+      "file": "assets/memes/鱼片有资源吗.png",
+      "bytes": 214868,
+      "sha256": "414a57b1fa5d73111612ead35d596adb01eb284f8ab44038a252a65a209dbced"
+    },
+    {
+      "file": "assets/memes/黎曼猜想没证明喵.png",
+      "bytes": 259701,
+      "sha256": "651c398bb997354ef027f71d593099bbed712dbc7f9c3fc4607a1173edd3b6b9"
+    },
+    {
+      "file": "assets/pic/cursor-grab.png",
+      "bytes": 303,
+      "sha256": "440fc673beedd7450c913741f09ad874e5daf902d5b067775f8a8a72c2783a8c"
+    },
+    {
+      "file": "assets/pic/cursor-grabbing.png",
+      "bytes": 276,
+      "sha256": "77465d8055cf8f5ee18a1fd7fd173118fe82d33a63bc4a3e0efd7e7e25dbd3ef"
+    },
+    {
+      "file": "assets/pic/notify-approval.png",
+      "bytes": 42815,
+      "sha256": "02cbcc01865d696a6ee0917b8db0057bba11c0761e066874f9932f5980637f24"
+    },
+    {
+      "file": "assets/pic/notify-done.png",
+      "bytes": 43283,
+      "sha256": "72a00d121871a0531cf55ce05639f49ef5d08c979be444bd32d1c1519c2d3b13"
+    },
+    {
+      "file": "assets/pic/notify-error.png",
+      "bytes": 45840,
+      "sha256": "193eca2e34140ab1d6fb3b7736cade720d7599762e3cee3cdd817aedd3ee1074"
+    },
+    {
+      "file": "assets/pic/notify-question.png",
+      "bytes": 46758,
+      "sha256": "c0e0f92e70a42d40fc5e8f8089954e93fbc68df19fd394a68d16de295d099775"
+    },
+    {
+      "file": "assets/pic/notify-test.png",
+      "bytes": 40188,
+      "sha256": "8677e74c67b460ee015d689ac2f94ca9075608998fa2d57f6d83ef5db7ebcad4"
+    },
+    {
+      "file": "assets/pic/notify-truncated.png",
+      "bytes": 44939,
+      "sha256": "4bb6cf8d920ab88230441f085b8979d5a49e7afb24afc18fcedf1c8550afe490"
+    },
+    {
+      "file": "assets/sound/click-duck.wav",
+      "bytes": 30514,
+      "sha256": "f1dafe05dfaa696b190e127800c48513e192d3efb521c246d1eaf86a4589b617"
+    },
+    {
+      "file": "assets/webm/三球抛接.webm",
+      "bytes": 549316,
+      "sha256": "a64c08a4b7e5c3549616faf9dcd418e17f156b4b72d906646e4d57067df70d23"
+    },
+    {
+      "file": "assets/webm/下五子棋.webm",
+      "bytes": 514704,
+      "sha256": "0802b6b808f44846b3d194a857fb0ffd38bdea2d7cdb91c9e5e6f311e44f1953"
+    },
+    {
+      "file": "assets/webm/东张西望.webm",
+      "bytes": 427005,
+      "sha256": "a20ed02ccc5e72075a3ca83fabb57d9aac5ded699f52d00ec6de72069799fcd5"
+    },
+    {
+      "file": "assets/webm/中秋赏月吃月饼.webm",
+      "bytes": 512341,
+      "sha256": "3f64003262d3f129470721495695ecd231795d859693a748914c02c6e3883a3a"
+    },
+    {
+      "file": "assets/webm/优雅女仆舞.webm",
+      "bytes": 578915,
+      "sha256": "74209c4c668545ab1e2366e0d1c0709b7bea0312eeba7e89b553d5b977bfe649"
+    },
+    {
+      "file": "assets/webm/余额-分文不剩.webm",
+      "bytes": 490318,
+      "sha256": "b232349bdbd962bad7f3a15cfce539c6fadadfd0a286b7f03b03e59cf7aca7a8"
+    },
+    {
+      "file": "assets/webm/余额-数金皱眉.webm",
+      "bytes": 319065,
+      "sha256": "94a7e0ee8e1012aadec33492301c893c2d1c5df7e36049dbada8c4a264bf1810"
+    },
+    {
+      "file": "assets/webm/余额-袋空如洗.webm",
+      "bytes": 383104,
+      "sha256": "3db780bbc96bb362ced36078fecacfb63b9d292c06b533cfb61797adb553a7f8"
+    },
+    {
+      "file": "assets/webm/余额-金袋叮当.webm",
+      "bytes": 530955,
+      "sha256": "6fda0c4ae013cf7906afa1cb846717d097db576343dab11006f14ca5c7a9a34f"
+    },
+    {
+      "file": "assets/webm/余额-钱袋如常.webm",
+      "bytes": 387407,
+      "sha256": "f6cb9aa1c829fcbc62478dbddd0e0fcd7beb47433cea751d18b81ccccbec95d3"
+    },
+    {
+      "file": "assets/webm/余额-钱袋满溢.webm",
+      "bytes": 622258,
+      "sha256": "dddd6ffc4e763b77360e49c0ccee0987a43c3d253a23e3133c334aabb598b362"
+    },
+    {
+      "file": "assets/webm/偷吃零食被抓住.webm",
+      "bytes": 432201,
+      "sha256": "c3b783351ad38fdd931e80b188ecb12d273f21e4794aed2c41f267bdb75ff897"
+    },
+    {
+      "file": "assets/webm/写代码.webm",
+      "bytes": 383960,
+      "sha256": "0441287737cdbb993ce90dfa74c67ea4ea3549d8c8ea98946604668464589ed7"
+    },
+    {
+      "file": "assets/webm/写福字.webm",
+      "bytes": 500314,
+      "sha256": "7841a47a6997bb7c90d81671d524c44b1afc87ca2e8fceb17d06d99003a67181"
+    },
+    {
+      "file": "assets/webm/凭空生花.webm",
+      "bytes": 620252,
+      "sha256": "d1c336bc54c57a282bec180859c7b7b58912b70b5bca7b2f49495cd30cc7d5d6"
+    },
+    {
+      "file": "assets/webm/动物环绕.webm",
+      "bytes": 981435,
+      "sha256": "814d41e7d619f9a61f38e5494a0cfd703f8bcfd829a14fa921e1c59acf3ce872"
+    },
+    {
+      "file": "assets/webm/原地专心玩魔方.webm",
+      "bytes": 442948,
+      "sha256": "ad54da175ba86b19a84b73b3169fb418b2df016560bb274283f200aca351e712"
+    },
+    {
+      "file": "assets/webm/原地小憩沉眠.webm",
+      "bytes": 433769,
+      "sha256": "31d4a6b36a29b2a4fe097384173d3bbeb3fa2f40f526b13191791456bf7507a1"
+    },
+    {
+      "file": "assets/webm/原地左转奔跑.webm",
+      "bytes": 614526,
+      "sha256": "79882aedd7b77caaacce1a34dece68e2f001a3dbfa5f9d049c1ce2fc04518d52"
+    },
+    {
+      "file": "assets/webm/原地敲击桌面互动.webm",
+      "bytes": 403033,
+      "sha256": "a40f481e89abcc726c89f30b01d085ca8c17a090e71facdd5e7f747e771093eb"
+    },
+    {
+      "file": "assets/webm/原地漂浮踏步.webm",
+      "bytes": 591446,
+      "sha256": "7dee1c14672f1f99bebe5e6f1a52d6664b851ed95f9958ac6c12b753a5e5cc81"
+    },
+    {
+      "file": "assets/webm/原地跳跃抓碎头顶物品.webm",
+      "bytes": 619282,
+      "sha256": "ccb906c677c7b739eb0dbf5307160e66583562c2a6caec72a9d3d14a202fcccd"
+    },
+    {
+      "file": "assets/webm/原地蹲下玩玩具汽车.webm",
+      "bytes": 505114,
+      "sha256": "3ec9978ce3663d9bc4bfe5f5223f0a4e3d9ea6fcd0a6acdbaa802e0cfba36bf2"
+    },
+    {
+      "file": "assets/webm/原地重力下蹲压缩.webm",
+      "bytes": 215047,
+      "sha256": "1c8972478a7f347818165db62b468f1624ec11d0862f38aec3078e3870831d24"
+    },
+    {
+      "file": "assets/webm/变鸽子.webm",
+      "bytes": 509462,
+      "sha256": "796eba8ebe705e9339035e533e4f913fb8b9810432dcd6e7ae4fc1602e9ce3cf"
+    },
+    {
+      "file": "assets/webm/可爱宅舞.webm",
+      "bytes": 576307,
+      "sha256": "4f737e44ea67c20368bdce474b951902c87c37991fb0750da8ed7794df6ec55c"
+    },
+    {
+      "file": "assets/webm/吃Token.webm",
+      "bytes": 574754,
+      "sha256": "d46ef798fb189cd7652f63d03a35e6f314e5a598b4a65f76202ec95852eb719c"
+    },
+    {
+      "file": "assets/webm/吃冰淇淋融化.webm",
+      "bytes": 509816,
+      "sha256": "17d73682926d6ce4203ad12d9049527e604d448bcc5c82ac5b12950b4ceb0447"
+    },
+    {
+      "file": "assets/webm/吃午餐.webm",
+      "bytes": 495122,
+      "sha256": "e48a70e61d93195c611c2d4041be32a26a114f78c835ff6b2345459ae39a90ce"
+    },
+    {
+      "file": "assets/webm/吃大闸蟹.webm",
+      "bytes": 545299,
+      "sha256": "fbd0f445c15fda1f827e6eb485270ddf9025ac29b3edcac28a5eff7d9aa80f46"
+    },
+    {
+      "file": "assets/webm/吃年糕.webm",
+      "bytes": 451257,
+      "sha256": "ba0c86988687801a5b19d055d728bb182c8a95a0bdd7071dea16b83c1162135c"
+    },
+    {
+      "file": "assets/webm/吃早餐.webm",
+      "bytes": 441484,
+      "sha256": "893b61587aeda8ca146e32b596b00903461aab04684a146d84b31965968d60e4"
+    },
+    {
+      "file": "assets/webm/吃晚餐.webm",
+      "bytes": 741965,
+      "sha256": "8902602fb012c29d33392822ab534ed119a136610f6bc2e8c0c51d60afec673a"
+    },
+    {
+      "file": "assets/webm/吃汤圆.webm",
+      "bytes": 437152,
+      "sha256": "53a0f93612bb59c7279010f993a1101b033fc01df1998dd9874d8aea175afa6f"
+    },
+    {
+      "file": "assets/webm/吃白饭.webm",
+      "bytes": 459590,
+      "sha256": "b620413d6fa303a0ed9168dc71453c3bddc10141a0b7edeff87dc2e6e054d502"
+    },
+    {
+      "file": "assets/webm/吃粽子.webm",
+      "bytes": 446268,
+      "sha256": "f3af3217674427fdc5609bf50b170f69669c84cf229cd7b44261c00da7876ade"
+    },
+    {
+      "file": "assets/webm/吃糖葫芦.webm",
+      "bytes": 469809,
+      "sha256": "6900468dc166bfb90e1cfb73de9b41a08c62513483ce1300658340cf942be3cd"
+    },
+    {
+      "file": "assets/webm/吃腊八粥.webm",
+      "bytes": 460665,
+      "sha256": "f821527812875262cc0dda50fe023c603fc89ec566172777c6bff4fa45943011"
+    },
+    {
+      "file": "assets/webm/吃西瓜.webm",
+      "bytes": 482918,
+      "sha256": "0dd992fb7fb51d707d6589cb813a450437a2bd54046709f424a73353e2d7f78d"
+    },
+    {
+      "file": "assets/webm/吃重阳糕.webm",
+      "bytes": 468951,
+      "sha256": "d2b6b466fcb1ee689ae130680bf38311e9988d995879ca3b5b1d9aa0b5438058"
+    },
+    {
+      "file": "assets/webm/吃长寿面.webm",
+      "bytes": 489038,
+      "sha256": "2881e1cd4ca31fd56ca578ce2ee73d21222f0006f237c865d9b2dc1ebc436edd"
+    },
+    {
+      "file": "assets/webm/吃青团.webm",
+      "bytes": 377524,
+      "sha256": "0d99393dd64ddf0b1ec4ab4cf392c86092ab5edf58d12f5b72e325035da23606"
+    },
+    {
+      "file": "assets/webm/吃饺子.webm",
+      "bytes": 554828,
+      "sha256": "a607391c206cb2a1a977d72f318a6b5bfe95aee4da9b11c9de8724bd9981cc06"
+    },
+    {
+      "file": "assets/webm/吹气球.webm",
+      "bytes": 751040,
+      "sha256": "3258f91b2000d949ba38f34c1f161b0d5fa148ecffb5a95eb8a3e10b5df7fc87"
+    },
+    {
+      "file": "assets/webm/吹笛子.webm",
+      "bytes": 768350,
+      "sha256": "9c8b754a3256778cddd88fbb073b649d5b1d2e5f96e70231bc2c3bee06fa7c78"
+    },
+    {
+      "file": "assets/webm/哈欠连天.webm",
+      "bytes": 424352,
+      "sha256": "2b23372e1ff2bc2f9078c09740708c960d4ea021f9fc3cca294d9df11e393ec8"
+    },
+    {
+      "file": "assets/webm/堆雪人.webm",
+      "bytes": 519196,
+      "sha256": "478bdc31cc60e55e3efa139b81c7d8680a8cf83aca2304495e6da50a20a09cf5"
+    },
+    {
+      "file": "assets/webm/大口吃零食.webm",
+      "bytes": 806998,
+      "sha256": "fdacb534a828b0c669f22a54e8da9bb9b5d731e0132dd5ea946f7badc9229a39"
+    },
+    {
+      "file": "assets/webm/女仆屈膝礼仪.webm",
+      "bytes": 365712,
+      "sha256": "6536fb519ba73bbc338d30cf7286b14ffde1278b6d469c64573536dc0f896918"
+    },
+    {
+      "file": "assets/webm/小幅度原地360度旋转展示.webm",
+      "bytes": 585715,
+      "sha256": "9f1a927f63c73e3c35ee5f4d2eb58f4a46ac7eca2af69388f320d10cdef8d29c"
+    },
+    {
+      "file": "assets/webm/小提琴演奏.webm",
+      "bytes": 605350,
+      "sha256": "03816be0fcd499b63ed667e8b87c234094e64c59f1cd222455cf6a27ac832d1c"
+    },
+    {
+      "file": "assets/webm/工作状态-原地踱步张望.webm",
+      "bytes": 471725,
+      "sha256": "a56c17ef901fa531324a46a04def2381f65922d319ec83dadde34d2a4669e411"
+    },
+    {
+      "file": "assets/webm/工作状态-垂头叹气冒汗.webm",
+      "bytes": 198937,
+      "sha256": "ab00c844e62221905574b4c070e0d7b6fa14fb2afa1064c27a160f10e25f7196"
+    },
+    {
+      "file": "assets/webm/工作状态-忙碌点按.webm",
+      "bytes": 475613,
+      "sha256": "b5d702e0c04adb7b255ac702001c24da36c8bf95efc891f693f4976986ab2435"
+    },
+    {
+      "file": "assets/webm/工作状态-思考冒泡.webm",
+      "bytes": 408849,
+      "sha256": "b4a36cfa28ea5d7089e362a01972c6e880297c6dcd0d39f1994efd889a3c1be5"
+    },
+    {
+      "file": "assets/webm/工作状态-清点归档.webm",
+      "bytes": 362510,
+      "sha256": "8c84f58f3a9e7b912e1cbfd89f77eb3652053fc9b2844295c8440cb636305d3b"
+    },
+    {
+      "file": "assets/webm/工作状态-雀跃庆祝.webm",
+      "bytes": 488024,
+      "sha256": "3ff681051a0bb4f152d7535d64b7f3194c30298bf56d41e521216a278f135d3e"
+    },
+    {
+      "file": "assets/webm/待机呼吸休闲.webm",
+      "bytes": 441437,
+      "sha256": "deb965d05a85dacf5ff4a20faa757846f0d11679598c3ec578a5571487660395"
+    },
+    {
+      "file": "assets/webm/悠闲哼歌.webm",
+      "bytes": 584008,
+      "sha256": "358905afc2c81a9ed478bcf121a8f2f19276766b1d382d0067456bd57d1d7dbb"
+    },
+    {
+      "file": "assets/webm/扑克魔术.webm",
+      "bytes": 461997,
+      "sha256": "1d44a7624fb027e5f615c747014ab040ddc497f6bdbcb67194a23a53a5dba78c"
+    },
+    {
+      "file": "assets/webm/打瞌睡被惊醒.webm",
+      "bytes": 454028,
+      "sha256": "7e10c87cfcbd63b20b5a3787be71b0500381d54ea04a5ac0e9d99f59ed49a6d7"
+    },
+    {
+      "file": "assets/webm/抽陀螺.webm",
+      "bytes": 521068,
+      "sha256": "693689d7b4d02ae8cda53f8d580de5087287fc339360dd20909342f566e969ba"
+    },
+    {
+      "file": "assets/webm/拆礼物.webm",
+      "bytes": 517803,
+      "sha256": "6f781e7eac2b295417c80ff9468902280fdcf3ae5921d59977daa8dab537940c"
+    },
+    {
+      "file": "assets/webm/插茱萸赏菊.webm",
+      "bytes": 486358,
+      "sha256": "4e1ba56724da3663e2f5480001ab1141a82e8618c316e6e81e3dae84998452f3"
+    },
+    {
+      "file": "assets/webm/摇扇纳凉.webm",
+      "bytes": 510022,
+      "sha256": "87d4b9454692484e4809b45071751b2144fc82fd8696fafabb32e19af98350f2"
+    },
+    {
+      "file": "assets/webm/撸猫.webm",
+      "bytes": 348432,
+      "sha256": "068d84e944dfce17de1c5a2ee2a4bc391e2848dad88a7df4877ebf23cf38bcec"
+    },
+    {
+      "file": "assets/webm/收红包.webm",
+      "bytes": 472277,
+      "sha256": "a0e7a9a5997aff1357c76eeaaad7a01503c320f7017766dd5a42e643daa505c1"
+    },
+    {
+      "file": "assets/webm/放孔明灯.webm",
+      "bytes": 594144,
+      "sha256": "cc6540b4651f6603363dd326801921d6ba220ecaaf00828b42d248eb28beeb31"
+    },
+    {
+      "file": "assets/webm/放河灯.webm",
+      "bytes": 379124,
+      "sha256": "af744bed1ff20cc1b0492247add45f2b16433fde0b0897c31d6b0579429b788d"
+    },
+    {
+      "file": "assets/webm/放烟花.webm",
+      "bytes": 1330462,
+      "sha256": "539ac09ae29ed0a11bd828df096f3e72f606529b3c59e29a5fcf3b051779a4d0"
+    },
+    {
+      "file": "assets/webm/放风筝.webm",
+      "bytes": 770134,
+      "sha256": "9d9ac75871b1c70a77fc4aaa63dd24778d79cbf492c2c5df42167199c7dd2132"
+    },
+    {
+      "file": "assets/webm/整体换装试色.webm",
+      "bytes": 524724,
+      "sha256": "e8e599b12da7f3437c98425f6b192dd0c81a6b63bbba5e7927f53c22f757b094"
+    },
+    {
+      "file": "assets/webm/是啊，吃什么.webm",
+      "bytes": 588163,
+      "sha256": "94e1d69e05cc66cc1dc8bf6986efc51dfd71fe22fd34166f9efe7ca2d21c1e8c"
+    },
+    {
+      "file": "assets/webm/晨间刷牙.webm",
+      "bytes": 425460,
+      "sha256": "017e384e7e13732fb12428d024ef686e79df5b79bfab0d83faa7fa50653d1bc4"
+    },
+    {
+      "file": "assets/webm/涮火锅.webm",
+      "bytes": 466547,
+      "sha256": "f0b345c22cf2841137d215a7b9d50252b8be0ede64887e91fdc9bd09843e3c8f"
+    },
+    {
+      "file": "assets/webm/深度思考碎碎念.webm",
+      "bytes": 433031,
+      "sha256": "db66867cd1f5bf68b0638fe1f966d0fdf95d1573523e60c77aa8913706118e82"
+    },
+    {
+      "file": "assets/webm/点击回应-傲娇生气.webm",
+      "bytes": 392336,
+      "sha256": "6b7176b98408cb649d1d37b6a6222a21aa6b128187e3e0b2d18550d35ab81064"
+    },
+    {
+      "file": "assets/webm/点击回应-元气挥手.webm",
+      "bytes": 421669,
+      "sha256": "48cd729ccdcf746369942ea954d242e9afdd5643e1dac3827fa5e67450eb8776"
+    },
+    {
+      "file": "assets/webm/点击回应-害羞惊讶.webm",
+      "bytes": 538281,
+      "sha256": "a04968bbc46d1ebea07f81e5dabd93b0b67a9d07f1371e9887b33075134ad00d"
+    },
+    {
+      "file": "assets/webm/点击回应-开心跃动.webm",
+      "bytes": 538110,
+      "sha256": "86dcb0c3dd7b651de9c107e927d57a5c4224599101706dbdcc782fa48bcd0ad7"
+    },
+    {
+      "file": "assets/webm/点击回应-挠痒咯咯笑.webm",
+      "bytes": 425393,
+      "sha256": "f228279219f4084323ca1bfef1604f7c77bb3f505d45a8d1747b5ac3f9f2393b"
+    },
+    {
+      "file": "assets/webm/照镜子.webm",
+      "bytes": 504127,
+      "sha256": "13dc61c003e500d906b6526765072b7a78c0709491a397d4e70a88ec7ea63310"
+    },
+    {
+      "file": "assets/webm/玩水枪.webm",
+      "bytes": 523346,
+      "sha256": "448f732417ac4dcb6ca140cd3d73896aaea7f5dac2876a9a0f7c0776478d7128"
+    },
+    {
+      "file": "assets/webm/玩游戏气急败坏.webm",
+      "bytes": 525022,
+      "sha256": "8e406bc52cf2a20c9d288867367c4df7c45a5dc78443bc5c2fdc83835ac0b4c3"
+    },
+    {
+      "file": "assets/webm/用鲸鱼尾巴拍打地面.webm",
+      "bytes": 352213,
+      "sha256": "e3f92df2cf182fdcb109ad0a865689d66e0a0d10db14c1528e5b3cb2f0bf090d"
+    },
+    {
+      "file": "assets/webm/睡觉-开始.webm",
+      "bytes": 331611,
+      "sha256": "5352a208925e01e191c1529d07c61ae61bcda90d92f2b89549c25c949f207e11"
+    },
+    {
+      "file": "assets/webm/睡觉-循环.webm",
+      "bytes": 237002,
+      "sha256": "b49deb9b8dae4b83f84b6dc49efd41fdb654b05ad08ac6c5083977e17ef1122c"
+    },
+    {
+      "file": "assets/webm/睡觉-起来.webm",
+      "bytes": 379582,
+      "sha256": "a2a4832e546e7639782b74f998d8a6ebc2ec3b3b933c0bcc709487fb4d19ab46"
+    },
+    {
+      "file": "assets/webm/碎碎念-发呆碎碎念.webm",
+      "bytes": 326752,
+      "sha256": "02da8cc2194250ae9708b137a3deff43fed2ebd40a7aa4a033b6262c3485eb5b"
+    },
+    {
+      "file": "assets/webm/碎碎念-对屏碎碎念.webm",
+      "bytes": 364946,
+      "sha256": "fda85ca286e173b7cf868c91829c3445e55c395e0c788b6be310a855b9b37973"
+    },
+    {
+      "file": "assets/webm/碎碎念-擦桌碎碎念.webm",
+      "bytes": 350436,
+      "sha256": "bfb616a3e6ed7375826d8fd00b41b9476d2e4bd65e10abddfb98f04c734e30e6"
+    },
+    {
+      "file": "assets/webm/穿针乞巧.webm",
+      "bytes": 480887,
+      "sha256": "cf16647ec4cb5634e4ff022bfc139a2233cd8be82f2391472bc842f7014ddc90"
+    },
+    {
+      "file": "assets/webm/舞狮头.webm",
+      "bytes": 632110,
+      "sha256": "6d2006b4023d44087cf4c7dc055d1d8f2a8cec32e22610807a2dfea7bb0dc367"
+    },
+    {
+      "file": "assets/webm/荡秋千.webm",
+      "bytes": 644126,
+      "sha256": "f32ea98e9c04553ae39939cd76c469192ebc19d98b90ebf93ec4b88bf95b25c9"
+    },
+    {
+      "file": "assets/webm/萌化小幽灵.webm",
+      "bytes": 421990,
+      "sha256": "ac2012601d05bf7de7c7cced415b8793b0be3b7cfa569da06c2325f135f7e94f"
+    },
+    {
+      "file": "assets/webm/蓝鲸现世.webm",
+      "bytes": 482896,
+      "sha256": "ed72f0ede7c6cd9482d44aa31002214d461b833c456f3ea40a52c3a0ddc20230"
+    },
+    {
+      "file": "assets/webm/蝴蝶蜜蜂环绕头顶开花.webm",
+      "bytes": 852828,
+      "sha256": "fd286c78001fe57fc093c06a4b79ef077ade2dacd2a77e011d3f393f587707ec"
+    },
+    {
+      "file": "assets/webm/螃蟹走路.webm",
+      "bytes": 596902,
+      "sha256": "5696b0878be38cc450d6eaace837aef1c1b5834f1382bc6c11c2de582f284673"
+    },
+    {
+      "file": "assets/webm/被吓一跳.webm",
+      "bytes": 282771,
+      "sha256": "537dde496e0f776e775dec1bb7bfe3fbc5eebf89112469a1a910ad0433ccde66"
+    },
+    {
+      "file": "assets/webm/被落叶淹没.webm",
+      "bytes": 766832,
+      "sha256": "91fc8e3dbfcd24546bc30366beb120fb5de7823ed67986dd8032c9c1b29ff079"
+    },
+    {
+      "file": "assets/webm/被鼠标拖拽悬空反馈.webm",
+      "bytes": 464764,
+      "sha256": "31373a86026636eecc890db763760309360310eb095cf5575b13c9ca2a6cc80e"
+    },
+    {
+      "file": "assets/webm/装点圣诞树.webm",
+      "bytes": 818456,
+      "sha256": "25da448acdbba49c2d4b209d24053b6dd1b79e656273d1f3e659385dc2bc3759"
+    },
+    {
+      "file": "assets/webm/讨糖南瓜灯.webm",
+      "bytes": 483293,
+      "sha256": "9535d1a29f780aa2d78ffaabd7ee1765952bf34b2b380e9edc25dc6a3003070b"
+    },
+    {
+      "file": "assets/webm/超大伸懒腰.webm",
+      "bytes": 396987,
+      "sha256": "0ac66d918cc5efd49be1273c3830de73eae5f9bdcd5fcb968d1b2f9b487705ad"
+    },
+    {
+      "file": "assets/webm/踢毽子.webm",
+      "bytes": 531015,
+      "sha256": "68937b619a44e9ca7ccdfe77e5657f7a9bfa238beb33768378b6f254a16f3dbd"
+    },
+    {
+      "file": "assets/webm/轻快摇摆舞.webm",
+      "bytes": 542928,
+      "sha256": "c621d00e1b959b991df8fc420e409b569e768fad7f75d1fb489375d101fee630"
+    },
+    {
+      "file": "assets/webm/轻快记录.webm",
+      "bytes": 447726,
+      "sha256": "1da04162fed5cd52bd4a6a6027a6902f50bda0969d34465bc2d332cf3679bbd5"
+    },
+    {
+      "file": "assets/webm/骑木马.webm",
+      "bytes": 697580,
+      "sha256": "5f54a98ccac97eac000d799043411f4fc0732096dc51a2ad766552737578f313"
+    },
+    {
+      "file": "assets/webm/鲸鱼吐泡泡特效.webm",
+      "bytes": 452096,
+      "sha256": "d64d02059dc1602f7de5aa3135d381351363f021b2bceed47655db322cc71db3"
+    },
+    {
+      "file": "LICENSE",
+      "bytes": 1069,
+      "sha256": "22757dc9c895b2729a2fc684d227cadfb54d5af3dd300029926839e8c4e269ce"
+    },
+    {
+      "file": "package.json",
+      "bytes": 7257,
+      "sha256": "94d9f475bb33561a5d4ec2e39ed1b224665cae55db89a580be83592618a36448"
+    },
+    {
+      "file": "runtime/electron-helper/constants.js",
+      "bytes": 9005,
+      "sha256": "d4882c511395a1f4a9171a8ed3125d0c724718bc28d89801540797a0614f86f9"
+    },
+    {
+      "file": "runtime/electron-helper/desktop-geometry.js",
+      "bytes": 1629,
+      "sha256": "61cb545170ef2259f4e75e2b3006759de4eace61d07ea1b8f62621eb91e11e90"
+    },
+    {
+      "file": "runtime/electron-helper/dpi-linearization.js",
+      "bytes": 2388,
+      "sha256": "6ea137ae8d4fadfebadc2d89ffe298256a0d94b6b9591069628631aa8f9b2462"
+    },
+    {
+      "file": "runtime/electron-helper/events.js",
+      "bytes": 27347,
+      "sha256": "a4964ea9a3f48ed4bdc5bc1312050212631bbb5fe84ea33eca92cb032400bc30"
+    },
+    {
+      "file": "runtime/electron-helper/host-liveness.js",
+      "bytes": 1864,
+      "sha256": "ccbde1a267f08d184a7f2dabd7292a58f179a06f57c908dc15b02b8014ceaf07"
+    },
+    {
+      "file": "runtime/electron-helper/index.html",
+      "bytes": 12834,
+      "sha256": "350e5ffaa341abd4867575b119987a82738a12da386310a7d138c6296179651b"
+    },
+    {
+      "file": "runtime/electron-helper/main/bridge.js",
+      "bytes": 6599,
+      "sha256": "5e3bc10120e6351f93cef3b30bf22d0a91a153b0d5f7c47ea4dca52abaa57147"
+    },
+    {
+      "file": "runtime/electron-helper/main/displays.js",
+      "bytes": 2732,
+      "sha256": "9df4eb31c2467165d329282494f49fbef7f720c0b5c9458b5a2107bbf4506d4f"
+    },
+    {
+      "file": "runtime/electron-helper/main/dpi.js",
+      "bytes": 6400,
+      "sha256": "5ce7b29d835c0599ca2dabb6584586fc3e76dbd256baa90178d232c98a524fea"
+    },
+    {
+      "file": "runtime/electron-helper/main/ipc.js",
+      "bytes": 11247,
+      "sha256": "619c4be9b4ea4586f8b5016cb0ef498c99a87dce1d344c212c67123490cb494a"
+    },
+    {
+      "file": "runtime/electron-helper/main/smoke.js",
+      "bytes": 13434,
+      "sha256": "dbe978a4026a1cf09c5e35a8544163456a17a54e5e8d8388c0a8f02b16d37012"
+    },
+    {
+      "file": "runtime/electron-helper/main/tray.js",
+      "bytes": 7720,
+      "sha256": "e0f9436fe6db4d527419d3d657be7975c598972c928da08034043f4e99511edc"
+    },
+    {
+      "file": "runtime/electron-helper/main/user-data.js",
+      "bytes": 3055,
+      "sha256": "5e2468c427d83379c6f915d991aab859cd159c5662a9540dd54272ad55710509"
+    },
+    {
+      "file": "runtime/electron-helper/main/windows.js",
+      "bytes": 13892,
+      "sha256": "e2a08ca6114675ec41c36d2db401032174bd2895f1593a3108d98e745c70af9e"
+    },
+    {
+      "file": "runtime/electron-helper/main.js",
+      "bytes": 17633,
+      "sha256": "313485a4aead0eb178ac896c391dc1813413d75a93edbc820907eee6f0269411"
+    },
+    {
+      "file": "runtime/electron-helper/package.json",
+      "bytes": 185,
+      "sha256": "8cf1275c9a520d92c4e997b7e28074de9881c6394522c6ca15d0fc84cd8c7ca1"
+    },
+    {
+      "file": "runtime/electron-helper/pointer-target.js",
+      "bytes": 4710,
+      "sha256": "42216d7cd88ef1f361cf818cdad4b3a7a7e09db9fbf22e2640ca3e5fa04a1dba"
+    },
+    {
+      "file": "runtime/electron-helper/preload.js",
+      "bytes": 3923,
+      "sha256": "41a4d6cc4c8c99671dfd464302fd3eac7bd8f82396e7516b999b7af77bfdbf5b"
+    },
+    {
+      "file": "runtime/electron-helper/range.js",
+      "bytes": 1688,
+      "sha256": "b9c5536a05c9c85dac8abd31df4dbc1083aa888bc37fa6efc372bc1224794d3e"
+    },
+    {
+      "file": "runtime/electron-helper/renderer.js",
+      "bytes": 7937,
+      "sha256": "1eb1079abdad06d4c5597d63f48a37d7c562767ae6339718897f1c7555579a8e"
+    },
+    {
+      "file": "runtime/electron-helper/sprite/bubble.js",
+      "bytes": 12554,
+      "sha256": "67a8aec26b1742896c1dc71d2f8116c1dc059e28cade350f2029326e955cd012"
+    },
+    {
+      "file": "runtime/electron-helper/sprite/init.js",
+      "bytes": 17280,
+      "sha256": "7469ac0e0fa23a0574c1530121f296314069c4638f703eb33ed2980f66d6cadc"
+    },
+    {
+      "file": "runtime/electron-helper/sprite/input.js",
+      "bytes": 22114,
+      "sha256": "b05728340e01c03d1943439b32cc23b866729c28b6550abcb82a246f889dab49"
+    },
+    {
+      "file": "runtime/electron-helper/sprite/menu.js",
+      "bytes": 21167,
+      "sha256": "195470e6d905cb821c871a0449fc53fe6fcab4c4f2bd4ed69b4d23f037a8c10f"
+    },
+    {
+      "file": "runtime/electron-helper/sprite/motion.js",
+      "bytes": 14624,
+      "sha256": "a0e048886cd21123bf46989fb3a89c6059d2d4e12208d8c982588013095ace29"
+    },
+    {
+      "file": "runtime/electron-helper/sprite/playback.js",
+      "bytes": 21748,
+      "sha256": "bd1ec6492118ae9494c5ec6d0a178d2969461c995e82fc1af0c12906a2715c2f"
+    },
+    {
+      "file": "runtime/electron-helper/sprite.js",
+      "bytes": 14832,
+      "sha256": "3bc8a4738f8ccc8fdb89e8a3d60ec73ac20d39693d74b056547206eed04648e5"
+    },
+    {
+      "file": "runtime/electron-helper/taskbar-watchdog.js",
+      "bytes": 1604,
+      "sha256": "5a9a68b89abe54c8c8cef74654a45e5bac4491b9f8fa9f53a177cfc1d3846928"
+    },
+    {
+      "file": "runtime/electron-helper/topmost-watchdog.js",
+      "bytes": 2605,
+      "sha256": "71fd4976e79045ded009004f259feef1ef194543b973f0ff2b2f4aafcbfe3618"
+    },
+    {
+      "file": "runtime/electron-helper/tray-platform.js",
+      "bytes": 1019,
+      "sha256": "c5ba0d66439fb8ad4991b8b47613eb3a3d2d69d1dff7cd86a1e0b3bc92a24fff"
+    },
+    {
+      "file": "runtime/electron-helper/x11-pointer.js",
+      "bytes": 11448,
+      "sha256": "604ec86abc2b2f771daf817fd5bfc45e395b550e3c67da496f7a7c61a5c0d247"
+    },
+    {
+      "file": "src/app/desktop-auth.ts",
+      "bytes": 2743,
+      "sha256": "fc6a888451bfb08db91ccef73c97685a059e91550807bd49b7006a51fd87212e"
+    },
+    {
+      "file": "src/app/main.ts",
+      "bytes": 10984,
+      "sha256": "c56bc44446a33c15b5bcbd764ab3219ee59fb244858a3853878bda2f23b63818"
+    },
+    {
+      "file": "src/app/router.ts",
+      "bytes": 7482,
+      "sha256": "e49c55868f31dfd54bb52a5f1263cf7478fb81eb437af3313fde5f1f51b91602"
+    },
+    {
+      "file": "src/client/app-shortcut.ts",
+      "bytes": 6848,
+      "sha256": "77e67149975ea8e86d69f605b3744b2160a0ee7c4024a866e9067f90aafde720"
+    },
+    {
+      "file": "src/client/app.ts",
+      "bytes": 11886,
+      "sha256": "d72bece17ea307b599ad7eaef8cf6b99f9d39592f1939eef2bd3de0ce848f9de"
+    },
+    {
+      "file": "src/client/bubble.ts",
+      "bytes": 19443,
+      "sha256": "bf93a22689624110fde13e2c408920bd67bbc4c270ba93a66b3a4bc9a0d58a8b"
+    },
+    {
+      "file": "src/client/chat/actions.ts",
+      "bytes": 6690,
+      "sha256": "d16263044f45ae0325cf9d0313d982759928eb32ebfc462fafbb1aee1f215d07"
+    },
+    {
+      "file": "src/client/chat/api.ts",
+      "bytes": 15394,
+      "sha256": "c99096d236d89179eac886e45a49ec676ef077d16fd4e0a2024e2f1479ebfe29"
+    },
+    {
+      "file": "src/client/chat/effects.ts",
+      "bytes": 4251,
+      "sha256": "dce1e3becc80b163651c62152d09fb6aed5db485aea64bf0451c179ac75db97d"
+    },
+    {
+      "file": "src/client/chat/metrics.ts",
+      "bytes": 1481,
+      "sha256": "14bd493b26852fc2970e4bb0a139d29e6b6aa7171d2f0c7846b684a1d070e5e5"
+    },
+    {
+      "file": "src/client/chat/panel-css.ts",
+      "bytes": 15175,
+      "sha256": "1941a6e135828a087c5eb095ccdfe20355a19e677dcdf722ced14289b93cd402"
+    },
+    {
+      "file": "src/client/chat/panel.ts",
+      "bytes": 843,
+      "sha256": "987abbfb206acf8e13c6d55c084f9a4dde87c61c998ca2bcc84f54186fa73659"
+    },
+    {
+      "file": "src/client/chat/register.ts",
+      "bytes": 4811,
+      "sha256": "663f7832c04d4449bccaec485771f2ed3b17401061698ec0b2810056157f4203"
+    },
+    {
+      "file": "src/client/chat/runtime.ts",
+      "bytes": 1384,
+      "sha256": "bf9cb7de9ff359ded9ebd835b55dd4ea5c2ad7074ad6366359ffb31be961a965"
+    },
+    {
+      "file": "src/client/chat/shortcut.ts",
+      "bytes": 1847,
+      "sha256": "284dcbf906a0350d8ba01d6d9b2c515a5f4911509e3cd0ec507d263d86b4bb3d"
+    },
+    {
+      "file": "src/client/chat/stamp.ts",
+      "bytes": 1783,
+      "sha256": "b9779bb49e98f7677dd180b4fc65177da3f57d6d78d73d2059864965260d517a"
+    },
+    {
+      "file": "src/client/chat/state.ts",
+      "bytes": 6126,
+      "sha256": "dd21dc0d123c511174e1f0fe59fbbfe6076073368f2459152aff69691bf7d004"
+    },
+    {
+      "file": "src/client/chat/styles.ts",
+      "bytes": 1510,
+      "sha256": "385d50aab70033f8b32491c7cb232efdcbdfd36063384cdcb5f0a3bcdf58bc38"
+    },
+    {
+      "file": "src/client/chat/tooltip.ts",
+      "bytes": 3794,
+      "sha256": "93900580f61774d406dd4a920fc93e6da13f6f220538a6f3b063818ae17c90fa"
+    },
+    {
+      "file": "src/client/chat/types.ts",
+      "bytes": 5366,
+      "sha256": "342263775828cfa003cc12832f0a1b01cc6a6aa9888f9fafb93d67b1251964d1"
+    },
+    {
+      "file": "src/client/chat/view-message.ts",
+      "bytes": 10254,
+      "sha256": "a7c51c5b6bf475e41e4dca2e219af832ae5cfa11fe9c421f55c0a6ad064beedc"
+    },
+    {
+      "file": "src/client/chat/view-node.ts",
+      "bytes": 11152,
+      "sha256": "ccd47a5d458794f2b9efc3364d07a7b94014338a6384b0d25a8c959e1d3fe75c"
+    },
+    {
+      "file": "src/client/chat/view.ts",
+      "bytes": 5058,
+      "sha256": "16dcdeaadcd2bc256ccd3e5cc4f72f91f1b25c74779457d257bc8bf581f4804f"
+    },
+    {
+      "file": "src/client/command-faces.ts",
+      "bytes": 2939,
+      "sha256": "1a30fc3b3fc2d4f6d485b253c1f0fdb68b14d5db28ceace3a7bba37b3ccbbaed"
+    },
+    {
+      "file": "src/client/file-drop.ts",
+      "bytes": 4145,
+      "sha256": "c2d495877f866cb2ab8c37789e6d8dccaf44e9a34d5824df22d8fb84f780263f"
+    },
+    {
+      "file": "src/client/index.ts",
+      "bytes": 838,
+      "sha256": "9f6224fe5c80a9dc1602fedd5d9f31383094773023985030cf2ecf89bdc0de8a"
+    },
+    {
+      "file": "src/client/menu-service.ts",
+      "bytes": 3258,
+      "sha256": "ae8c5bff3c6a16d4263dfb772ca854e2ea83794af3bd22b096367b914a6bf406"
+    },
+    {
+      "file": "src/client/nav-icon.ts",
+      "bytes": 10188,
+      "sha256": "ffe74b975a2c7a49673a96152a642e305e54b7f2462ea0f89cc19d622f3513ce"
+    },
+    {
+      "file": "src/client/notify.ts",
+      "bytes": 9622,
+      "sha256": "22aefbbd29b179a6178b63c83b0492d453ec604b3fb8cf650539c163d803b57f"
+    },
+    {
+      "file": "src/client/pet/animation/animation.ts",
+      "bytes": 13061,
+      "sha256": "a732df1b07cf38496d976032b00ac2e3c513434d12f021c724bf074c6fa0a52a"
+    },
+    {
+      "file": "src/client/pet/animation/asset-loader.ts",
+      "bytes": 2583,
+      "sha256": "788117791940a92305e8638f25ebed631ac3bdf0731383d9cef92630b2cc4ae1"
+    },
+    {
+      "file": "src/client/pet/animation/assets.ts",
+      "bytes": 1393,
+      "sha256": "14a86736bedda597c9e6e4f84db99f819ec07f35cd6e8870dbb12d83cdf0fad4"
+    },
+    {
+      "file": "src/client/pet/animation/cues.ts",
+      "bytes": 2475,
+      "sha256": "2d8a9fc07c7f2e515a2558363963e24a430b019e115438851822cd7c261e269d"
+    },
+    {
+      "file": "src/client/pet/animation/media.ts",
+      "bytes": 2046,
+      "sha256": "9e482ea88e710423434ec751097d3702895671b48a34636aaea69ed6c3230ac8"
+    },
+    {
+      "file": "src/client/pet/animation/next-animation.ts",
+      "bytes": 2459,
+      "sha256": "d28c4b2c3b24558a998ab66a7fbe2fc4ceb924975f31e14a3355901d7cc3c052"
+    },
+    {
+      "file": "src/client/pet/card/animation-flow.ts",
+      "bytes": 9781,
+      "sha256": "adbe144cd80b6e666d98483a248536ad024f09b476a9142aebe42a87f9f001fa"
+    },
+    {
+      "file": "src/client/pet/card/animation.ts",
+      "bytes": 7693,
+      "sha256": "6c60e15068fb6dffd5629f3d188207797b22b07a01aa2ad69e4376d7497a52fa"
+    },
+    {
+      "file": "src/client/pet/card/bubble-slots.ts",
+      "bytes": 15090,
+      "sha256": "e17b4fbaba12e145b8fc53c85272e1879ca1ce05157d5dd2cc846c1d39e94aed"
+    },
+    {
+      "file": "src/client/pet/card/cue-effects.ts",
+      "bytes": 12278,
+      "sha256": "d73ec27217b2d232a9bd49a6feb51bdf87bd110cf137bab74051432aa8fb8dad"
+    },
+    {
+      "file": "src/client/pet/card/drag.ts",
+      "bytes": 5628,
+      "sha256": "205d4332a29b7e56b2bac09264cb40f5a15d1ace21b0ef73e96336cdb80cdf2f"
+    },
+    {
+      "file": "src/client/pet/card/entry.ts",
+      "bytes": 18478,
+      "sha256": "e72bff41ad407ced4c008bfa64fbb59c09abd925bbd358291674509081cd65ae"
+    },
+    {
+      "file": "src/client/pet/card/hub.ts",
+      "bytes": 2528,
+      "sha256": "7ad7bbca02fee3095ea5f190a2bf2c6b4349a2afe454c2ffdf624bac8a0517e6"
+    },
+    {
+      "file": "src/client/pet/card/live.ts",
+      "bytes": 1736,
+      "sha256": "c81e2cab5dbe0a7313b6ee4412bc25e4a4892e02cf5dc70465042f0b577b18ef"
+    },
+    {
+      "file": "src/client/pet/card/lock-freeze.ts",
+      "bytes": 4159,
+      "sha256": "570f0f139e8b128149621459b6e5e7c73cda19919ae6790276bb49e512b4e82b"
+    },
+    {
+      "file": "src/client/pet/card/motion.ts",
+      "bytes": 14740,
+      "sha256": "e8d804717bf4b3272ba7c0992ea21087fbc548c62f443273a7c12b8207345cba"
+    },
+    {
+      "file": "src/client/pet/card/open-chat.ts",
+      "bytes": 2677,
+      "sha256": "452d87eb55f9c68c7051ce46d463ed4fd63cadfde6b2d91fdeba1a808e955c8f"
+    },
+    {
+      "file": "src/client/pet/card/pet-card.ts",
+      "bytes": 1023,
+      "sha256": "27a072d7a0632430c033763fc4d4f93e41062a74be892bb6051aab11ec285dba"
+    },
+    {
+      "file": "src/client/pet/card/props.ts",
+      "bytes": 3120,
+      "sha256": "040ed4a015910489bb85f59c9848b1ae9099f4fb1f41ead5cc9b879b31ccd550"
+    },
+    {
+      "file": "src/client/pet/card/registry.ts",
+      "bytes": 3199,
+      "sha256": "3b18bcbf203613c1f1229a2d0e593bcbb7e50cbf086872e8c04c189c50b7b5fb"
+    },
+    {
+      "file": "src/client/pet/card/runtime.ts",
+      "bytes": 15512,
+      "sha256": "375dd4958d53a0db4a22d2162179e527b495c5652eb3c98b4e1b13cf2dbd7df2"
+    },
+    {
+      "file": "src/client/pet/card/shortcut.ts",
+      "bytes": 3797,
+      "sha256": "0607c8cda30b03ae08ced910287cadc4c94d49041197043c223f4b7016197711"
+    },
+    {
+      "file": "src/client/pet/card/sleep-machine.ts",
+      "bytes": 4350,
+      "sha256": "4112230bbc31b9d53b4d265a1e39ceef7114e661425052dc062b678803231949"
+    },
+    {
+      "file": "src/client/pet/card/state.ts",
+      "bytes": 5993,
+      "sha256": "9d32e934d867fbcaea023a2c8b74d3dd49c4f0b7c8487c7df74ee51d38183d40"
+    },
+    {
+      "file": "src/client/pet/card/view.ts",
+      "bytes": 5665,
+      "sha256": "88aa170b565741e4edf1ad0ce80236628146aa7983c2c9927c7c404cf7c80c45"
+    },
+    {
+      "file": "src/client/pet/click-sound.ts",
+      "bytes": 1733,
+      "sha256": "4ca6be7d03b772c2e0ae2681648917ab785e80109ad2ea8959111c115c178ac7"
+    },
+    {
+      "file": "src/client/pet/css.ts",
+      "bytes": 2716,
+      "sha256": "498dafeb89d75b480d9c90bdf9d1eef34627a70c4426a6b4a8fba9f88052673a"
+    },
+    {
+      "file": "src/client/pet/device-tilt.ts",
+      "bytes": 7925,
+      "sha256": "75c15caa6975d0720ae3f8a7997ea4d91ff96e4cd2e4b1682caa3230554b34a8"
+    },
+    {
+      "file": "src/client/pet/haptics.ts",
+      "bytes": 2969,
+      "sha256": "270870ebebb19ef21daad13eb2b0e2ff66ed996b4eee1d3917f492c8457770ef"
+    },
+    {
+      "file": "src/client/pet/menu-actions.ts",
+      "bytes": 9994,
+      "sha256": "4667d49abfb0231918abb76fc5d8125632424a54245d7e66ee48d691c7f86ab7"
+    },
+    {
+      "file": "src/client/pet/motion/drag-follow.ts",
+      "bytes": 3333,
+      "sha256": "bf8d2087e1d8fb1d18dbf76a2df1f3e6cdc1c41826088c8c33a09081ac9f58ec"
+    },
+    {
+      "file": "src/client/pet/motion/drag-release.ts",
+      "bytes": 2585,
+      "sha256": "4601bf4e5754f79f37780ae37efadefd719f130a16708a92089a213ef3694d16"
+    },
+    {
+      "file": "src/client/pet/motion/drag.ts",
+      "bytes": 18183,
+      "sha256": "66bb1f6fb487e7f239d747d998420dedcfd59ded70146d05e443b4268f246e88"
+    },
+    {
+      "file": "src/client/pet/motion/flight-integrate.ts",
+      "bytes": 1770,
+      "sha256": "2229bd83416cde850a569657b78a7b2a00890c33e0a1416ae4367d818fca654a"
+    },
+    {
+      "file": "src/client/pet/motion/flight.ts",
+      "bytes": 10545,
+      "sha256": "60486d7c6540eae5d4a9449bd64747a8454f376eb83ac7f89210dfe57ade2fc3"
+    },
+    {
+      "file": "src/client/pet/motion/geometry.ts",
+      "bytes": 6391,
+      "sha256": "664e1c2b3af03ddaa7a02bc46a1ddf42451ce184ece9bf86d3586d91c7a119e8"
+    },
+    {
+      "file": "src/client/pet/motion/move-action.ts",
+      "bytes": 3277,
+      "sha256": "a853311c791587ce943db240228882fe3abdb13c096830b1ed0a9af3dd484084"
+    },
+    {
+      "file": "src/client/pet/motion/pet-collision.ts",
+      "bytes": 3358,
+      "sha256": "6fb063149adcea0170bee827dd97903439f9ce5607bfdd18b1a9b2a606c3fb6c"
+    },
+    {
+      "file": "src/client/pet/motion/position-follow.ts",
+      "bytes": 5422,
+      "sha256": "2aad1b128e2492a13b8b3bf034d401f8ab29b95fa9c98ebb0187d2b8f8ebfe6a"
+    },
+    {
+      "file": "src/client/pet/motion/squash.ts",
+      "bytes": 2477,
+      "sha256": "74653b98c2b8b94ec0fed11d21eb65fd3d3c3deb0612b57d24c6191c84ca394d"
+    },
+    {
+      "file": "src/client/pet/motion/touch-press.ts",
+      "bytes": 2953,
+      "sha256": "1d5f79e9de268e75e819ca2bdf9690070b91649d0a997ea8f5337ec5fecb97df"
+    },
+    {
+      "file": "src/client/pet/motion/walk.ts",
+      "bytes": 5886,
+      "sha256": "157d153311c560f5121689ff838830b7a7f985db5204e46ea5fa9d0e79b786a5"
+    },
+    {
+      "file": "src/client/pet/multi.ts",
+      "bytes": 17396,
+      "sha256": "886a3c2f5bfe8784bdf36812ebb696c20fdf67e50e8fa29d2bfc3987d8c6e262"
+    },
+    {
+      "file": "src/client/pet/playback-report.ts",
+      "bytes": 2000,
+      "sha256": "c28ab410a9d20824910a9bdba3b9fa9ee9e0f5bbcf3925c4cdb48a09b59feca4"
+    },
+    {
+      "file": "src/client/pet/state-poll.ts",
+      "bytes": 2367,
+      "sha256": "1ac80d61e666dd8078a84a0f3e53d476ae6a0c86916a2ece633f7061032207a6"
+    },
+    {
+      "file": "src/client/pet/timings.ts",
+      "bytes": 678,
+      "sha256": "6e879a6b23d5a689240a8ce9668e31ebcc7d6f68427026300b0ec426a573deec"
+    },
+    {
+      "file": "src/client/pet/types.ts",
+      "bytes": 1056,
+      "sha256": "1111dd3dde2b59d91b38e0d3b4af807751f382a70e978c0bf3c6c389853daa8f"
+    },
+    {
+      "file": "src/client/pet.ts",
+      "bytes": 1206,
+      "sha256": "fb51439bc8b4739b4a27e4f6bb4d93eadd76a7ef010b4405d596dacbe80f9494"
+    },
+    {
+      "file": "src/client/pose.ts",
+      "bytes": 1955,
+      "sha256": "b54b803b6f6c6893e0da0018586bcba724bd0c1fad22ca8f7d8862957d031df8"
+    },
+    {
+      "file": "src/client/progress.ts",
+      "bytes": 2579,
+      "sha256": "daa36a8de2a6baae6984ee70125ded75e1aee45a74e8b151b93a9ed15b5a6355"
+    },
+    {
+      "file": "src/client/settings/actions.ts",
+      "bytes": 2683,
+      "sha256": "65036c31081a221deae51d6751181b320b940a0ae850d8b5b47e06c92bab361e"
+    },
+    {
+      "file": "src/client/settings/avatar-upload.ts",
+      "bytes": 3892,
+      "sha256": "5ce1f80e15fc8cbe660481dbbd8908b054d7d3bdf657b7c90ceb954530a31f89"
+    },
+    {
+      "file": "src/client/settings/bridge.ts",
+      "bytes": 813,
+      "sha256": "89be7d29f823b1b4ea75cf566b8f045c009c9f82bb27c31bb3294f60b6dabd12"
+    },
+    {
+      "file": "src/client/settings/config/http.ts",
+      "bytes": 8930,
+      "sha256": "e256ac618b333bd92196ef9103c3103ff327372d5cd6fcb352599997f6756119"
+    },
+    {
+      "file": "src/client/settings/config/index.ts",
+      "bytes": 1020,
+      "sha256": "39fa999a7fbb2fa617d1ad4360dc09f214eca8f372becaab4ba20eb4cda5fbac"
+    },
+    {
+      "file": "src/client/settings/config/pack-writes.ts",
+      "bytes": 2345,
+      "sha256": "22b23a549d34a828029bc5435ac64f75b87c9d3364dd1c6bc91106a13a5a82bb"
+    },
+    {
+      "file": "src/client/settings/config/persist.ts",
+      "bytes": 2925,
+      "sha256": "f51cdd963d9f91ac60c32017bb504c9c3a8436fbc75b8d277f013e5f82a0c4b0"
+    },
+    {
+      "file": "src/client/settings/config/read.ts",
+      "bytes": 7457,
+      "sha256": "304bc133e5e897b1c855610625da09d7d1e9df2eef65a274543b7915d368c0e3"
+    },
+    {
+      "file": "src/client/settings/config/use-config-load.ts",
+      "bytes": 2281,
+      "sha256": "84119d31348620c9d16b066acdc7160b49fa372009980c13ceb42a62a3daee83"
+    },
+    {
+      "file": "src/client/settings/config/validate-form.ts",
+      "bytes": 3374,
+      "sha256": "36faff76eac699f0602d5cc04651f9a58078aafaa0ee5b78b586a547da39c102"
+    },
+    {
+      "file": "src/client/settings/config/write-flow.ts",
+      "bytes": 4829,
+      "sha256": "42f1c1af3eb8a303f48d703d4a6508f13cb80a9bfd8d08b9684f6c65070cd02a"
+    },
+    {
+      "file": "src/client/settings/css.ts",
+      "bytes": 17367,
+      "sha256": "1188b722854eeb75e641ed771fc524e6e7b794e043217231a76e4bbe6287df19"
+    },
+    {
+      "file": "src/client/settings/dialog.ts",
+      "bytes": 5241,
+      "sha256": "3cd95545800734cdd4f9e445ef16407765b381dc4d0108a1c27fba40d0e06b20"
+    },
+    {
+      "file": "src/client/settings/font-card.ts",
+      "bytes": 2763,
+      "sha256": "67149880fea12539c39f9b11e95bf15e0bbeab4eab71c4b2e0fad581b70c8678"
+    },
+    {
+      "file": "src/client/settings/global-card.ts",
+      "bytes": 2276,
+      "sha256": "7cf4118792691a6555cd9743234a3d56e41c3a78732964c42ad3de2f68a70c5e"
+    },
+    {
+      "file": "src/client/settings/kind-tabs.ts",
+      "bytes": 1847,
+      "sha256": "9f17bb80c76cc108b540fe5d3a459bc69f20d64dc6984b2e47eb3094e1f3a377"
+    },
+    {
+      "file": "src/client/settings/load-status.ts",
+      "bytes": 1452,
+      "sha256": "4cb7e177c222c783a90206f7484cd76eec633070f0e48e7a9efc0b3aeec4248c"
+    },
+    {
+      "file": "src/client/settings/locales/de.ts",
+      "bytes": 23929,
+      "sha256": "4d096d3fb4b150fd97e7214028a359db10bd09315539c98a588f8c675b0ea63b"
+    },
+    {
+      "file": "src/client/settings/locales/en.ts",
+      "bytes": 21342,
+      "sha256": "92c316e3eaf69ab9104c112920e323340b549918874a6c7f20a7095b76a1514c"
+    },
+    {
+      "file": "src/client/settings/locales/es.ts",
+      "bytes": 25275,
+      "sha256": "2493ce62e4cebe4b337d9e780dbb11e87dbbad8604a8c969146b4b9ea087c4c5"
+    },
+    {
+      "file": "src/client/settings/locales/fr.ts",
+      "bytes": 25974,
+      "sha256": "d070635a6c1a4a2728bf8400d9ab42d3a4fb8a9aff5fe2255d6d31f5078f0590"
+    },
+    {
+      "file": "src/client/settings/locales/index.ts",
+      "bytes": 887,
+      "sha256": "333df68b7f1d20c55aac49dfbdd156f34c0d4fc2bd40373cd928baf6747ee249"
+    },
+    {
+      "file": "src/client/settings/locales/ja.ts",
+      "bytes": 30472,
+      "sha256": "45b54a3fb57337333141bba515ea20b31164e3f7b355775240704678810258d2"
+    },
+    {
+      "file": "src/client/settings/locales/pt.ts",
+      "bytes": 23133,
+      "sha256": "8c82fbbd9a0524bdc1fae2e78822f7f4db697b8a43e4c89a33465805315dfae3"
+    },
+    {
+      "file": "src/client/settings/locales/ru.ts",
+      "bytes": 37324,
+      "sha256": "48dcb689540da55de54899aa112f478e13ea36288d2d299b87cf38a034c911c1"
+    },
+    {
+      "file": "src/client/settings/locales/zh.ts",
+      "bytes": 20279,
+      "sha256": "6a8bc317d2aa79f2fc31cfe93110847e91479822a52af8228ab064ce0e3e23dd"
+    },
+    {
+      "file": "src/client/settings/mobile-card.ts",
+      "bytes": 2581,
+      "sha256": "7d04d6c58d8ff39004ce8b7d2e1a931b77ced2599186f3576c432d02d1bb2b66"
+    },
+    {
+      "file": "src/client/settings/model-card.ts",
+      "bytes": 5080,
+      "sha256": "10e89eca6084bd249b87fa531a8b84939bded3b78204d19054dc3c24a4d3b849"
+    },
+    {
+      "file": "src/client/settings/notify-test.ts",
+      "bytes": 2144,
+      "sha256": "70820a17fd502ca8076f59420a1e29904332f2f775f686be576d6279ef60354b"
+    },
+    {
+      "file": "src/client/settings/panel/placement.ts",
+      "bytes": 3678,
+      "sha256": "779399737e95ddcdb2b45252f51f8b1c65ef729a7bbc8247436e542b6fd80e6b"
+    },
+    {
+      "file": "src/client/settings/panel/select.ts",
+      "bytes": 8050,
+      "sha256": "f10500779ac5d1e0acc37619762e9d5d22055f7cbef13198af5befa79f160199"
+    },
+    {
+      "file": "src/client/settings/paths-cards.ts",
+      "bytes": 4718,
+      "sha256": "5a9388dbea8e749a1ba24accaea8a1cae5dd4c4be15725ffc0979f483ca5c52a"
+    },
+    {
+      "file": "src/client/settings/pet-card-parts.ts",
+      "bytes": 7547,
+      "sha256": "649fad01532786d1b700a9374a2b055b4ed053b15d4ffcd6d8fa61eff78a7e13"
+    },
+    {
+      "file": "src/client/settings/pet-card.ts",
+      "bytes": 6778,
+      "sha256": "7cee5e9eaea7cef98bdbc125cb066663d25e216ed3fb6cf41562b399493a0dff"
+    },
+    {
+      "file": "src/client/settings/pet-draft.ts",
+      "bytes": 2122,
+      "sha256": "99ae71ed653f8d1bbc2f613525120d8b01f2d1d38f9f16ed3dba820ad832b2ec"
+    },
+    {
+      "file": "src/client/settings/pet-tabs.ts",
+      "bytes": 2084,
+      "sha256": "aabeb5eee83e9ce95b496b5d6af7c7a83d5752da808fe0dd55f952e86694f083"
+    },
+    {
+      "file": "src/client/settings/physics-card.ts",
+      "bytes": 2690,
+      "sha256": "5b510bee1942fcf969182ce371b1cbdf62810f0871956962c89d7842d7bd88e8"
+    },
+    {
+      "file": "src/client/settings/picker/index.ts",
+      "bytes": 685,
+      "sha256": "5ad36c07e5eea98cef57065587c9dde6b20638bce3ffb0b3247b86fc9dda01f6"
+    },
+    {
+      "file": "src/client/settings/picker/model-picker-panel.ts",
+      "bytes": 5362,
+      "sha256": "5b6b454f12fa914514809efe921f19582a2c75ec122063cbe7d140efbe8db8c6"
+    },
+    {
+      "file": "src/client/settings/picker/model-picker.ts",
+      "bytes": 7856,
+      "sha256": "0f89c83e741380d238fa01198e53c2ffd7cd4cd5ca262e546b739faaf07e5819"
+    },
+    {
+      "file": "src/client/settings/picker/model-rows.ts",
+      "bytes": 3450,
+      "sha256": "a8ade9b0d833d6b427c11fe8768c5ed5995a5ac434e7632507592eeb0c9af15a"
+    },
+    {
+      "file": "src/client/settings/picker/voice-picker.ts",
+      "bytes": 2010,
+      "sha256": "f4ee8a4675d7d65893af36ac440d4437361968d8e048690e23e55e4cce30f826"
+    },
+    {
+      "file": "src/client/settings/runtime.ts",
+      "bytes": 1167,
+      "sha256": "34fd69d771a63a9a4fa16c804294653bda68be1bf1c2af1d4a633ce316b2d574"
+    },
+    {
+      "file": "src/client/settings/shortcuts-card.ts",
+      "bytes": 5013,
+      "sha256": "efc2afa3d11ba38cb3511b4fb9641d981443f3045905f2c6a20f1022d7d25f68"
+    },
+    {
+      "file": "src/client/settings/tip-layer.ts",
+      "bytes": 5199,
+      "sha256": "239590ab954fb438e40eaa7f4d89c65b6880f0228c498886a6408af378cdd508"
+    },
+    {
+      "file": "src/client/settings/ui.ts",
+      "bytes": 7985,
+      "sha256": "d00cd5cebeed7f6ec1336270dab2cc58ebe231c6b7a9a0d6128f5f69dd9555ba"
+    },
+    {
+      "file": "src/client/settings/use-pet-list.ts",
+      "bytes": 8417,
+      "sha256": "cdd1696f108657d7cd3da4b7729f52218ba10008f77a92404b331914d08f29dd"
+    },
+    {
+      "file": "src/client/settings/use-remote-data.ts",
+      "bytes": 1966,
+      "sha256": "fa9e57db72dbc18730c570ba407edb59201d745993a518fb2bf5833702708afe"
+    },
+    {
+      "file": "src/client/settings/voice-card.ts",
+      "bytes": 3919,
+      "sha256": "345c25003c0354121be1db9042c2a35a2cb8d19643f9312ae0a7a59f469d2b6f"
+    },
+    {
+      "file": "src/client/settings.ts",
+      "bytes": 22608,
+      "sha256": "e71a66bd6fde63632903277830f0493159c92e4ff6be31be2626f1222cde8bc3"
+    },
+    {
+      "file": "src/client/state-service.ts",
+      "bytes": 2097,
+      "sha256": "9e14ccbc44dbdb7f23a891e791b565b7c0dd50514109dad71eaec83481b22f3e"
+    },
+    {
+      "file": "src/client/todo-bubble.ts",
+      "bytes": 2103,
+      "sha256": "4f570175b1a54eabd04c1308853d6f40803f4c9e73c9df1b599c8e04b1d675ac"
+    },
+    {
+      "file": "src/host/anim.ts",
+      "bytes": 8487,
+      "sha256": "05380c918cf2ddd71d465ae99f482ef4bff5d1ce197fb9deadac1a3e410d1433"
+    },
+    {
+      "file": "src/host/balance/deepseek-common.ts",
+      "bytes": 1830,
+      "sha256": "850b77f9190f1a25f8bec730c5c201c64900c0f705199e5d4a1459b17de5f6ec"
+    },
+    {
+      "file": "src/host/balance/index.ts",
+      "bytes": 4533,
+      "sha256": "570946a38c243c6c8cec96463349d4b1634aba048421b7a629540cda82519272"
+    },
+    {
+      "file": "src/host/balance/internal.ts",
+      "bytes": 4839,
+      "sha256": "9f3c53eabdf6535bad9d219393d8a47732324c8fa26a674963e379366812267b"
+    },
+    {
+      "file": "src/host/balance/providers/commandcode.ts",
+      "bytes": 6369,
+      "sha256": "e2d215839b9ff1786c91a78b5ad5b4e003aaa7540dbe577b674553b7969abd1a"
+    },
+    {
+      "file": "src/host/balance/providers/deepseek-account.ts",
+      "bytes": 4201,
+      "sha256": "be8af5c069914f20718222d9ef5a6b75add68d53a6ebef889acdb536d9fc897f"
+    },
+    {
+      "file": "src/host/balance/providers/deepseek-official.ts",
+      "bytes": 1895,
+      "sha256": "2fc97140a7d71519902bcd2ac22aedd05480eb4e2a7feebc473ab4d2985b5969"
+    },
+    {
+      "file": "src/host/balance/providers/opencode-go.ts",
+      "bytes": 2303,
+      "sha256": "65941db4e64647f685bc5c6aca731d972c68ac9e558d50289265d90187291de4"
+    },
+    {
+      "file": "src/host/balance/registry.ts",
+      "bytes": 2806,
+      "sha256": "89d2c3d3562a9aff568a63d99487ab00ee4853a784570e9d54c4bc77e645920a"
+    },
+    {
+      "file": "src/host/balance/types.ts",
+      "bytes": 7669,
+      "sha256": "bd246891d83d1938904f41ae6ee4c6a7107cb7d39cfaf25165d722970d560e23"
+    },
+    {
+      "file": "src/host/broadcast.ts",
+      "bytes": 7721,
+      "sha256": "a839a0f5e771f4233ba3e1cd0f19a0220d7c9d09db89f647952e5fc8f2275101"
+    },
+    {
+      "file": "src/host/chat-action.ts",
+      "bytes": 3618,
+      "sha256": "04beab3e4fa549da8d427e7ee38583712b4bfaae137718dcabe07dfbefc43ae1"
+    },
+    {
+      "file": "src/host/chat.ts",
+      "bytes": 12727,
+      "sha256": "b83a9cf675d54c4729cc4e575a4b956b980a5ab59bd25f40d77ed9b60051337a"
+    },
+    {
+      "file": "src/host/config/constants.ts",
+      "bytes": 4291,
+      "sha256": "67b05890b468474e4f59de79355f1fc1346b2c3ea41f914f77d3f0d067fabc5d"
+    },
+    {
+      "file": "src/host/config/jsonc.ts",
+      "bytes": 3201,
+      "sha256": "b985a228d34a5f8f165f30693462baf3eaaac2281e42bb7fb326c94c649e5bfd"
+    },
+    {
+      "file": "src/host/config/merge.ts",
+      "bytes": 9354,
+      "sha256": "6280f5283ebe9c01294f6475b432a8a15176ca8c3c274aa9b731ac2e20f2a8d6"
+    },
+    {
+      "file": "src/host/config/read.ts",
+      "bytes": 6016,
+      "sha256": "8392b9f0db7cc969c8b9e7ab6249db3889217f1431758ee072ed5c36e35f36cc"
+    },
+    {
+      "file": "src/host/config/save.ts",
+      "bytes": 15487,
+      "sha256": "cdae869cf0c6a773fc16c1f89cb9c79cd23c1399c69e4363586dec3630ea02c5"
+    },
+    {
+      "file": "src/host/config/validate.ts",
+      "bytes": 10332,
+      "sha256": "500dfe3177e4bf509fb4dbf8ebc47114925d857d085d9a60fa40ed36f43c15fa"
+    },
+    {
+      "file": "src/host/config.ts",
+      "bytes": 804,
+      "sha256": "d23c288003c0c8ab8a05c9bffa401fea3915d54d4a502cae506259a989c6dc76"
+    },
+    {
+      "file": "src/host/helper/bridge.ts",
+      "bytes": 1328,
+      "sha256": "fe3af6a5bea045022e5232ae7c5e836c9cdeec99b1b6cb9e922a4bbb287060de"
+    },
+    {
+      "file": "src/host/helper/child.ts",
+      "bytes": 17290,
+      "sha256": "31a18f6e9c80a8e0ede23266d0b80fe111b6d993a894abf9c6a21d56dd32b9db"
+    },
+    {
+      "file": "src/host/helper/electron.ts",
+      "bytes": 14194,
+      "sha256": "0eddf1cb9b4867dd23f6821d25f75e0b642947d1976bcfbd637bfacad9c0c029"
+    },
+    {
+      "file": "src/host/helper/restart.ts",
+      "bytes": 8090,
+      "sha256": "42c2e66378ad46d45fd8de26a90559d403c5fe3026d7bca5061f4893071f19d2"
+    },
+    {
+      "file": "src/host/helper-process.ts",
+      "bytes": 1123,
+      "sha256": "251756851bb77dd37f4548233b13f9c97b96b0e0d28f19346b0a5cf6bad3e218"
+    },
+    {
+      "file": "src/host/http.ts",
+      "bytes": 11300,
+      "sha256": "a822984ed907db680d13f22caa7f01cf490541528c98d6d234a1c6ba75aa4565"
+    },
+    {
+      "file": "src/host/image-attachment.ts",
+      "bytes": 3730,
+      "sha256": "f6d34200dae987880e5fe3f104d1e08b6f445c4c920216387ac1dfe7b06b4a43"
+    },
+    {
+      "file": "src/host/index.ts",
+      "bytes": 6841,
+      "sha256": "b90aa87a95a6f151acbc12cd95255df1a7aac031ce9b52f74c235786ccb0b7ee"
+    },
+    {
+      "file": "src/host/llm-call.ts",
+      "bytes": 1602,
+      "sha256": "809d1fc64c4ee0078aa169d4a8116587cc8d4bef5c9cbe6426d94fc666d52079"
+    },
+    {
+      "file": "src/host/llm-reasoning.ts",
+      "bytes": 1594,
+      "sha256": "d955d7d6d25177107837c7e93edc0320bc33e9e69edc8c54584880226d02dac5"
+    },
+    {
+      "file": "src/host/lock.ts",
+      "bytes": 13679,
+      "sha256": "5a9ff1df23a9b47a5bd464d996fb514da845f23328adfec9445cb3dd0761b05c"
+    },
+    {
+      "file": "src/host/log-file.ts",
+      "bytes": 12098,
+      "sha256": "1160ffb82b27770604cb90716f4433e46af48ed5da993b324541eb77089c1e82"
+    },
+    {
+      "file": "src/host/memes.ts",
+      "bytes": 4626,
+      "sha256": "c3ce99323d5c28dfa297d31cb9366128ca8099e34eecc415d5288f7f5fa4e4ce"
+    },
+    {
+      "file": "src/host/menu.ts",
+      "bytes": 10668,
+      "sha256": "b9163dda9aae420599670440bcc2cb82b3609f8d6c570c8533e333eb838700e0"
+    },
+    {
+      "file": "src/host/model-selection.ts",
+      "bytes": 2751,
+      "sha256": "29939b01bd843d6a7c88eaaebb08f9df66e244625a35ed27504340548b3486c7"
+    },
+    {
+      "file": "src/host/motion-cue.ts",
+      "bytes": 7020,
+      "sha256": "31c620d387a637ed384f97e835cf34a489d21ad8d110e5890bf51498fc2d2864"
+    },
+    {
+      "file": "src/host/notify-events.ts",
+      "bytes": 9448,
+      "sha256": "158b809d10efdf141b6a66e770dc7d4bb3b0a279762447922a45a1c6e46c6df3"
+    },
+    {
+      "file": "src/host/paths.ts",
+      "bytes": 883,
+      "sha256": "f7e43a8c9256a08e48335e13035b1fb6f5bdf51e77ce3b0e474a48bca4262b31"
+    },
+    {
+      "file": "src/host/persona.ts",
+      "bytes": 3782,
+      "sha256": "b2e425d34211c2e99ad19e1ebaa1f13e626e34acda709fb3c3a0499895a720dd"
+    },
+    {
+      "file": "src/host/pet-avatar.ts",
+      "bytes": 3771,
+      "sha256": "10ed94a0a9a0b80db60f07a6afc1f33a03320e08fa94f282d413ee6e7187fd1e"
+    },
+    {
+      "file": "src/host/playback/parse.ts",
+      "bytes": 2863,
+      "sha256": "10624bb8aeb2007691fd0bf018c5297443af1b773bf35fd8385507a2b9be560c"
+    },
+    {
+      "file": "src/host/playback/status.ts",
+      "bytes": 1617,
+      "sha256": "6e633dda3d6357ab764193b119d63d025a26c51b5ee3d336332b2f28a09bdea7"
+    },
+    {
+      "file": "src/host/playback/store.ts",
+      "bytes": 9732,
+      "sha256": "75848ebbf623f0aac9b1be06e9a5a27cd378cab582de16262bc87ef88cadffd0"
+    },
+    {
+      "file": "src/host/playback.ts",
+      "bytes": 775,
+      "sha256": "7af0354a2ea2555280c7d4cf6567c6da32025f173c24f51967ce92f8d2ecb83a"
+    },
+    {
+      "file": "src/host/plugin/balance-poll.ts",
+      "bytes": 7332,
+      "sha256": "177a861ade2acd25490564e3ccbfab0d80ce4d8bbc952f30aea94e5fba758a3e"
+    },
+    {
+      "file": "src/host/plugin/chat-memory.ts",
+      "bytes": 20686,
+      "sha256": "fdadeb763290925e4e07975fe73ffaf25f2b3a6d3ccbeed6a45126e95829a1b2"
+    },
+    {
+      "file": "src/host/plugin/command-balance.ts",
+      "bytes": 2009,
+      "sha256": "3b506fd7cc54238fdfb06da038b608844f50099478a9a0e061af919cfe7c1017"
+    },
+    {
+      "file": "src/host/plugin/command-chat.ts",
+      "bytes": 3132,
+      "sha256": "cd92f0f33c0444e7a4aefe0b1438d32388878e0fb362fee8a6b9b094f312ce03"
+    },
+    {
+      "file": "src/host/plugin/command-pet.ts",
+      "bytes": 3058,
+      "sha256": "077781a046282fdeca9f4a839afa95d41b4943cf1d1e2b70fd77f8fc88b72733"
+    },
+    {
+      "file": "src/host/plugin/context.ts",
+      "bytes": 970,
+      "sha256": "2b32a0d29012be74b8c912cef02bdeb953ff11b93a1506eeaa4f0335b5e01ab2"
+    },
+    {
+      "file": "src/host/plugin/desktop/bridge-response.ts",
+      "bytes": 1804,
+      "sha256": "4dd358c8931a82a0905e25daddc39d3781b485dd45ecf3033176cec4d7bf1388"
+    },
+    {
+      "file": "src/host/plugin/desktop/pets.ts",
+      "bytes": 3990,
+      "sha256": "48fcf7b13bd5263079642539cf71b04130fb9798d2243df8bb0a1e6cb4e4bea2"
+    },
+    {
+      "file": "src/host/plugin/desktop/spawn.ts",
+      "bytes": 11475,
+      "sha256": "d921d5741a9c587c1dc7505d39938d2386f90519f44745b03fc45c37674e42e2"
+    },
+    {
+      "file": "src/host/plugin/desktop/sync.ts",
+      "bytes": 2560,
+      "sha256": "95ccfa5240fcb2d448c690190b644f1d1d23e12a647e2eca75bb418225aa32a6"
+    },
+    {
+      "file": "src/host/plugin/desktop/types.ts",
+      "bytes": 1165,
+      "sha256": "bb793be8a0e961af19ceb1faf98209edc56f8e282a228a1a396b05319b61990a"
+    },
+    {
+      "file": "src/host/plugin/desktop-helper.ts",
+      "bytes": 1411,
+      "sha256": "70816db1ef964307cf8013ae15e6e71c49eeca15c5ccce64fd406e05b3b3d2dc"
+    },
+    {
+      "file": "src/host/plugin/download-report.ts",
+      "bytes": 2935,
+      "sha256": "4215fae2aff27bf89c4bf052a9f2ad1d3d6174c547e418d9411bec110951897b"
+    },
+    {
+      "file": "src/host/plugin/http-route.ts",
+      "bytes": 6014,
+      "sha256": "73428ebf2a2e8fd5cbe4489ce1ea16df47f2f447afa0e9f42f97cdfebb3bcb80"
+    },
+    {
+      "file": "src/host/plugin/lifecycle.ts",
+      "bytes": 2142,
+      "sha256": "fde04c59e9ff30863f3363701ab06477dc5cd3665c1c565254febe8c38015fd1"
+    },
+    {
+      "file": "src/host/plugin/loops.ts",
+      "bytes": 13169,
+      "sha256": "82a0bbc375647476fb95340f06a653d01b27b20f116c6d35161afbf012bb3c59"
+    },
+    {
+      "file": "src/host/plugin/memory-orphans.ts",
+      "bytes": 3258,
+      "sha256": "415091fb97772183c941dad7592cf94d76e3a0104dd2ee103f706d0a2eb210dc"
+    },
+    {
+      "file": "src/host/plugin/pet-lookup.ts",
+      "bytes": 8778,
+      "sha256": "fa1ec7e649283700ee57ba940724a151e0200bff68bdc70ba7286a3a94553a91"
+    },
+    {
+      "file": "src/host/plugin/session-notify.ts",
+      "bytes": 7468,
+      "sha256": "41fcb54fdcb13edb83706397ae3baf5d891db48ea577e99ef76f7f0666055e7b"
+    },
+    {
+      "file": "src/host/plugin/session-watch.ts",
+      "bytes": 16536,
+      "sha256": "79b359a5f9205761a7127830c3125761041b1048a33772e37c3b1fcb6b044a9c"
+    },
+    {
+      "file": "src/host/plugin/setup.ts",
+      "bytes": 11801,
+      "sha256": "11c03b2ba56286ba369443fb8dd1b6d0f9438c7477aa56640fc152265791cd05"
+    },
+    {
+      "file": "src/host/plugin/todo-reminders.ts",
+      "bytes": 6923,
+      "sha256": "74ce1649b44dfc7400a74352685d27b2e192e42fd0d724dee1565842b7ead068"
+    },
+    {
+      "file": "src/host/plugin/work-status-bridge.ts",
+      "bytes": 3316,
+      "sha256": "127d0176070c5ee97410edfd68e0781a565128c7e87e3522747d3726c63862e9"
+    },
+    {
+      "file": "src/host/pose.ts",
+      "bytes": 3925,
+      "sha256": "2dadc06f93bf86bca8fa1ec3904c463d343905206c3a57579fc96271bed28561"
+    },
+    {
+      "file": "src/host/routes/assets.ts",
+      "bytes": 9018,
+      "sha256": "848578d42746df8bf3864e8ed503d35a4c870600362f1a8a04f925b46362c0d0"
+    },
+    {
+      "file": "src/host/routes/attachment.ts",
+      "bytes": 3241,
+      "sha256": "461f0380b972793de2bfa7e32de6dfc5023b9979f008d10e47fa079c3857f7e4"
+    },
+    {
+      "file": "src/host/routes/avatar.ts",
+      "bytes": 3632,
+      "sha256": "9af1a60eb855ba69f6162cf78277e0229639dbde67d12197b400f669d7d4c64c"
+    },
+    {
+      "file": "src/host/routes/balance.ts",
+      "bytes": 1310,
+      "sha256": "aa889d6c23236e6aec76a6b380a9c73ec6f17e0f7364a5a4e698fa92cf235b65"
+    },
+    {
+      "file": "src/host/routes/chat.ts",
+      "bytes": 8998,
+      "sha256": "b33435b6f7da5c045e77b0ac130d8dbc1e96b1c49e2ba2408645bf07045b2092"
+    },
+    {
+      "file": "src/host/routes/config/display.ts",
+      "bytes": 5488,
+      "sha256": "6227e3864b8c7cb62b3ebac715b4c5584a2b8ba14abeb31da0629c2ccafd7047"
+    },
+    {
+      "file": "src/host/routes/config/entry.ts",
+      "bytes": 5577,
+      "sha256": "bb9ed901d7fc915264398d6280c39b033c6b567c9b7e3237232a693fda4e0ed0"
+    },
+    {
+      "file": "src/host/routes/config/index.ts",
+      "bytes": 4146,
+      "sha256": "7a943d99d5631b83198b45eaeea6a7eedd32539392ba65c23822897d121925d6"
+    },
+    {
+      "file": "src/host/routes/config/layer.ts",
+      "bytes": 1925,
+      "sha256": "e606a4f9f0be374ffd3a16ae9f1f709d671f4526e9415ba084b1a08f577002f2"
+    },
+    {
+      "file": "src/host/routes/config/save.ts",
+      "bytes": 4893,
+      "sha256": "d1c155e1fb58e7565ad86509b6bf2976de0c6774176c4370ef81ae95647e1ffb"
+    },
+    {
+      "file": "src/host/routes/desktop.ts",
+      "bytes": 2923,
+      "sha256": "278ce09a45b0141184ca587082743e75142cb942075808ea93ae8e00f6c745ee"
+    },
+    {
+      "file": "src/host/routes/index.ts",
+      "bytes": 3915,
+      "sha256": "b82b249a17f1da7e235e235fe889fe78afc2d0d33aa8ece7e7ab62f6336a4e98"
+    },
+    {
+      "file": "src/host/routes/interaction.ts",
+      "bytes": 10521,
+      "sha256": "2052ed24b5ed130d1f9c065c8ad1997310ccd565b8bcd244640d05eea62053eb"
+    },
+    {
+      "file": "src/host/routes/menu.ts",
+      "bytes": 3239,
+      "sha256": "0df9d238c346c0d57b6491bc3680ed056a45205ccfe1772587a862ef3c982890"
+    },
+    {
+      "file": "src/host/routes/motion.ts",
+      "bytes": 8593,
+      "sha256": "29c1b26661991feaa90ae313759d23e121b786bec815e9c4e9075ad20f167b7b"
+    },
+    {
+      "file": "src/host/routes/playback.ts",
+      "bytes": 4896,
+      "sha256": "6944d6763f423f493a4e96fe45e548ef13e764c12ba9c76bd6bd0849a276d92c"
+    },
+    {
+      "file": "src/host/routes/result.ts",
+      "bytes": 3915,
+      "sha256": "69f47d8bce053c2d291a4657c5f2d44992baeeb1737376cda1a59ee007a56398"
+    },
+    {
+      "file": "src/host/routes/session.ts",
+      "bytes": 2333,
+      "sha256": "7e0a9b87db2578f9017629d8f91aa13faed3e1a878bfaf42088cbee12b249388"
+    },
+    {
+      "file": "src/host/routes/sleep.ts",
+      "bytes": 3306,
+      "sha256": "947fe7b282613252ec378bc63fa52185cbcaccb8ade1be0b378f2429acf1b8f8"
+    },
+    {
+      "file": "src/host/routes/state.ts",
+      "bytes": 7861,
+      "sha256": "0a6e42fe92ce22ae21ccbcc4a921d4cf0e0a0e591d6f0c79660aba4376a58832"
+    },
+    {
+      "file": "src/host/routes/todos.ts",
+      "bytes": 4610,
+      "sha256": "6e77d761b79896c2815fece8bc2ab2293ffae140b8824da02cb9da502b30bec9"
+    },
+    {
+      "file": "src/host/routes/types.ts",
+      "bytes": 7856,
+      "sha256": "d8991d35bdccb67b9de7c685bc6381e599cc8f85bf623d90185d161f49bd49d9"
+    },
+    {
+      "file": "src/host/routes/voice.ts",
+      "bytes": 1866,
+      "sha256": "252f35b11a38c2d28e772ada38fac0f68e4e7cb37d82dfe5442f0dd128a9d0c5"
+    },
+    {
+      "file": "src/host/sleep.ts",
+      "bytes": 6450,
+      "sha256": "1f3a467984eed8c105fbdbd6b82215cc724c261b41bf6c74dafb14f123349f71"
+    },
+    {
+      "file": "src/host/state.ts",
+      "bytes": 10406,
+      "sha256": "159f3bf0024d8bf2914f1e7c478f76788122dad58ce48d08d8ac8c7ce7d0d05f"
+    },
+    {
+      "file": "src/host/storage-paths.ts",
+      "bytes": 5151,
+      "sha256": "5de46895226e7b446a5c768de26e45f002a9b7711a7149352c8acea313861872"
+    },
+    {
+      "file": "src/host/surface.ts",
+      "bytes": 4001,
+      "sha256": "9de33b6b9121b421695351b57bc735c65bc0dabd07794f830aaac0ffcc87625f"
+    },
+    {
+      "file": "src/host/time-context/constants.ts",
+      "bytes": 2790,
+      "sha256": "ce55cf789ff73a984a683ed911d9032e023150d0d6f7a885d25b6eb0af51a881"
+    },
+    {
+      "file": "src/host/time-context/context.ts",
+      "bytes": 6509,
+      "sha256": "769335b3b83ee218d99681fd89ac610913c5e9ef02847a0551f2238c8172216b"
+    },
+    {
+      "file": "src/host/time-context/entries.ts",
+      "bytes": 5741,
+      "sha256": "c67c2fc4b907db38e9226b9d6c2709a857fe5914a3f91b8652d320612aa03d21"
+    },
+    {
+      "file": "src/host/time-context/lunar.ts",
+      "bytes": 4592,
+      "sha256": "164b1d13ee7479aed5945e6fee506b11f2d0dd153cb64d747e593d5629b9dd1c"
+    },
+    {
+      "file": "src/host/time-context.ts",
+      "bytes": 562,
+      "sha256": "5ad1aac855e73de49c667419b8ab6c0a7994f932355db8f8170e76f8c228b814"
+    },
+    {
+      "file": "src/host/todo/policy.ts",
+      "bytes": 6656,
+      "sha256": "0b5c15943f0972640a6fd2a3bf7171fb8edfd350cdf8cd848ae21ea634a0f96f"
+    },
+    {
+      "file": "src/host/todo/store.ts",
+      "bytes": 6901,
+      "sha256": "e7ead25f1bf9dc7f1bbdb34aca171629133c439be58b5fdc7fb1f0a3ff0eaf64"
+    },
+    {
+      "file": "src/host/todo/types.ts",
+      "bytes": 5701,
+      "sha256": "d3824301494a11bfae65ca4f16a7e8e686c82090df936a98a2db73b60b1f6fe0"
+    },
+    {
+      "file": "src/host/tool-detail/copy.ts",
+      "bytes": 9197,
+      "sha256": "7c77ffed9f6e7f57644088b390697ef25e7da1462338d4b1043f556b76fb5bac"
+    },
+    {
+      "file": "src/host/tool-detail/detail.ts",
+      "bytes": 4253,
+      "sha256": "2bfbf0a7c39cc07cb6a13e5086c49f40e19a968c1f6f7050811c2e8c2f0f74b7"
+    },
+    {
+      "file": "src/host/tool-detail/target.ts",
+      "bytes": 7764,
+      "sha256": "cc22e991f4137ea413598d28386dc27a8a99b3d2855a0e2992075ec37b0333b0"
+    },
+    {
+      "file": "src/host/tool-detail.ts",
+      "bytes": 370,
+      "sha256": "93d278f29ea343d2d2e5689e47567ae34a491c791e3f178ea8e73560a36eb64b"
+    },
+    {
+      "file": "src/host/voice/cache.ts",
+      "bytes": 3513,
+      "sha256": "c7ba8784c210e29953efa28fd209d765e72c1743d88e6909d77516b3799387ca"
+    },
+    {
+      "file": "src/host/voice/edge.ts",
+      "bytes": 3427,
+      "sha256": "91af1111d3e845468267db54094b1f84598d84359ba04c9cbd75bb7cbe5bbbab"
+    },
+    {
+      "file": "src/host/voice/hear.ts",
+      "bytes": 7451,
+      "sha256": "152619e30a246abd2b0a5ce2d6fe0fd6bbf1e0f5b9237294dcbd8e9ed47dd9e3"
+    },
+    {
+      "file": "src/host/voice/registry.ts",
+      "bytes": 3069,
+      "sha256": "1197f2c2f63c6c70d45aa89783d73be72af5f71e077f1051d3f472b7a561b23a"
+    },
+    {
+      "file": "src/host/voice/speak.ts",
+      "bytes": 10500,
+      "sha256": "84c61cbb5bc89bf9a57a71df4ec32415d3e2897cd39e4a2f5930845954c1dd83"
+    },
+    {
+      "file": "src/host/voice/speech-registry.ts",
+      "bytes": 3240,
+      "sha256": "64cc9a701f5c27bf6c3f4beb9b80c3ab8f43d3b0d09beb6be2e2f912c2b10991"
+    },
+    {
+      "file": "src/host/voice/voices.ts",
+      "bytes": 1494,
+      "sha256": "d0dc68a5573fcbf2b88e040cdf6f76a1e7e027412c35854556bf199dc878528c"
+    },
+    {
+      "file": "src/host/whisper-policy.ts",
+      "bytes": 971,
+      "sha256": "5e5710f7079db1e65a1336a39ad1ce0ad70b4d7595281b8d5f12346b9da0d46e"
+    },
+    {
+      "file": "src/host/whisper.ts",
+      "bytes": 7868,
+      "sha256": "dd66972506975d6f8515a5e0b76ef628ee237dfd85e001b3d912a9fb14de8f31"
+    },
+    {
+      "file": "src/host/work-status.ts",
+      "bytes": 11784,
+      "sha256": "59517a24676d7688f92506ab1c12ee9ddf1d84b2362d703241c9e42158a1ddb6"
+    },
+    {
+      "file": "src/shared/avatar.ts",
+      "bytes": 1387,
+      "sha256": "39a5e215361954e25490cbdec19f8a65905e7d9bf0e7e19ecb67e7783364dfa7"
+    },
+    {
+      "file": "src/shared/balance/handlers/custom.ts",
+      "bytes": 1050,
+      "sha256": "5ea7547a5a64339b28daf51bea9041c03ceb8220738d861d5980dbaf70093b5d"
+    },
+    {
+      "file": "src/shared/balance/handlers/index.ts",
+      "bytes": 914,
+      "sha256": "f3ddc1e0d743b5c116bf40328917cdea8f4062c1d7ad53230e7fcd4e848f1338"
+    },
+    {
+      "file": "src/shared/balance/handlers/money.ts",
+      "bytes": 2298,
+      "sha256": "14c2c64369ca094416c3591224b0fb9a5ce89dedf059d84a5d4924433e928963"
+    },
+    {
+      "file": "src/shared/balance/handlers/points.ts",
+      "bytes": 1570,
+      "sha256": "e55110354032386d007566c921088db9e782f1540ae28d37e3ab1a4444b3953c"
+    },
+    {
+      "file": "src/shared/balance/handlers/shape.ts",
+      "bytes": 1241,
+      "sha256": "7424be6010efec63434cf0536bfd8977755b1d0e84e22f2b5a09dd9239be0adb"
+    },
+    {
+      "file": "src/shared/balance/handlers/windows.ts",
+      "bytes": 7772,
+      "sha256": "5679c7289e2c9c3f41abaeb271e1c95a3471af86a4f4e0863a0f76afac1f4904"
+    },
+    {
+      "file": "src/shared/balance/index.ts",
+      "bytes": 743,
+      "sha256": "82c2d113f5f3744e9b62510843dfaaae1aef134ccd34f46bca921f2cfa8d55ad"
+    },
+    {
+      "file": "src/shared/balance/notice.ts",
+      "bytes": 1341,
+      "sha256": "2370512913f9cf4b361e22802e1e833e1859ff3096ffb6bdc37cfa1d26457637"
+    },
+    {
+      "file": "src/shared/balance/parse.ts",
+      "bytes": 12819,
+      "sha256": "c8d478c82b07ff943db0769148d828ab03fd76a5dcfcc9642e9b10f02738cfb0"
+    },
+    {
+      "file": "src/shared/balance/percent.ts",
+      "bytes": 1159,
+      "sha256": "17d525abe840425bdac0fb94241c7010b796aeb8f08aa6137f326861358ada32"
+    },
+    {
+      "file": "src/shared/balance/tone.ts",
+      "bytes": 691,
+      "sha256": "b65325e25d2ccc561285116c268bd232bd28a56cd9ea8ebb64bf496e76436562"
+    },
+    {
+      "file": "src/shared/balance/types.ts",
+      "bytes": 8748,
+      "sha256": "00369c1b988ad79aa44e6f03aa6bf1cf66cdd0ddd6cfd3a4a4feeb856122b44c"
+    },
+    {
+      "file": "src/shared/balance/view.ts",
+      "bytes": 4774,
+      "sha256": "43e4ad2eefb7559ffd370c814d7fede6cf78bdc3eae5c4fe6789705f1b039b00"
+    },
+    {
+      "file": "src/shared/bubble-hold.ts",
+      "bytes": 2833,
+      "sha256": "9cf254bf190ed0dbdc49b3fdd13f75d71126260c5c4fdc32c40c1c86ae8927fc"
+    },
+    {
+      "file": "src/shared/chat/capture.ts",
+      "bytes": 1607,
+      "sha256": "dd69b44e3ad62fad0ab0906e04a188c0f22d83560ab5904c133afb671f7898ed"
+    },
+    {
+      "file": "src/shared/chat/dialog.ts",
+      "bytes": 8624,
+      "sha256": "f7028f80a551d803831826176eb9481ed647018fe5bcb6f5c4d481a28f19a29c"
+    },
+    {
+      "file": "src/shared/chat/dom.ts",
+      "bytes": 9593,
+      "sha256": "22032fcac46b512c629e20c3b807bd1c327736a6be4006387eef649429ba3148"
+    },
+    {
+      "file": "src/shared/chat/encode.ts",
+      "bytes": 6540,
+      "sha256": "6015862e92b3bc8653f6cef505fe17e27e577529630c6377a38280c9974ec8de"
+    },
+    {
+      "file": "src/shared/chat/hear-control.ts",
+      "bytes": 8871,
+      "sha256": "97d6faa7e91b5535641552e4dc35206a5366ce637d61735f5df5010dce8b5c24"
+    },
+    {
+      "file": "src/shared/chat/hear-hold.ts",
+      "bytes": 3365,
+      "sha256": "ea869ee484d564eb3833f8cb018cc4c07487a3f3737d00801bb6711717a57355"
+    },
+    {
+      "file": "src/shared/chat/hotkey.ts",
+      "bytes": 1219,
+      "sha256": "bfd0764e173af9429316ac3c7859fe65b6dea17415d01290305511d4c9272349"
+    },
+    {
+      "file": "src/shared/chat/icons.ts",
+      "bytes": 2222,
+      "sha256": "7d1b5203c837f9ee244bbbe7fe3d6b13ed372f67ad7734cad3d5deeffdf71539"
+    },
+    {
+      "file": "src/shared/chat/image-pick.ts",
+      "bytes": 3693,
+      "sha256": "3c4c3b6787a3e9a6f582e97ef70df615cc3e592c918fcf68fb9972c66806115b"
+    },
+    {
+      "file": "src/shared/chat/index.ts",
+      "bytes": 968,
+      "sha256": "ea30a76f0c4f5eedc79d16b751e96b96b2faf9148563fad9a2b15d1a9bfc8c17"
+    },
+    {
+      "file": "src/shared/chat/send.ts",
+      "bytes": 2213,
+      "sha256": "df94ba2cf2e92f226dfe332ac16dd115e854e30013b320ed126beb16c08a45cb"
+    },
+    {
+      "file": "src/shared/chat/styles.ts",
+      "bytes": 4427,
+      "sha256": "d2842e53f1541abc177290ad08f6d6298b09f47616a5b1baaf3ba5edbaba932d"
+    },
+    {
+      "file": "src/shared/config.ts",
+      "bytes": 3304,
+      "sha256": "f51e0e1bf763adea958d571f1c0971f06249ecdfaa2df28360555ec35d55527b"
+    },
+    {
+      "file": "src/shared/constants.ts",
+      "bytes": 3494,
+      "sha256": "bd9a2e565b78c4e2b195ec682503d45787601fc20a0bc483a43426ac5200d687"
+    },
+    {
+      "file": "src/shared/display-hotkey.ts",
+      "bytes": 1375,
+      "sha256": "ee1366145e70c587b5bea02750f27d77b1eb21365f8ac7e5958d1bc519beda19"
+    },
+    {
+      "file": "src/shared/displays.ts",
+      "bytes": 5178,
+      "sha256": "192349d66bde39f95d7106b6db6ce788beb656badd867f892b91794b54118b98"
+    },
+    {
+      "file": "src/shared/focus-session.ts",
+      "bytes": 1667,
+      "sha256": "19dbfcd4ce1e9275912522e60290aba9a26fa2bf936d28e5e4ae3a6422e2fec7"
+    },
+    {
+      "file": "src/shared/fonts.ts",
+      "bytes": 5696,
+      "sha256": "39b3420358ee40b21c00b8f1e47d41fb4829459d0909fa391f9ba734915ebe90"
+    },
+    {
+      "file": "src/shared/hear.ts",
+      "bytes": 10216,
+      "sha256": "aaafbbf32b218aef9d26c5a65fe6449b0a235a41ac753035e8d4c9acb307bde2"
+    },
+    {
+      "file": "src/shared/hotkey.ts",
+      "bytes": 1545,
+      "sha256": "5a13375410b850c869976b3397773c759b9b920173d1fa5f515cedecd43c770f"
+    },
+    {
+      "file": "src/shared/index.ts",
+      "bytes": 1445,
+      "sha256": "c8cda14c8031619bd4a163dafdc3c44b94f52888c9af348de441dd2e82ecb179"
+    },
+    {
+      "file": "src/shared/menu/css.ts",
+      "bytes": 3329,
+      "sha256": "a767e3d87cf2b1782c1ab1ac769fbe277c693407eb8d0c7d1fd5b9be2c35572d"
+    },
+    {
+      "file": "src/shared/menu/memes.ts",
+      "bytes": 4766,
+      "sha256": "b3fe9dd620d0067f8d0a94772cfac358924a7e4a94ba7861b78663796514f1f8"
+    },
+    {
+      "file": "src/shared/menu/mount.ts",
+      "bytes": 9297,
+      "sha256": "8ae485ee6d334bbf931cf3b5a259d9fbda1dff8fb73d059d2aa7096a6f110c5a"
+    },
+    {
+      "file": "src/shared/menu/position.ts",
+      "bytes": 3394,
+      "sha256": "fde5c9fc0b0dcc706a92c23222a9ef04953e7ad18395b39b2b6a1488911c2355"
+    },
+    {
+      "file": "src/shared/menu/tree.ts",
+      "bytes": 7117,
+      "sha256": "1f611d09df51ef4230bf742ababcd341e2d9953b51909d2b488208908bd5e417"
+    },
+    {
+      "file": "src/shared/menu/types.ts",
+      "bytes": 2670,
+      "sha256": "17c0af71621835f47793b93dbf82948b1fba1a987c40ade30db509fab2c7dbea"
+    },
+    {
+      "file": "src/shared/menu.ts",
+      "bytes": 799,
+      "sha256": "5327100db33c36097af5d930d182e65e2b45fc45e13514a39aac5f54dbfa5bbb"
+    },
+    {
+      "file": "src/shared/motion.ts",
+      "bytes": 3813,
+      "sha256": "eeab03e239c35fa0a7cd79984e7d604ec8a2dc9bce3f9c26a75f864e80f0f4d2"
+    },
+    {
+      "file": "src/shared/notify.ts",
+      "bytes": 5262,
+      "sha256": "787b7179c6395d40ee4be748099b542d9efc1027f42a89798be086e7795edcf0"
+    },
+    {
+      "file": "src/shared/pet-size.ts",
+      "bytes": 2266,
+      "sha256": "fa90640cb2228197cbd7c342d3c2d5816172a055712a105297b3c71c3aa9cb16"
+    },
+    {
+      "file": "src/shared/physics/collide.ts",
+      "bytes": 5248,
+      "sha256": "45fb825464136a3ab2969d4e9e8294dea832e362cee014336af50fa2649e52e1"
+    },
+    {
+      "file": "src/shared/physics/constants.ts",
+      "bytes": 5087,
+      "sha256": "cc89852e74ca0f1aa9caf96ff5e08a68b56aa864e18a7843ed09b9e26a94f41d"
+    },
+    {
+      "file": "src/shared/physics/contact.ts",
+      "bytes": 3332,
+      "sha256": "7b6bfa44c6cff704b410c232d380ffc40f22ae53102ef57e24c8e786b1a6b0b6"
+    },
+    {
+      "file": "src/shared/physics/release.ts",
+      "bytes": 5815,
+      "sha256": "0e2af96a0f00010f4bde9adafe71243f5b4b7258c852285a544fd9a98ed1a3cd"
+    },
+    {
+      "file": "src/shared/physics/spring.ts",
+      "bytes": 1062,
+      "sha256": "82fc11b002e918c0be5fea31b785d83e85a71df602a9177f3f7b94d5cade879e"
+    },
+    {
+      "file": "src/shared/physics/squash.ts",
+      "bytes": 1344,
+      "sha256": "5fc9684e8042ca1c12c331e9b272f5558444cece46592b6c6b2a3e2af65ce4cf"
+    },
+    {
+      "file": "src/shared/physics/throw.ts",
+      "bytes": 11764,
+      "sha256": "b90ef084b84a5d8b076bd051f995e57f7950fbda99d2484a9cb995aba709c9c4"
+    },
+    {
+      "file": "src/shared/physics.ts",
+      "bytes": 1660,
+      "sha256": "fd4f4f372a4fee8d21d32e6be7c6b51b39ef048a74f2d4716fdbe49dd3d3c343"
+    },
+    {
+      "file": "src/shared/pickers.ts",
+      "bytes": 5603,
+      "sha256": "b7c9f1f0227e2b005e99de82257bcd6b0f8157821664dcac3af050211a239567"
+    },
+    {
+      "file": "src/shared/playback.ts",
+      "bytes": 1017,
+      "sha256": "091e25656fac768014bbe71a3846a2cb93490d0d185ad3505ffb43f92401f8b6"
+    },
+    {
+      "file": "src/shared/score-popup.ts",
+      "bytes": 8197,
+      "sha256": "19c8729dd90a1bf7e413430d4585a98527a18028336d43a4fe39a0e756fcd8e5"
+    },
+    {
+      "file": "src/shared/score.ts",
+      "bytes": 1010,
+      "sha256": "19961f65eca14f890b629521eb213ff168dd47119487fa86b7867198d9ca5cbc"
+    },
+    {
+      "file": "src/shared/sleep-hotkey.ts",
+      "bytes": 945,
+      "sha256": "ae2abe7b39c5da111439665b321dd3b010a2e934a06f3ce02b1e5caaa57ab447"
+    },
+    {
+      "file": "src/shared/state.ts",
+      "bytes": 19143,
+      "sha256": "9f7367e6280066fe1a18b3e5c574359c85f3bc059841d5889871aad909a7b5f1"
+    },
+    {
+      "file": "src/shared/todo/api.ts",
+      "bytes": 3937,
+      "sha256": "30e1479cc2ed1c599f73baf7d8d888309127bae999dd68307be812f2972d16d2"
+    },
+    {
+      "file": "src/shared/todo/calendar.ts",
+      "bytes": 1293,
+      "sha256": "0ec6d7517f519b62d3b562a6487228c5f7fb7ca6a566984bd412772d8178e4f4"
+    },
+    {
+      "file": "src/shared/todo/due-picker.ts",
+      "bytes": 12311,
+      "sha256": "3b9ec3caf412ce4ad84764326274de5df770bf601af7f18bee218197e4703d3c"
+    },
+    {
+      "file": "src/shared/todo/format.ts",
+      "bytes": 5685,
+      "sha256": "3f8ae6f66a6e685c4b081e74b61328fe808a05a0b4d5de1d78dc5ffa03c56a5a"
+    },
+    {
+      "file": "src/shared/todo/hotkey.ts",
+      "bytes": 733,
+      "sha256": "aa53c16ef5e3c779ccebf585594efdc834406eba7f965aea529c040d738a11c8"
+    },
+    {
+      "file": "src/shared/todo/index.ts",
+      "bytes": 979,
+      "sha256": "3b081d3e1100e1419518e39b3f9fe9b99d9ccdbee2a07577c34b501889cce3e3"
+    },
+    {
+      "file": "src/shared/todo/panel.ts",
+      "bytes": 6101,
+      "sha256": "50b952c92feff9d64fbe74c141b018e4815a3c92363034af69ec80fae343e81c"
+    },
+    {
+      "file": "src/shared/todo/render.ts",
+      "bytes": 8719,
+      "sha256": "d833affc8b06dbf76435b74a279fd6dde9015f0a48462c596563fbe771c28c26"
+    },
+    {
+      "file": "src/shared/todo/styles.ts",
+      "bytes": 12592,
+      "sha256": "1bbd288b8464d76e7036a05e5a302f737165f94b1d01b50688ecddeb497ca993"
+    },
+    {
+      "file": "src/shared/todo/types.ts",
+      "bytes": 3179,
+      "sha256": "1db142e3f864be0ab1fff83f88c3b1cfef36b74e3f664e08cc128720b5858df2"
+    },
+    {
+      "file": "src/shared/tooltip.ts",
+      "bytes": 4504,
+      "sha256": "ad06d09ae925873b69c945c147e941e113c4a24b13bcf03db29447219cbf9194"
+    },
+    {
+      "file": "src/shared/types.ts",
+      "bytes": 13848,
+      "sha256": "1120d26f06f1a27033af63e2c4e36126646346bf54c461bf9a6beb16da5d0f97"
+    },
+    {
+      "file": "src/shared/voice.ts",
+      "bytes": 13599,
+      "sha256": "0b739a9c6e687ec40889a3b97bc224d13b761ef850ce2e1cfbdf9d40a8730b56"
+    },
+    {
+      "file": "src/shared/whisper.ts",
+      "bytes": 6533,
+      "sha256": "23446fab1dc7afb726a53c4f23d5a1b456c34b99069fe921fe99cdd1912686ea"
+    },
+    {
+      "file": "src/shared/work-status.ts",
+      "bytes": 2538,
+      "sha256": "de9db5584eaa288b2c96b3c1d6d38594e4d41abf80780628c30f3548f7c8c80c"
+    },
+    {
+      "file": "src/standalone/ai-config.ts",
+      "bytes": 7944,
+      "sha256": "902f7f8188481a3f4bd91ccfbf3e9da58e46b2fa485e20d37ea6496b9ee52bd5"
+    },
+    {
+      "file": "src/standalone/ai-provider/balance.ts",
+      "bytes": 1107,
+      "sha256": "a0164d384d8716a4119fc96ab65ef5ff66cea502ef437580fdc0549b3da0c03a"
+    },
+    {
+      "file": "src/standalone/ai-provider/create.ts",
+      "bytes": 4598,
+      "sha256": "84e23b4729e3e5260759352ea5784c3eb8feb723aeba267dcc0094dd54932e99"
+    },
+    {
+      "file": "src/standalone/ai-provider/limits.ts",
+      "bytes": 1540,
+      "sha256": "deba9ee36c4c322c43d1353e292711bd8fd94f33e890f471b920fb8de24ef86c"
+    },
+    {
+      "file": "src/standalone/ai-provider/list-models.ts",
+      "bytes": 7971,
+      "sha256": "80ffd5c457f0fb74abc413523891768e432416d4e4e85c09d07025c303dd10d7"
+    },
+    {
+      "file": "src/standalone/ai-provider/request.ts",
+      "bytes": 2768,
+      "sha256": "7b60b5c12a2f1609930056d38f3c5c3f0f999c71c39976993a47942ac420528a"
+    },
+    {
+      "file": "src/standalone/ai-provider/stream.ts",
+      "bytes": 5039,
+      "sha256": "abf885fbffc85a745b7ec7c00d7b2c8882b89f7b21ef0e2f4bb589e0b13094cb"
+    },
+    {
+      "file": "src/standalone/ai-provider/test-connection.ts",
+      "bytes": 4385,
+      "sha256": "41c09e52ef90443a58c7df9f64cc775777c35358ca29e9d544677fb510b4f63a"
+    },
+    {
+      "file": "src/standalone/ai-provider/types.ts",
+      "bytes": 4577,
+      "sha256": "2beb6626bfffd7b20b1dcb1de273f42ac677db0fbdc5eff349cb3f237d8c4406"
+    },
+    {
+      "file": "src/standalone/ai-provider.ts",
+      "bytes": 489,
+      "sha256": "11007b18fc95808b1d3ffa03042d86c23d5f65f97672939743f6d72613abba3e"
+    },
+    {
+      "file": "src/standalone/ai-storage.ts",
+      "bytes": 4812,
+      "sha256": "a21dfe838bc018b70fd7d785650bc7e33010fa9ea2671dcd97042c62c91a7a9a"
+    },
+    {
+      "file": "src/standalone/ai-transport.ts",
+      "bytes": 6682,
+      "sha256": "2a6e49d073fc106b5b44fa12522f9cb5e17caf4bc665ccdc296d9232713abdf1"
+    },
+    {
+      "file": "src/standalone/chat-panel-asset.ts",
+      "bytes": 876,
+      "sha256": "ae56669fce39c55da66fed12d236577e3f459772ca0e5d71c2faf37b52c3618c"
+    },
+    {
+      "file": "src/standalone/check.ts",
+      "bytes": 4332,
+      "sha256": "e995b4ce7cbfd4f5805f867a9f182b5e283006c028204e3415e8663a8ca21d0c"
+    },
+    {
+      "file": "src/standalone/cli.ts",
+      "bytes": 7733,
+      "sha256": "63e2068bddf33a3d95df50274c200fa59c707893943c5132f81ab3e9efff11f4"
+    },
+    {
+      "file": "src/standalone/context.ts",
+      "bytes": 7121,
+      "sha256": "e123c450a13f83d1246fb667bf6ac7040058f1a89d807480a2d383d0fe64ca26"
+    },
+    {
+      "file": "src/standalone/icon.ts",
+      "bytes": 869,
+      "sha256": "1fe86a109c7a38eb9a7c11a07bced72be0a5a4d73d26c7849a4e354c03106d76"
+    },
+    {
+      "file": "src/standalone/llm-facade.ts",
+      "bytes": 2898,
+      "sha256": "b922b5a240d0eeacb5efc46ca3ef1a1aecc26015c1015a40dbce68d27b979762"
+    },
+    {
+      "file": "src/standalone/logger.ts",
+      "bytes": 1469,
+      "sha256": "d83ac08893e6afcd3e18ba9237a62933b31e2db1a69f74d02bdd8f230149e5fc"
+    },
+    {
+      "file": "src/standalone/options.ts",
+      "bytes": 3757,
+      "sha256": "2d1821ebc9d9dc2a4caada8ffa7e286a5519c78cc913d34de7903187a51206fa"
+    },
+    {
+      "file": "src/standalone/request-body.ts",
+      "bytes": 2718,
+      "sha256": "0dc35b25fc97c8528744f8d688524a6086b7da391a2fd47961502204391b5b0e"
+    },
+    {
+      "file": "src/standalone/request-security.ts",
+      "bytes": 7300,
+      "sha256": "2e8f4ce55995679f85902561ba4bad7e039d01ebef56bb0fdf37ac3622fa1e78"
+    },
+    {
+      "file": "src/standalone/runtime-state.ts",
+      "bytes": 2200,
+      "sha256": "146ead333cf1713a5bd628d104cfba27c030f7d14bffb6525890a4624aa17061"
+    },
+    {
+      "file": "src/standalone/server/handlers.ts",
+      "bytes": 5166,
+      "sha256": "4f2f73cbb5acb7c0786b0b59a6e572a3c2b47a39a538d11bf71a45fa111c6fda"
+    },
+    {
+      "file": "src/standalone/server/listener.ts",
+      "bytes": 9220,
+      "sha256": "a6e455a83eb98c424983ecd794d783920271d5c860a8407cd9865a4e21d935da"
+    },
+    {
+      "file": "src/standalone/server/options.ts",
+      "bytes": 1456,
+      "sha256": "2cfce0117b1f67137b28c418faa1dbdaacc50712263f3f780a511b68c6442efe"
+    },
+    {
+      "file": "src/standalone/server/respond.ts",
+      "bytes": 3081,
+      "sha256": "59418a9330eb3a43f0043f076841beaf6d94bb98dd9caa7655b5d5a03d2a44e3"
+    },
+    {
+      "file": "src/standalone/server.ts",
+      "bytes": 670,
+      "sha256": "2bc619dd4440e5d03b0d86aeaa3270ec6d82a241416324978bbcfc48b1a48797"
+    },
+    {
+      "file": "src/standalone/settings-page/chat-mount.ts",
+      "bytes": 1304,
+      "sha256": "f42183f069c3016430a30d2789953c95bf265cd172a86617e8c2c7ebf1986f1a"
+    },
+    {
+      "file": "src/standalone/settings-page/chrome.ts",
+      "bytes": 6529,
+      "sha256": "a453e2ade539d7d578cc0a0a73ed74eeb862788dc766784613048c794390c034"
+    },
+    {
+      "file": "src/standalone/settings-page/script/ai.ts",
+      "bytes": 7399,
+      "sha256": "1a2c9915d7a7ab388fcbf724c2b49d517b225f4b46695bc31a40c0a4c7a6e163"
+    },
+    {
+      "file": "src/standalone/settings-page/script/avatar.ts",
+      "bytes": 5809,
+      "sha256": "222d4e93657aa5dadb3f3a494c9e117c844af8aa349a83b30f932d6e54a2fad9"
+    },
+    {
+      "file": "src/standalone/settings-page/script/boot.ts",
+      "bytes": 4414,
+      "sha256": "7ff7137fcb12f5c1f17a2b6afbe285245445d4b5200a00e0d53e75a0fd84c4be"
+    },
+    {
+      "file": "src/standalone/settings-page/script/core.ts",
+      "bytes": 4325,
+      "sha256": "eb8cfef182cd024224f8ec5b28c96295342ebbdc450b6ea28612b2781d42238e"
+    },
+    {
+      "file": "src/standalone/settings-page/script/globals.ts",
+      "bytes": 8175,
+      "sha256": "01abfe89b74ad5e13ef319f4cbd85c1df162b660460f50336d0a76d9ed1fd762"
+    },
+    {
+      "file": "src/standalone/settings-page/script/model-picker.ts",
+      "bytes": 2916,
+      "sha256": "fadf91eb0a63511071eea970329f1854a74f38e8707662ea89e10ee252997691"
+    },
+    {
+      "file": "src/standalone/settings-page/script/overlay.ts",
+      "bytes": 8121,
+      "sha256": "07fd62089f0c212987fab0d7df39581d32560b248bd1b74dec6e3b6c4c37fd5d"
+    },
+    {
+      "file": "src/standalone/settings-page/script/pet-card.ts",
+      "bytes": 7022,
+      "sha256": "f2074d1c277da5f909f06c464bc85179e71c3c522e4acef26de9cbd77efae075"
+    },
+    {
+      "file": "src/standalone/settings-page/script/pets.ts",
+      "bytes": 6480,
+      "sha256": "683386019c1e16fd05a78c8cee49d2f2ca0d931557246c418c6b60cca72de029"
+    },
+    {
+      "file": "src/standalone/settings-page/script/widgets.ts",
+      "bytes": 4160,
+      "sha256": "faed7f08447eceee9f473b33d7b7303bc6f0d8dc280ec65e92cee62a11be4573"
+    },
+    {
+      "file": "src/standalone/settings-page/style.ts",
+      "bytes": 15442,
+      "sha256": "27a83eafa9d9d30d965977639c36417a834ba478d1bd91d920a89ae9d88f7685"
+    },
+    {
+      "file": "src/standalone/settings-page.ts",
+      "bytes": 2458,
+      "sha256": "3d17c82923721113d90f198dd81830a8548b12acaa546bbf682067ed1c5d1bab"
+    },
+    {
+      "file": "src/standalone/settings.ts",
+      "bytes": 3404,
+      "sha256": "f64975486503f04f5150f62a2f12e6db51095a0fcc821fd26c2966e681605fc3"
+    },
+    {
+      "file": "src/standalone/shims/dsh-credentials.ts",
+      "bytes": 540,
+      "sha256": "eaf1aea4c7e17e3125b848ca58772eceb9e966fea3a5db7f740f62339d454646"
+    },
+    {
+      "file": "src/standalone/shims/dsh-home-paths.ts",
+      "bytes": 506,
+      "sha256": "76f4dcf09afd9da46feb25fb87e8eb6e0256836fa4145cbfc5976cbdefb2f0bf"
+    },
+    {
+      "file": "src/standalone/shims/dsh-llm.ts",
+      "bytes": 1954,
+      "sha256": "102c077296705ce7bb72bf7470fb3fc0ead33bd33d9c569b255fefd73f712dea"
+    },
+    {
+      "file": "UPSTREAM_README.md",
+      "bytes": 28142,
+      "sha256": "0e89ccf8d52a4502cb9e9af18f0b729a16fd2f11622824febf279e6cd8c0cde0"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+# Vendor 原始字节与补丁通过 SHA256 锁定，检出时不转换换行。
+/vendor/dsh-pet/** -text
+/patches/dsh-pet/** -text
