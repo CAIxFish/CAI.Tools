@@ -233,6 +233,11 @@ export class InternalPluginAPI {
         // 在同一主进程调用内保留最新宠物字段，消除页面先读后写的竞态。
         if (key === 'settings-general' && value && typeof value === 'object') {
           const current = databaseAPI.dbGet(key)
+          // 显示状态只由专用接口保存，旧的通用设置草稿不能覆盖托盘操作。
+          value = { ...value }
+          if (current?.floatingBallEnabled !== undefined)
+            value.floatingBallEnabled = current.floatingBallEnabled
+          else delete value.floatingBallEnabled
           if (current?.desktopPet !== undefined)
             value = { ...value, desktopPet: current.desktopPet }
           if (current?.desktopCompanionMigration !== undefined)

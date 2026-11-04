@@ -409,6 +409,19 @@ test('原生伙伴设置保存并在重启后恢复', /**
   try {
     app = await launch(dataRoot)
     await openGeneralSettings(app)
+    // 通用设置的旧草稿不能覆盖另一入口刚保存的桌宠显示状态。
+    const protectedPreference = await inSettings(
+      app,
+      `(async () => {
+      const stale = await window.ztools.internal.dbGet('settings-general') || {}
+      await window.ztools.internal.setFloatingBallEnabled(true)
+      await window.ztools.internal.dbPut('settings-general', { ...stale, floatingBallEnabled: false })
+      const saved = await window.ztools.internal.dbGet('settings-general')
+      await window.ztools.internal.setFloatingBallEnabled(false)
+      return saved.floatingBallEnabled
+    })()`
+    )
+    expect(protectedPreference).toBe(true)
     await inSettings(app, "location.hash = '#/desktopCompanion'")
     await expect
       .poll(() => inSettings(app!, "!!document.querySelector('[data-testid=companion-name]')"))
@@ -419,9 +432,14 @@ test('原生伙伴设置保存并在重启后恢复', /**
       const input = document.querySelector('[data-testid=companion-name]')
       input.value = 'CAI 原生伙伴'
       input.dispatchEvent(new Event('input', { bubbles: true }))
-      document.querySelector('[data-testid=companion-save]').click()
     })()`
     )
+    await expect
+      .poll(() =>
+        inSettings(app!, "!document.querySelector('[data-testid=companion-save]')?.disabled")
+      )
+      .toBe(true)
+    await inSettings(app, "document.querySelector('[data-testid=companion-save]').click()")
     await expect
       .poll(
         async () =>
