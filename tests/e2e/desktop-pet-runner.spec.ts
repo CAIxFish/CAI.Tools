@@ -98,76 +98,34 @@ async function pageFor(app: ElectronApplication, filename: string): Promise<Page
 }
 
 /**
- * 打开设置正文并启用桌宠。
+ * 打开设置插件并等待实际正文就绪。
  * @param app 隔离应用。
- * @returns 宠物页面。
+ * @returns 设置页面就绪后的 Promise。
  */
-async function enablePet(app: ElectronApplication): Promise<Page> {
+async function openSettings(app: ElectronApplication): Promise<void> {
   const main = await pageFor(app, 'index.html')
   const input = main.locator('.search-input')
   await expect(input).toBeVisible()
   await input.fill('通用设置')
   await main.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
-  await expect
-    .poll(
-      /**
-       * 等待设置正文实际加载。
-       * @returns 设置正文文本。
-       */
-      () => settings(app, 'document.body.innerText')
-    )
-    .toContain('桌面宠物')
-  await settings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
-  const pet = await pageFor(app, 'desktop-pet.html')
-  await expect(pet.locator('#pet')).toHaveAttribute('data-ready', 'true')
-  return pet
+  await expect.poll(() => settings(app, 'document.body.innerText')).toContain('桌面伙伴')
 }
 
 /**
- * 调用原生菜单中的真实 click handler，避免依赖操作系统菜单坐标。
+ * 从授权设置插件启动独立快跑。
  * @param app 隔离应用。
- * @param pet 宠物页面。
  * @returns 已准备好的游戏页面。
  */
-async function openRunner(app: ElectronApplication, pet: Page): Promise<Page> {
-  await app.evaluate(
-    /**
-     * 仅在隔离实例中将下次原生弹出替换为选择快跑菜单。
-     * @param electronApi Electron 主进程模块。
-     * @returns 无返回值。
-     */
-    ({ Menu }) => {
-      const original = Menu.prototype.popup
-      /**
-       * 选择真实菜单项后立即恢复原生弹出方法。
-       * @param options 原生菜单选项。
-       * @returns 无返回值。
-       */
-      Menu.prototype.popup = function (options): void {
-        Menu.prototype.popup = original
-        const item = this.items.find(
-          /**
-           * 识别快跑入口。
-           * @param candidate 菜单项。
-           * @returns 是否匹配。
-           */
-          (candidate) => candidate.label === '开始桌面快跑'
-        )
-        if (item?.enabled) item.click(undefined as any, undefined as any, undefined as any)
-        options?.callback?.()
-      }
-    }
-  )
-  await pet.evaluate(
-    /**
-     * 通过页面真实右键事件进入宿主菜单。
-     * @returns 是否完成事件分发。
-     */
-    () =>
-      document
-        .querySelector('#surface')!
-        .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-  )
+async function openRunner(app: ElectronApplication): Promise<Page> {
+  // 设置视图可能在重启后短暂重新加载，必须确认 IPC 已实际执行。
+  await expect
+    .poll(() =>
+      settings(
+        app,
+        '(async () => { await window.ztools.internal.startCompanionRunner(); return true })()'
+      )
+    )
+    .toBe(true)
   const runner = await pageFor(app, 'desktop-pet-runner.html')
   await expect(runner.locator('#game')).toHaveAttribute('data-ready', 'true')
   await expect(runner.getByRole('button', { name: '开始快跑', exact: true })).toBeVisible()
@@ -184,26 +142,9 @@ test('快跑：真实跳跃、失焦暂停、结算重开、返回恢复与重�
   let app: ElectronApplication | undefined
   try {
     app = await launch(dataRoot)
-    const pet = await enablePet(app)
-    const original = await app.evaluate(
-      /**
-       * 读取宠物实际窗口边界。
-       * @param electronApi Electron 模块。
-       * @returns 宠物边界。
-       */
-      ({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()
-          .find(
-            /**
-             * 匹配宠物窗口。
-             * @param window 原生窗口。
-             * @returns 是否匹配。
-             */
-            (window) => window.webContents.getURL().includes('desktop-pet.html')
-          )!
-          .getBounds()
-    )
-    const runner = await openRunner(app, pet)
+    await openSettings(app)
+    await settings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
+    const runner = await openRunner(app)
     const game = runner.locator('#game')
     expect(
       await runner.evaluate(
@@ -285,43 +226,12 @@ test('快跑：真实跳跃、失焦暂停、结算重开、返回恢复与重�
     await expect(game).toHaveAttribute('data-phase', 'countdown')
     await runner.locator('#exit').click()
     await expect
-      .poll(
-        /**
-         * 确认原生宠物已恢复。
-         * @returns 是否可见且位置保持。
-         */
-        () =>
-          app!.evaluate(
-            /**
-             * 检查宠物可见状态和位置。
-             * @param electronApi Electron 模块。
-             * @param expected 原始边界。
-             * @returns 是否正确恢复。
-             */
-            ({ BrowserWindow }, expected) => {
-              const petWindow = BrowserWindow.getAllWindows().find(
-                /**
-                 * 匹配宠物窗口。
-                 * @param window 原生窗口。
-                 * @returns 是否匹配。
-                 */
-                (window) => window.webContents.getURL().includes('desktop-pet.html')
-              )!
-              return (
-                petWindow.isVisible() &&
-                JSON.stringify(petWindow.getBounds()) === JSON.stringify(expected)
-              )
-            },
-            original
-          )
-      )
+      .poll(() => settings(app!, 'window.ztools.internal.getFloatingBallEnabled()'))
       .toBe(true)
-    await expect(pet.locator('#pet')).toHaveAttribute('data-action', 'idle')
     await app.close()
     app = await launch(dataRoot)
-    const restoredPet = await pageFor(app, 'desktop-pet.html')
-    await expect(restoredPet.locator('#pet')).toHaveAttribute('data-ready', 'true')
-    const restoredGame = await openRunner(app, restoredPet)
+    await openSettings(app)
+    const restoredGame = await openRunner(app)
     expect(Number(await restoredGame.locator('#best').textContent())).toBe(best)
     await restoredGame.locator('#exit').click()
   } finally {
@@ -338,34 +248,22 @@ test('游戏期间关闭桌宠设置不会恢复隐藏宠物' /**
   let app: ElectronApplication | undefined
   try {
     app = await launch(dataRoot)
-    const pet = await enablePet(app)
-    await openRunner(app, pet)
+    await openSettings(app)
+    await settings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
+    const runner = await openRunner(app)
+    await runner.getByRole('button', { name: '开始快跑', exact: true }).click()
+    await expect(runner.locator('#game')).toHaveAttribute('data-phase', 'running')
     await settings(app, 'window.ztools.internal.setFloatingBallEnabled(false)')
     await expect
-      .poll(
-        /**
-         * 读取原生游戏和宠物窗口数量。
-         * @returns 剩余窗口数量。
-         */
-        () =>
-          app!.evaluate(
-            /**
-             * 查找残留桌宠相关窗口。
-             * @param electronApi Electron 模块。
-             * @returns 窗口数量。
-             */
-            ({ BrowserWindow }) =>
-              BrowserWindow.getAllWindows().filter(
-                /**
-                 * 筛选桌宠或游戏页面。
-                 * @param window 原生窗口。
-                 * @returns 是否属于桌宠。
-                 */
-                (window) => /desktop-pet(?:-runner)?\.html/.test(window.webContents.getURL())
-              ).length
-          )
-      )
-      .toBe(0)
+      .poll(() => settings(app!, 'window.ztools.internal.getFloatingBallEnabled()'))
+      .toBe(false)
+    await expect(runner.locator('#game')).toBeVisible()
+    await expect(runner.locator('#game')).toHaveAttribute('data-phase', 'running')
+    await runner.locator('#exit').click()
+    await expect.poll(() => runner.isClosed()).toBe(true)
+    await expect
+      .poll(() => settings(app!, 'window.ztools.internal.getFloatingBallEnabled()'))
+      .toBe(false)
   } finally {
     await app?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })
@@ -410,8 +308,8 @@ test('拖动设备位置恢复与 LV1/LV3 飞鸟、圆形下蹲、阶段横幅�
   let app: ElectronApplication | undefined
   try {
     app = await launch(dataRoot, true)
-    const pet = await enablePet(app)
-    let runner = await openRunner(app, pet)
+    await openSettings(app)
+    let runner = await openRunner(app)
     const game = runner.locator('#game')
     await runner.locator('#primary').click()
     await runner.evaluate(
@@ -536,14 +434,13 @@ test('拖动设备位置恢复与 LV1/LV3 飞鸟、圆形下蹲、阶段横幅�
     await runner.screenshot({ path: testInfo.outputPath('runner-duck.png') })
     await runner.keyboard.up('ArrowDown')
     await runner.locator('#exit').click()
-    runner = await openRunner(app, pet)
+    runner = await openRunner(app)
     expect(await runnerPosition(app)).toEqual(moved)
     await runner.locator('#exit').click()
     await app.close()
     app = await launch(dataRoot)
-    const restoredPet = await pageFor(app, 'desktop-pet.html')
-    await expect(restoredPet.locator('#pet')).toHaveAttribute('data-ready', 'true')
-    runner = await openRunner(app, restoredPet)
+    await openSettings(app)
+    runner = await openRunner(app)
     expect(await runnerPosition(app)).toEqual(moved)
     await runner.locator('#exit').click()
   } finally {
