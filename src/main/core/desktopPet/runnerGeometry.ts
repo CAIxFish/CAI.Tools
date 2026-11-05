@@ -53,8 +53,9 @@ export function restoreRunnerBounds(
   fallback: Rectangle
 ): Rectangle {
   const position = readRunnerPosition(value)
+  const candidateAreas = areas.length > 0 ? areas : [fallback]
   if (position) {
-    for (const area of areas) {
+    for (const area of candidateAreas) {
       // 旧设备/DPI位置必须完整可见，不把已移除显示器的位置静默搬到另一屏。
       try {
         const size = runnerBounds(area)

@@ -7,53 +7,113 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'"
     />
-    <title>伙伴待办</title>
+    <title>桌面伙伴</title>
     <link rel="stylesheet" href="style.css" />
     <script type="module" src="app.mjs"></script>
   </head>
   <body>
     <main class="workspace">
-      <header class="heading">
-        <div class="heading-copy">
-          <p class="eyebrow">CAI · 桌面伙伴</p>
-          <h1>待办事项</h1>
-          <p>把要做的事记下来，和伙伴共用一份清单。</p>
-        </div>
-        <button id="reload" class="button subtle" type="button">重新读取</button>
-      </header>
-      <form id="create-form" class="compose">
-        <label class="field-text" for="todo-text">新增待办</label>
-        <div class="compose-row">
-          <input
-            id="todo-text"
-            type="text"
-            autocomplete="off"
-            placeholder="接下来要做什么？"
-            required
-          /><button id="create" class="button primary" type="submit">添加</button>
-        </div>
-        <div class="compose-meta">
-          <label for="todo-due">到期时间 <span>（可选）</span></label
-          ><input id="todo-due" type="datetime-local" />
-        </div>
-      </form>
-      <section class="list-section" aria-labelledby="list-title">
-        <div class="list-heading">
-          <div>
-            <h2 id="list-title">我的清单</h2>
-            <p id="summary" class="muted"></p>
+      <nav class="navigation-tabs" role="tablist" aria-label="伙伴功能视图">
+        <button
+          id="tab-todos"
+          class="tab-button active"
+          role="tab"
+          aria-selected="true"
+          aria-controls="view-todos"
+          type="button"
+        >
+          待办清单
+        </button>
+        <button
+          id="tab-chat"
+          class="tab-button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="view-chat"
+          type="button"
+        >
+          伙伴对话
+        </button>
+      </nav>
+
+      <div id="view-todos" class="tab-panel" role="tabpanel" aria-labelledby="tab-todos">
+        <header class="heading">
+          <div class="heading-copy">
+            <p class="eyebrow">CAI · 桌面伙伴</p>
+            <h1>待办事项</h1>
+            <p>把要做的事记下来，和伙伴共用一份清单。</p>
           </div>
-          <label class="filter-label" for="filter">显示</label
-          ><select id="filter">
-            <option value="all">全部</option>
-            <option value="open">未完成</option>
-            <option value="done">已完成</option>
-          </select>
-        </div>
-        <p id="status" class="status" role="status" aria-live="polite"></p>
-        <p id="error" class="error" role="alert" hidden></p>
-        <ul id="todos" class="todos" aria-label="待办事项"></ul>
-      </section>
+          <button id="reload" class="button subtle" type="button">重新读取</button>
+        </header>
+        <form id="create-form" class="compose">
+          <label class="field-text" for="todo-text">新增待办</label>
+          <div class="compose-row">
+            <input
+              id="todo-text"
+              type="text"
+              autocomplete="off"
+              placeholder="接下来要做什么？"
+              required
+            /><button id="create" class="button primary" type="submit">添加</button>
+          </div>
+          <div class="compose-meta">
+            <label for="todo-due">到期时间 <span>（可选）</span></label
+            ><input id="todo-due" type="datetime-local" />
+          </div>
+        </form>
+        <section class="list-section" aria-labelledby="list-title">
+          <div class="list-heading">
+            <div>
+              <h2 id="list-title">我的清单</h2>
+              <p id="summary" class="muted"></p>
+            </div>
+            <label class="filter-label" for="filter">显示</label
+            ><select id="filter">
+              <option value="all">全部</option>
+              <option value="open">未完成</option>
+              <option value="done">已完成</option>
+            </select>
+          </div>
+          <p id="status" class="status" role="status" aria-live="polite"></p>
+          <p id="error" class="error" role="alert" hidden></p>
+          <ul id="todos" class="todos" aria-label="待办事项"></ul>
+        </section>
+      </div>
+
+      <div id="view-chat" class="tab-panel" role="tabpanel" aria-labelledby="tab-chat" hidden>
+        <header class="heading">
+          <div class="heading-copy">
+            <p class="eyebrow">CAI · 桌面伙伴</p>
+            <h1>与伙伴对话</h1>
+            <p>与你的桌面伙伴交流，支持流式交互与记忆回溯。</p>
+          </div>
+          <div class="chat-header-actions">
+            <button id="chat-clear" class="button subtle" type="button">清空历史</button>
+            <button id="chat-reload" class="button subtle" type="button">重新读取</button>
+          </div>
+        </header>
+
+        <section class="chat-section" aria-label="对话记录">
+          <p id="chat-status" class="status" role="status" aria-live="polite"></p>
+          <p id="chat-error" class="error" role="alert" hidden></p>
+          <div id="chat-messages" class="chat-messages" role="log" aria-live="polite"></div>
+        </section>
+
+        <form id="chat-form" class="compose chat-compose">
+          <label class="field-text" for="chat-input">发送消息</label>
+          <div class="compose-row">
+            <input
+              id="chat-input"
+              type="text"
+              autocomplete="off"
+              placeholder="想和伙伴聊点什么？"
+              required
+            />
+            <button id="chat-send" class="button primary" type="submit">发送</button>
+            <button id="chat-stop" class="button subtle" type="button" hidden>停止</button>
+          </div>
+        </form>
+      </div>
     </main>
   </body>
 </html>

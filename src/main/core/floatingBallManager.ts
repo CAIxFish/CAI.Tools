@@ -1,4 +1,5 @@
 import {
+  Notification,
   dialog,
   ipcMain,
   powerMonitor,
@@ -120,8 +121,13 @@ class FloatingBallManager {
     readIdleSeconds: () => powerMonitor.getSystemIdleTime(),
     nowMs: () => Date.now(),
     isAllowed: () =>
-      !this.quitting && this.enabled && !this.locked && !this.suspended &&
-      !this.config.paused && !this.runner.isActive() && this.fullPet.canAutoSleep(),
+      !this.quitting &&
+      this.enabled &&
+      !this.locked &&
+      !this.suspended &&
+      !this.config.paused &&
+      !this.runner.isActive() &&
+      this.fullPet.canAutoSleep(),
     adapter: {
       listEligibleIds: () => this.fullPet.getAutoSleepAdapter()?.listEligibleIds() ?? [],
       enter: (petId, token, allowed) =>
@@ -138,6 +144,7 @@ class FloatingBallManager {
   private sampleIdle(): void {
     try {
       this.idle.sample()
+      void this.checkHiddenTodoReminders().catch(() => {})
     } catch (error) {
       console.warn('[DesktopPet] 空闲采样失败', error)
     }
@@ -148,6 +155,48 @@ class FloatingBallManager {
    * @param authorize 授权函数。
    * @returns 无返回值。
    */
+  private lastHiddenTodoCheck = 0
+
+  /**
+   * 角色在桌面隐藏时定期检查到期待办，通过系统通知提醒用户。
+   * @returns 检查结束的 Promise。
+   */
+  private async checkHiddenTodoReminders(): Promise<void> {
+    if (this.enabled || this.quitting || !this.serviceStarted) return
+    const now = Date.now()
+    if (now - this.lastHiddenTodoCheck < 30_000) return
+    this.lastHiddenTodoCheck = now
+    try {
+      const raw = (await this.fullPet.request('/todos')) as {
+        ok?: boolean
+        todos?: Array<{
+          id: string
+          text: string
+          dueAt: number | null
+          done: boolean
+          lastRemindedAt?: number
+        }>
+      }
+      if (!raw?.ok || !Array.isArray(raw.todos)) return
+      for (const todo of raw.todos) {
+        if (todo.done || !todo.dueAt) continue
+        if (todo.dueAt <= now) {
+          const last = todo.lastRemindedAt ?? 0
+          if (now - last > 5 * 60 * 1000) {
+            new Notification({
+              title: '伙伴待办提醒',
+              body: `待办事项到期：${todo.text}`
+            }).show()
+            await this.fullPet.request(`/todos/${todo.id}`, 'PATCH', { lastRemindedAt: now })
+            break
+          }
+        }
+      }
+    } catch {
+      // 检查失败静默忽略
+    }
+  }
+
   public setSettingsAuthorizer(authorize: (event: SettingsEvent) => boolean): void {
     this.authorizeSettings = authorize
   }
@@ -891,6 +940,85 @@ class FloatingBallManager {
    */
   public subscribeCompanionTodos(listener: (change: CompanionTodoChange) => void): () => void {
     return this.fullPet.subscribeCompanionTodos(listener)
+  }
+
+  /**
+   * 读取指定伙伴的对话历史。
+   * @param petId 伙伴标识（可选）。
+   * @param rounds 读取轮数（默认 200）。
+   * @returns 历史记录列表。
+   */
+  public async getCompanionChatHistory(
+    petId?: string,
+    rounds = 200
+  ): Promise<Array<{ role: 'user' | 'assistant'; content: string; ts: number }>> {
+    await this.prepareService()
+    const targetPet = petId || (await this.fullPet.getDefaultPetId())
+    return this.fullPet.readChatMessages(targetPet, rounds)
+  }
+
+  /**
+   * 清空指定伙伴的对话历史。
+   * @param petId 伙伴标识（可选）。
+   * @returns 清空完成的 Promise。
+   */
+  public async clearCompanionChatHistory(petId?: string): Promise<void> {
+    await this.prepareService()
+    const targetPet = petId || (await this.fullPet.getDefaultPetId())
+    await this.fullPet.clearChatMessages(targetPet)
+  }
+
+  /**
+   * 发起桌面伙伴对话并流式返回正文增量，成功后将结果持久化至记忆。
+   * @param options 请求参数（正文与可选伙伴 ID）。
+   * @param signal 中止信号。
+   * @param onChunk 增量文本回调。
+   * @returns 完整回复正文。
+   * @throws 模型未就绪、请求过于频繁或取消时抛错。
+   */
+  public async streamCompanionChat(
+    options: { requestId: string; text: string; petId?: string },
+    signal: AbortSignal,
+    onChunk: (chunk: string) => void
+  ): Promise<string> {
+    await this.prepareService()
+    const targetPet = options.petId || (await this.fullPet.getDefaultPetId())
+    const modelService = this.fullPet.getModelService()
+    if (!modelService) throw new Error('桌面伙伴模型服务未就绪')
+    const persona = await this.fullPet.getPetPersona(targetPet)
+    const history = await this.fullPet.readChatMessages(targetPet, 10)
+    const contextMessages: Array<{ role: 'user' | 'assistant'; content: string }> = history.map(
+      (m) => ({
+        role: m.role,
+        content: m.content
+      })
+    )
+    contextMessages.push({ role: 'user', content: options.text })
+
+    let fullText = ''
+    const iterator = modelService.stream({
+      system: persona,
+      messages: contextMessages,
+      signal
+    })
+
+    try {
+      for await (const chunk of iterator) {
+        if (signal.aborted) throw new Error('桌宠模型请求已取消')
+        if (chunk.text) {
+          fullText += chunk.text
+          onChunk(chunk.text)
+        }
+      }
+    } catch (error) {
+      // 失败或取消时绝不写入未完成或伪造的正文
+      throw error
+    }
+
+    if (fullText) {
+      await this.fullPet.appendChatTurn(targetPet, options.text, fullText)
+    }
+    return fullText
   }
   /**
    * 独立启动快跑，不要求旧角色窗口或显示开关存在。

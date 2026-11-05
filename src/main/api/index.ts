@@ -24,6 +24,7 @@ import clipboardManager from '../managers/clipboardManager' // paste API 需要�
 import windowManager from '../managers/windowManager' // paste/type API 需要隐藏主窗口
 import pluginAiAPI from './plugin/ai'
 import { registerCompanionTodosIPC } from './plugin/companionTodos'
+import { registerCompanionChatIPC } from './plugin/companionChat'
 import pluginClipboardAPI from './plugin/clipboard'
 import pluginDeviceAPI from './plugin/device'
 import pluginDialogAPI from './plugin/dialog'
@@ -131,6 +132,7 @@ class APIManager {
     // 初始化插件 API 统一分发器（必须在插件 API 初始化之前）
     initPluginApiDispatcher()
     registerCompanionTodosIPC(pluginManager)
+    registerCompanionChatIPC(pluginManager)
 
     // 初始化插件API
     pluginToolsAPI.init(pluginManager)

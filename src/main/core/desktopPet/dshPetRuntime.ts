@@ -1,10 +1,11 @@
 import { app } from 'electron'
 import path from 'node:path'
+import fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { getZToolsRoot } from '../appData/appDataPaths'
 import { isDevelopmentRuntime } from '../runtimeMode'
 import { DshPetSpeechService } from './dshPetSpeechService'
-import { createDshPetModelService } from './dshPetModelService'
+import { createDshPetModelService, type DshPetFallbackAi } from './dshPetModelService'
 import type { CompanionIdleAdapter } from './companionIdle'
 import type {
   CompanionConfigLayer,
@@ -87,6 +88,7 @@ export class DshPetRuntime {
   private suppressed = false
   private generation = 0
   private failure: string | null = null
+  private modelService: DshPetFallbackAi | null = null
   /** 跨服务重启保留的待办订阅方；事件只来自已成功落盘的写入。 */
   private readonly todoListeners = new Set<(change: CompanionTodoChange) => void>()
 
@@ -95,7 +97,7 @@ export class DshPetRuntime {
    * @returns 当前实例适配器或服务未运行时的 null。
    */
   public getAutoSleepAdapter(): CompanionIdleAdapter | null {
-    return this.desired ? this.instance?.autoSleep ?? null : null
+    return this.desired ? (this.instance?.autoSleep ?? null) : null
   }
 
   /**
@@ -103,8 +105,13 @@ export class DshPetRuntime {
    * @returns 已显示且没有暂停或抑制时为 true。
    */
   public canAutoSleep(): boolean {
-    return this.visible && !this.paused && !this.suppressed &&
-      !!this.getAutoSleepAdapter() && this.instance?.canAutoSleep?.() === true
+    return (
+      this.visible &&
+      !this.paused &&
+      !this.suppressed &&
+      !!this.getAutoSleepAdapter() &&
+      this.instance?.canAutoSleep?.() === true
+    )
   }
 
   /**
@@ -256,7 +263,11 @@ export class DshPetRuntime {
             wrapModel: (
               fallback: Parameters<typeof createDshPetModelService>[0]['fallback'],
               imagePath: (id: string) => string | undefined
-            ) => createDshPetModelService({ fallback, imagePath }),
+            ) => {
+              const service = createDshPetModelService({ fallback, imagePath })
+              this.modelService = service
+              return service
+            },
             // 上游每次原子落盘后回调；只转发给当前订阅方，不反向触发任何写入。
             onTodosChanged: (change: CompanionTodoChange) => {
               for (const listener of [...this.todoListeners]) {
@@ -350,6 +361,7 @@ export class DshPetRuntime {
     return this.enqueue(async () => {
       const instance = this.instance
       this.instance = null
+      this.modelService = null
       if (instance) await (instance.shutdown?.() ?? instance.stop())
     })
   }
@@ -432,5 +444,183 @@ export class DshPetRuntime {
     await this.queue
     if (!this.instance) throw new Error(this.failure || '请先启动桌宠服务')
     return this.instance.request(requestPath, method, body)
+  }
+
+  /**
+   * 获取运行时绑定的模型服务门面。
+   * @returns 活跃模型服务门面，未启动时为 null。
+   */
+  public getModelService(): DshPetFallbackAi | null {
+    return this.modelService
+  }
+
+  /**
+   * 读取首选伙伴标识；离线配置不可用时回落至默认标识。
+   * @returns 伙伴标识。
+   */
+  public async getDefaultPetId(): Promise<string> {
+    try {
+      const config = await this.openOfflineConfiguration()
+      const snapshot = await config.getConfiguration()
+      const pets = snapshot.config.main?.pets
+      if (Array.isArray(pets) && pets.length > 0 && typeof pets[0]?.id === 'string' && pets[0].id) {
+        return pets[0].id
+      }
+    } catch {
+      // 离线读取失败时回落到默认标识
+    }
+    return 'dsh-pet-default'
+  }
+
+  /**
+   * 获取指定伙伴的对话人设提示词。
+   * @param petId 伙伴标识。
+   * @returns 人设提示词。
+   */
+  public async getPetPersona(petId?: string): Promise<string> {
+    const defaultPrompt =
+      '你是桌面伙伴蓝色大肥鱼，温暖、轻松、有一点幽默。使用中文简短回应，通常一到三句话。只根据用户提供的内容交流，不执行工具，不假装操作。'
+    try {
+      const config = await this.openOfflineConfiguration()
+      const snapshot = await config.getConfiguration()
+      const main = snapshot.config.main as Record<string, unknown> | undefined
+      if (main) {
+        const pets = Array.isArray(main.pets) ? (main.pets as Array<Record<string, unknown>>) : []
+        const found = petId ? pets.find((p) => p.id === petId) : pets[0]
+        if (found && typeof found.whisperPrompt === 'string' && found.whisperPrompt.trim()) {
+          return found.whisperPrompt.trim()
+        }
+        if (typeof main.whisperPrompt === 'string' && main.whisperPrompt.trim()) {
+          return main.whisperPrompt.trim()
+        }
+      }
+    } catch {
+      // 离线配置读取失败降级到兜底人设
+    }
+    return defaultPrompt
+  }
+
+  /**
+   * 将完成的一轮对话持久化追加至该伙伴的历史记忆。
+   * @param petId 伙伴标识。
+   * @param userText 用户正文。
+   * @param assistantText 助手回复正文。
+   * @returns 追加写入完成的 Promise。
+   */
+  public async appendChatTurn(
+    petId: string,
+    userText: string,
+    assistantText: string
+  ): Promise<void> {
+    const memoryPath = path.join(this.runtimeLayout().home, 'dsh-pet', 'memory.json')
+    // 确保父目录存在，防止写入阶段因目录缺失失败
+    await fs.mkdir(path.dirname(memoryPath), { recursive: true })
+    let mem: Record<
+      string,
+      Record<string, { messages: Array<{ role: string; content: string; ts: number }> }>
+    > = {}
+    try {
+      const raw = await fs.readFile(memoryPath, 'utf8')
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        mem = parsed as Record<
+          string,
+          Record<string, { messages: Array<{ role: string; content: string; ts: number }> }>
+        >
+      }
+    } catch {
+      mem = {}
+    }
+    const entry = 'main'
+    if (!mem[entry] || typeof mem[entry] !== 'object' || Array.isArray(mem[entry])) {
+      mem[entry] = {}
+    }
+    if (
+      !mem[entry][petId] ||
+      typeof mem[entry][petId] !== 'object' ||
+      Array.isArray(mem[entry][petId])
+    ) {
+      mem[entry][petId] = { messages: [] }
+    }
+    if (!Array.isArray(mem[entry][petId].messages)) {
+      mem[entry][petId].messages = []
+    }
+    const now = Date.now()
+    mem[entry][petId].messages.push({ role: 'user', content: userText, ts: now })
+    mem[entry][petId].messages.push({ role: 'assistant', content: assistantText, ts: now })
+    // 保留最多 200 轮（400 条），防止历史无限膨胀
+    if (mem[entry][petId].messages.length > 400) {
+      mem[entry][petId].messages = mem[entry][petId].messages.slice(-400)
+    }
+    const tempPath = `${memoryPath}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+    await fs.writeFile(tempPath, JSON.stringify(mem, null, 2), 'utf8')
+    await fs.rename(tempPath, memoryPath)
+  }
+
+  /**
+   * 读取指定伙伴的最近对话消息。
+   * @param petId 伙伴标识。
+   * @param rounds 读取轮数（默认 200）。
+   * @returns 历史消息数组。
+   */
+  public async readChatMessages(
+    petId: string,
+    rounds = 200
+  ): Promise<Array<{ role: 'user' | 'assistant'; content: string; ts: number }>> {
+    if (this.instance) {
+      try {
+        const res = (await this.request(
+          `/chat?pet=${encodeURIComponent(petId)}&rounds=${rounds}`
+        )) as {
+          ok?: boolean
+          messages?: Array<{ role: 'user' | 'assistant'; content: string; ts: number }>
+        }
+        if (res && res.ok && Array.isArray(res.messages)) {
+          return res.messages
+        }
+      } catch {
+        // 请求失败回落到磁盘文件直读
+      }
+    }
+    const memoryPath = path.join(this.runtimeLayout().home, 'dsh-pet', 'memory.json')
+    try {
+      const raw = await fs.readFile(memoryPath, 'utf8')
+      const mem = JSON.parse(raw)
+      const list = mem?.main?.[petId]?.messages
+      if (Array.isArray(list)) {
+        const sliceCount = rounds > 0 ? rounds * 2 : list.length
+        return list.slice(-sliceCount)
+      }
+    } catch {
+      // 记忆文件不存在或损坏返回空数组
+    }
+    return []
+  }
+
+  /**
+   * 清空指定伙伴的全部历史对话记录。
+   * @param petId 伙伴标识。
+   * @returns 清空完成的 Promise。
+   */
+  public async clearChatMessages(petId: string): Promise<void> {
+    if (this.instance) {
+      try {
+        await this.request(`/chat?pet=${encodeURIComponent(petId)}`, 'DELETE')
+        return
+      } catch {
+        // 请求失败回落到磁盘清空
+      }
+    }
+    const memoryPath = path.join(this.runtimeLayout().home, 'dsh-pet', 'memory.json')
+    try {
+      const raw = await fs.readFile(memoryPath, 'utf8')
+      const mem = JSON.parse(raw)
+      if (mem?.main?.[petId]) {
+        mem.main[petId].messages = []
+        await fs.writeFile(memoryPath, JSON.stringify(mem, null, 2), 'utf8')
+      }
+    } catch {
+      // 记忆文件不存在时无需清理
+    }
   }
 }

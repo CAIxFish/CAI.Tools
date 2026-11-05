@@ -234,6 +234,25 @@ test('20 个种子各存活 300 秒，解锁顺序正确且涵盖每种模式与
   expect(all.size).toBe(9)
 }, 30_000)
 
+test('暂停期间推进不结算，恢复后同一障碍照常碰撞' /**
+ * 证明暂停是结算屏蔽而非宽限窗口，避免失焦竞态被误判为暂停失效。
+ * @returns 无返回值。
+ */, () => {
+  const engine = running()
+  engine.obstacles = [{ x: 120, width: 25, height: 36, kind: 'cactus' }]
+  engine.pause('user')
+  const distance = engine.distance
+  // 暂停态推进两秒，阶段、距离与障碍位置都必须完全冻结。
+  advance(engine, 2)
+  expect(engine.phase).toBe('paused')
+  expect(engine.distance).toBe(distance)
+  expect(engine.obstacles[0].x).toBe(120)
+  engine.resume()
+  advance(engine, 3)
+  advance(engine, 0.2)
+  expect(engine.phase).toBe('gameOver')
+})
+
 test('相同种子与输入可以精确回放到 LV5' /**
  * 确认随机、输入、生成和鸟动作所用时钟与墙钟无关。
  * @returns 无返回值。

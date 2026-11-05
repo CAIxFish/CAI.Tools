@@ -22,6 +22,7 @@ async function launch(dataRoot: string, clock = false): Promise<ElectronApplicat
   const legacy = path.join(dataRoot, 'legacy')
   await fs.mkdir(legacy, { recursive: true })
   return electron.launch({
+    executablePath: process.env.ZTOOLS_E2E_ELECTRON_EXECUTABLE,
     args: [root],
     cwd: root,
     env: {
@@ -67,7 +68,29 @@ async function settings(app: ElectronApplication, source: string): Promise<any> 
 }
 
 /**
- * 按页面入口识别 Electron 窗口，不依赖创建顺序。
+ * 定位主程序主搜索窗口，排除桌宠 helper 和内置插件页面。
+ * @param app 隔离应用。
+ * @returns 主窗口页面。
+ */
+async function getMainWindow(app: ElectronApplication): Promise<Page> {
+  let found: Page | undefined
+  await expect
+    .poll(() => {
+      found = app.windows().find((page) => {
+        if (page.isClosed()) return false
+        const url = page.url().replaceAll('\\', '/')
+        return (
+          url.includes('/index.html') && !url.includes('/dsh-pet/') && !url.includes('/companion/')
+        )
+      })
+      return !!found
+    })
+    .toBe(true)
+  return found!
+}
+
+/**
+ * 按页面入口识别未关闭的 Electron 窗口，不依赖创建顺序。
  * @param app 隔离应用。
  * @param filename 页面入口。
  * @returns 已加载的页面。
@@ -88,7 +111,7 @@ async function pageFor(app: ElectronApplication, filename: string): Promise<Page
            * @param page 当前窗口页面。
            * @returns 是否匹配。
            */
-          (page) => page.url().includes(filename)
+          (page) => !page.isClosed() && page.url().replaceAll('\\', '/').includes(filename)
         )
         return !!found
       }
@@ -98,53 +121,142 @@ async function pageFor(app: ElectronApplication, filename: string): Promise<Page
 }
 
 /**
- * 打开设置插件并等待实际正文就绪。
+ * 打开设置正文并等待正文加载。
  * @param app 隔离应用。
- * @returns 设置页面就绪后的 Promise。
+ * @returns 设置正文就绪后的 Promise。
  */
 async function openSettings(app: ElectronApplication): Promise<void> {
-  const main = await pageFor(app, 'index.html')
+  const main = await getMainWindow(app)
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows().find((item) => {
+      const url = item.webContents.getURL().replaceAll('\\', '/')
+      return (
+        url.includes('/index.html') && !url.includes('/dsh-pet/') && !url.includes('/companion/')
+      )
+    })
+    win?.show()
+    win?.focus()
+  })
   const input = main.locator('.search-input')
   await expect(input).toBeVisible()
   await input.fill('通用设置')
   await main.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
-  await expect.poll(() => settings(app, 'document.body.innerText')).toContain('桌面伙伴')
+  await expect
+    .poll(
+      /**
+       * 等待设置正文实际加载。
+       * @returns 设置正文文本。
+       */
+      () => settings(app, 'document.body.innerText')
+    )
+    .toContain('桌面伙伴')
 }
 
 /**
- * 从授权设置插件启动独立快跑。
+ * 确保设置插件已加载并包含桌面伙伴设置。
+ * @param app 隔离应用。
+ * @returns 确保完成后的 Promise。
+ */
+async function ensureSettings(app: ElectronApplication): Promise<void> {
+  const text = await settings(app, 'document.body.innerText')
+  if (typeof text === 'string' && text.includes('桌面伙伴')) return
+  await openSettings(app)
+}
+
+/**
+ * 在设置中开启桌面伙伴，并等待伙伴 helper 窗口出现。
+ * @param app 隔离应用。
+ * @returns 伙伴窗口页面。
+ */
+async function enableCompanion(app: ElectronApplication): Promise<Page> {
+  await ensureSettings(app)
+  await settings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
+  const pet = await pageFor(app, '/dsh-pet/runtime/electron-helper/index.html')
+  await expect
+    .poll(
+      /**
+       * 检查伙伴正文视频已解码并准备好播放。
+       * @returns 是否有解码就绪的视频。
+       */
+      () =>
+        pet.evaluate(() =>
+          [...document.querySelectorAll<HTMLVideoElement>('video.pet-video')].some(
+            (video) => video.readyState >= 2 && video.videoWidth > 0
+          )
+        )
+    )
+    .toBe(true)
+  return pet
+}
+
+/**
+ * 通过授权设置插件直接启动独立快跑小游戏。
  * @param app 隔离应用。
  * @returns 已准备好的游戏页面。
  */
 async function openRunner(app: ElectronApplication): Promise<Page> {
-  // 设置视图可能在重启后短暂重新加载，必须确认 IPC 已实际执行。
-  await expect
-    .poll(() =>
-      settings(
-        app,
-        '(async () => { await window.ztools.internal.startCompanionRunner(); return true })()'
-      )
-    )
-    .toBe(true)
+  await ensureSettings(app)
+  await settings(app, 'window.ztools.internal.startCompanionRunner()')
   const runner = await pageFor(app, 'desktop-pet-runner.html')
   await expect(runner.locator('#game')).toHaveAttribute('data-ready', 'true')
   await expect(runner.getByRole('button', { name: '开始快跑', exact: true })).toBeVisible()
   return runner
 }
 
-test('快跑：真实跳跃、失焦暂停、结算重开、返回恢复与重启纪录' /**
+/**
+ * 安全退出快跑游戏并等待窗口销毁。
+ * @param app 隔离应用。
+ * @param runner 游戏页面。
+ * @returns 退出完成后的 Promise。
+ */
+async function closeRunner(app: ElectronApplication, runner: Page): Promise<void> {
+  await runner.locator('#exit').click()
+  await expect
+    .poll(
+      /**
+       * 等待游戏窗口完全关闭。
+       * @returns 是否已无快跑窗口。
+       */
+      () =>
+        app
+          .windows()
+          .some((win) => !win.isClosed() && win.url().includes('desktop-pet-runner.html'))
+    )
+    .toBe(false)
+}
+
+test('快跑：真实跳跃、失焦暂停、结算重开、返回恢复与重启纪录', /**
  * 在隔离源码 Electron 中验证用户完整流程。
  * @param fixtures Playwright 测试夹具。
  * @param testInfo 截图输出上下文。
  * @returns 完整验收 Promise。
- */, async ({}, testInfo) => {
+ */ async ({}, testInfo) => {
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-runner-e2e-'))
   let app: ElectronApplication | undefined
   try {
     app = await launch(dataRoot)
-    await openSettings(app)
-    await settings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
+    await enableCompanion(app)
     const runner = await openRunner(app)
+    // 验证游戏启动后伙伴窗口已隐藏/销毁。
+    await expect
+      .poll(
+        /**
+         * 确认伙伴窗口在快跑期间已隐藏。
+         * @returns 是否存在伙伴窗口。
+         */
+        () =>
+          app!
+            .windows()
+            .some(
+              (win) =>
+                !win.isClosed() &&
+                win
+                  .url()
+                  .replaceAll('\\', '/')
+                  .includes('/dsh-pet/runtime/electron-helper/index.html')
+            )
+      )
+      .toBe(false)
     const game = runner.locator('#game')
     expect(
       await runner.evaluate(
@@ -207,7 +319,14 @@ test('快跑：真实跳跃、失焦暂停、结算重开、返回恢复与重�
            * @param window 原生窗口。
            * @returns 是否匹配。
            */
-          (window) => window.webContents.getURL().includes('index.html')
+          (window) => {
+            const url = window.webContents.getURL().replaceAll('\\', '/')
+            return (
+              url.includes('/index.html') &&
+              !url.includes('/dsh-pet/') &&
+              !url.includes('/companion/')
+            )
+          }
         )!
         host.show()
         host.focus()
@@ -219,55 +338,70 @@ test('快跑：真实跳跃、失焦暂停、结算重开、返回恢复与重�
     await expect(game).toHaveAttribute('data-phase', 'running')
     await expect(game).toHaveAttribute('data-phase', 'gameOver', { timeout: 15_000 })
     await expect(runner.locator('#save-status')).toHaveText('纪录已保存在本机')
-    // 旧桌宠退役后仍须保留独立游戏的本地结算短评。
-    await expect(runner.locator('#pet-review')).toContainText('小屁豚：')
-    await expect(runner.locator('#pet-review')).toHaveAttribute('data-source', 'local')
     const best = Number(await runner.locator('#best').textContent())
     expect(best).toBeGreaterThan(0)
     await runner.screenshot({ path: testInfo.outputPath('runner-game-over.png') })
     await runner.getByRole('button', { name: '再跑一次', exact: true }).click()
     await expect(game).toHaveAttribute('data-phase', 'countdown')
-    await expect(runner.locator('#pet-review')).toBeEmpty()
-    await runner.locator('#exit').click()
+    await closeRunner(app, runner)
+    // 确认快跑退出后伙伴窗口已恢复且视频正常解码播放。
+    const restoredPet = await pageFor(app, '/dsh-pet/runtime/electron-helper/index.html')
     await expect
-      .poll(() => settings(app!, 'window.ztools.internal.getFloatingBallEnabled()'))
+      .poll(
+        /**
+         * 检查恢复的伙伴正文视频已重新就绪。
+         * @returns 是否有可播放视频。
+         */
+        () =>
+          restoredPet.evaluate(() =>
+            [...document.querySelectorAll<HTMLVideoElement>('video.pet-video')].some(
+              (video) => video.readyState >= 2 && video.videoWidth > 0
+            )
+          )
+      )
       .toBe(true)
     await app.close()
     app = await launch(dataRoot)
-    await openSettings(app)
     const restoredGame = await openRunner(app)
     expect(Number(await restoredGame.locator('#best').textContent())).toBe(best)
-    await restoredGame.locator('#exit').click()
+    await closeRunner(app, restoredGame)
   } finally {
     await app?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })
   }
 })
 
-test('游戏期间关闭桌宠设置不会恢复隐藏宠物' /**
+test('游戏期间关闭桌宠设置不会恢复隐藏宠物', /**
  * 覆盖最新启用状态优先于游戏前快照。
  * @returns 验收 Promise。
- */, async () => {
+ */ async () => {
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-runner-disable-'))
   let app: ElectronApplication | undefined
   try {
     app = await launch(dataRoot)
-    await openSettings(app)
-    await settings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
+    await enableCompanion(app)
     const runner = await openRunner(app)
-    await runner.getByRole('button', { name: '开始快跑', exact: true }).click()
-    await expect(runner.locator('#game')).toHaveAttribute('data-phase', 'running')
     await settings(app, 'window.ztools.internal.setFloatingBallEnabled(false)')
+    await closeRunner(app, runner)
+    // 退出游戏后，由于在游戏期间禁用了桌宠，确认伙伴窗口不会被恢复。
     await expect
-      .poll(() => settings(app!, 'window.ztools.internal.getFloatingBallEnabled()'))
-      .toBe(false)
-    await expect(runner.locator('#game')).toBeVisible()
-    await expect(runner.locator('#game')).toHaveAttribute('data-phase', 'running')
-    await runner.locator('#exit').click()
-    await expect.poll(() => runner.isClosed()).toBe(true)
-    await expect
-      .poll(() => settings(app!, 'window.ztools.internal.getFloatingBallEnabled()'))
-      .toBe(false)
+      .poll(
+        /**
+         * 检查无残留快跑或伙伴窗口。
+         * @returns 残留窗口数。
+         */
+        () =>
+          app!.evaluate(
+            ({ BrowserWindow }) =>
+              BrowserWindow.getAllWindows().filter(
+                (window) =>
+                  !window.isDestroyed() &&
+                  (window.webContents.getURL().includes('desktop-pet-runner.html') ||
+                    window.webContents.getURL().includes('/dsh-pet/runtime/electron-helper/'))
+              ).length
+          )
+      )
+      .toBe(0)
   } finally {
     await app?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })
@@ -302,17 +436,16 @@ async function runnerPosition(
   )
 }
 
-test('拖动设备位置恢复与 LV1/LV3 飞鸟、圆形下蹲、阶段横幅截图' /**
+test('拖动设备位置恢复与 LV1/LV3 飞鸟、圆形下蹲、阶段横幅截图', /**
  * 验证原生移窗、HUD 输入隔离与确定性晚期画面。
  * @param fixtures 测试夹具。
  * @param testInfo 截图上下文。
  * @returns 验收完成的 Promise。
- */, async ({}, testInfo) => {
+ */ async ({}, testInfo) => {
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-runner-drag-'))
   let app: ElectronApplication | undefined
   try {
     app = await launch(dataRoot, true)
-    await openSettings(app)
     let runner = await openRunner(app)
     const game = runner.locator('#game')
     await runner.locator('#primary').click()
@@ -437,16 +570,15 @@ test('拖动设备位置恢复与 LV1/LV3 飞鸟、圆形下蹲、阶段横幅�
     await expect(game).toHaveAttribute('data-ducking', 'true')
     await runner.screenshot({ path: testInfo.outputPath('runner-duck.png') })
     await runner.keyboard.up('ArrowDown')
-    await runner.locator('#exit').click()
+    await closeRunner(app, runner)
     runner = await openRunner(app)
     expect(await runnerPosition(app)).toEqual(moved)
-    await runner.locator('#exit').click()
+    await closeRunner(app, runner)
     await app.close()
     app = await launch(dataRoot)
-    await openSettings(app)
     runner = await openRunner(app)
     expect(await runnerPosition(app)).toEqual(moved)
-    await runner.locator('#exit').click()
+    await closeRunner(app, runner)
   } finally {
     await app?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })

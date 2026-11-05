@@ -399,7 +399,12 @@ window.ztools = {
      * @returns {Promise<object>} 更新后的待办。
      */
     update: (id, patch, expected) =>
-      electron.ipcRenderer.invoke('companion-todos:update', id, toIpcCloneable(patch), toIpcCloneable(expected)),
+      electron.ipcRenderer.invoke(
+        'companion-todos:update',
+        id,
+        toIpcCloneable(patch),
+        toIpcCloneable(expected)
+      ),
     /**
      * 删除指定待办。
      * @param {string} id 待办标识。
@@ -429,6 +434,50 @@ window.ztools = {
         )
       }
       return () => electron.ipcRenderer.removeListener('companion-todos:changed', listener)
+    }
+  },
+  companionChat: {
+    /**
+     * 读取指定伙伴的对话历史。
+     * @param {string} [petId] 伙伴标识。
+     * @param {number} [rounds] 读取轮数。
+     * @returns {Promise<object>} 历史记录响应。
+     */
+    getHistory: (petId, rounds) =>
+      electron.ipcRenderer.invoke('companion-chat:history', petId, rounds),
+    /**
+     * 发起对话并返回最终生成结果。
+     * @param {string} requestId 请求标识。
+     * @param {string} text 用户输入的正文。
+     * @param {string} [petId] 伙伴标识。
+     * @returns {Promise<object>} 生成结果。
+     */
+    sendMessage: (requestId, text, petId) =>
+      electron.ipcRenderer.invoke('companion-chat:send', requestId, text, petId),
+    /**
+     * 中断或取消对话生成。
+     * @param {string} requestId 请求标识。
+     * @returns {Promise<object>} 中断结果。
+     */
+    abort: (requestId) => electron.ipcRenderer.invoke('companion-chat:abort', requestId),
+    /**
+     * 清空指定伙伴的历史记录。
+     * @param {string} [petId] 伙伴标识。
+     * @returns {Promise<object>} 清空结果。
+     */
+    clearHistory: (petId) => electron.ipcRenderer.invoke('companion-chat:clear', petId),
+    /**
+     * 监听当前请求的正文流式增量与状态事件。
+     * @param {string} requestId 请求标识。
+     * @param {Function} callback 接收事件回调。
+     * @returns {Function} 取消监听回调。
+     */
+    onDelta: (requestId, callback) => {
+      if (typeof callback !== 'function') throw new TypeError('增量回调必须是函数')
+      const channel = `companion-chat:delta:${requestId}`
+      const listener = (_event, data) => callback(data)
+      electron.ipcRenderer.on(channel, listener)
+      return () => electron.ipcRenderer.removeListener(channel, listener)
     }
   },
   requestPayment: requestPluginPayment,

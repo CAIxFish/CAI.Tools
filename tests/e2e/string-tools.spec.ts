@@ -70,6 +70,11 @@ async function closeApp(app: ElectronApplication | null): Promise<void> {
  */
 async function openCommand(app: ElectronApplication, query: string, leave = true): Promise<void> {
   if (leave) await inPlugin(app, 'window.ztools.outPlugin()')
+  // 点击前先确认是否已有缓存的插件页面：首次加载时宿主会在页面就绪后才异步派发进入事件。
+  const hadPage = await app.evaluate(async ({ webContents }, fragment) => {
+    const view = webContents.getAllWebContents().find((item) => item.getURL().includes(fragment))
+    return Boolean(view && !view.isLoading())
+  }, pluginUrl)
   const host = await app.firstWindow()
   const search = host.locator('.search-input')
   await expect(search).toBeVisible()
@@ -87,6 +92,10 @@ async function openCommand(app: ElectronApplication, query: string, leave = true
       )
     )
     .toBe(true)
+  if (hadPage) return
+  // 首次进入时 handlePluginEnter 会读取剪贴板并覆盖原文，完成时同步聚焦原文编辑区。
+  // 等这一轮进入处理结束后再允许测试输入，避免预填内容在输入之后覆盖测试数据。
+  await expect.poll(() => inPlugin(app, 'document.activeElement?.id === "source"')).toBe(true)
 }
 
 /**
@@ -100,6 +109,8 @@ async function enterText(app: ElectronApplication, value: string): Promise<void>
     async ({ webContents }, { fragment, text }) => {
       const view = webContents.getAllWebContents().find((item) => item.getURL().includes(fragment))
       if (!view) throw new Error('未找到插件正文')
+      // 先聚焦插件视图本身，确保原生输入落到该编辑区而不是被宿主窗口吞掉。
+      view.focus()
       await view.executeJavaScript(
         'document.querySelector("#source").focus(); document.querySelector("#source").select()'
       )
@@ -107,6 +118,8 @@ async function enterText(app: ElectronApplication, value: string): Promise<void>
     },
     { fragment: pluginUrl, text: value }
   )
+  // 输入后立即校验原文，避免焦点或预填问题被后续断言误读为产品缺陷。
+  await expect.poll(() => inPlugin(app, 'document.querySelector("#source").value')).toBe(value)
 }
 
 /**
@@ -302,7 +315,10 @@ test('统一工作台支持现有转换和新增编解码，错误不发布旧�
       '超时'
     )
     await openCommand(app, 'URL解码', false)
-    await inPlugin(app, 'document.querySelector("[data-action=close-modal]")?.click()')
+    // 缓存页重入的进入事件异步派发，必须等脏链拦截弹窗真正打开后再取消，否则点击空转。
+    await expect.poll(() => inPlugin(app!, 'document.querySelector("#modal").open')).toBe(true)
+    await inPlugin(app, 'document.querySelector("[data-action=close-modal]").click()')
+    await expect.poll(() => inPlugin(app!, 'document.querySelector("#modal").open')).toBe(false)
     // 取消切换保留旧工具与原文，并恢复退出时暂停的预览。
     expect(await inPlugin(app, 'document.querySelector("#tool-select").value')).toBe('replace')
     await expect

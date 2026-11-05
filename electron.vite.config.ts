@@ -97,8 +97,6 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
-          'desktop-pet': resolve(__dirname, 'src/renderer/desktop-pet.html'),
-          'dsh-pet': resolve(__dirname, 'src/renderer/dsh-pet.html'),
           'desktop-pet-runner': resolve(__dirname, 'src/renderer/desktop-pet-runner.html'),
           'detached-titlebar': resolve(__dirname, 'src/renderer/detached-titlebar.html'),
           'super-panel': resolve(__dirname, 'src/renderer/super-panel.html'),

@@ -73,7 +73,18 @@ export class RunnerGameManager {
         /* 使用默认位置。 */
       }
       const areas: Electron.Rectangle[] = []
-      for (const display of screen.getAllDisplays()) areas.push(display.workArea)
+      try {
+        for (const display of screen.getAllDisplays()) areas.push(display.workArea)
+      } catch {
+        /* 屏幕异常时由 fallback 恢复。 */
+      }
+      if (areas.length === 0) {
+        try {
+          areas.push(screen.getPrimaryDisplay().workArea)
+        } catch {
+          /* 忽略。 */
+        }
+      }
       const bounds = restoreRunnerBounds(
         saved,
         areas,

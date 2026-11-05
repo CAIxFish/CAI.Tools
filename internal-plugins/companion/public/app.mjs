@@ -1,5 +1,7 @@
 import { createTodoController } from './controller.mjs'
+import { createChatController } from './chatController.mjs'
 
+// 待办相关元素
 const text = document.querySelector('#todo-text')
 const due = document.querySelector('#todo-due')
 const filter = document.querySelector('#filter')
@@ -9,9 +11,51 @@ const error = document.querySelector('#error')
 const summary = document.querySelector('#summary')
 const reload = document.querySelector('#reload')
 const createButton = document.querySelector('#create')
-let state
+let todoState
 let focusPending = false
 let editDraft = null
+
+// 标签与视图相关元素
+const tabTodos = document.querySelector('#tab-todos')
+const tabChat = document.querySelector('#tab-chat')
+const viewTodos = document.querySelector('#view-todos')
+const viewChat = document.querySelector('#view-chat')
+
+// 对话相关元素
+const chatMessages = document.querySelector('#chat-messages')
+const chatStatus = document.querySelector('#chat-status')
+const chatError = document.querySelector('#chat-error')
+const chatInput = document.querySelector('#chat-input')
+const chatSend = document.querySelector('#chat-send')
+const chatStop = document.querySelector('#chat-stop')
+const chatClear = document.querySelector('#chat-clear')
+const chatReload = document.querySelector('#chat-reload')
+const chatForm = document.querySelector('#chat-form')
+
+/**
+ * 切换顶部活动标签和对应的视图面板。
+ * @param {'todos' | 'chat'} targetTab 目标标签名称。
+ * @returns {void} 无返回值。
+ */
+function switchTab(targetTab) {
+  const isChat = targetTab === 'chat'
+  tabTodos.classList.toggle('active', !isChat)
+  tabTodos.setAttribute('aria-selected', String(!isChat))
+  tabChat.classList.toggle('active', isChat)
+  tabChat.setAttribute('aria-selected', String(isChat))
+  viewTodos.hidden = isChat
+  viewChat.hidden = !isChat
+}
+
+tabTodos.addEventListener('click', () => switchTab('todos'))
+tabChat.addEventListener('click', () => {
+  switchTab('chat')
+  if (!chatController.state.loaded) {
+    void chatController.load()
+  }
+})
+
+// === 待办渲染逻辑 ===
 
 /**
  * 将到期时间转为用户本地可读格式。
@@ -48,7 +92,7 @@ function createEditForm(item) {
   title.value = editDraft.text
   title.required = true
   title.setAttribute('aria-label', '编辑待办内容')
-  title.disabled = state.busy
+  title.disabled = todoState.busy
   title.addEventListener('input', () => {
     editDraft.text = title.value
   })
@@ -56,7 +100,7 @@ function createEditForm(item) {
   time.type = 'datetime-local'
   time.value = editDraft.due
   time.setAttribute('aria-label', '编辑到期时间')
-  time.disabled = state.busy
+  time.disabled = todoState.busy
   time.addEventListener('input', () => {
     editDraft.due = time.value
     editDraft.dueChanged = time.value !== editDraft.originalDue
@@ -64,20 +108,28 @@ function createEditForm(item) {
   const save = document.createElement('button')
   save.type = 'submit'
   save.textContent = '保存'
-  save.disabled = state.busy
+  save.disabled = todoState.busy
   const cancel = document.createElement('button')
   cancel.type = 'button'
   cancel.textContent = '取消'
-  cancel.disabled = state.busy
+  cancel.disabled = todoState.busy
   cancel.addEventListener('click', () => {
     editDraft = null
-    render(controller.state)
+    renderTodos(todoController.state)
   })
   form.addEventListener('submit', async (event) => {
     event.preventDefault()
-    if (await controller.edit(item.id, editDraft.text, editDraft.due, editDraft.dueChanged, editDraft.baseline)) {
+    if (
+      await todoController.edit(
+        item.id,
+        editDraft.text,
+        editDraft.due,
+        editDraft.dueChanged,
+        editDraft.baseline
+      )
+    ) {
       editDraft = null
-      render(controller.state)
+      renderTodos(todoController.state)
     }
   })
   form.append(title, time, save, cancel)
@@ -95,10 +147,10 @@ function createRow(item) {
   const checkbox = document.createElement('input')
   checkbox.type = 'checkbox'
   checkbox.checked = item.done
-  checkbox.disabled = state.busy || item.detached === true
+  checkbox.disabled = todoState.busy || item.detached === true
   checkbox.setAttribute('aria-label', `${item.done ? '重新打开' : '完成'} ${item.text}`)
   checkbox.addEventListener('change', () => {
-    void controller.update(item.id, checkbox.checked)
+    void todoController.update(item.id, checkbox.checked)
   })
   const content = document.createElement('div')
   content.className = 'todo-content'
@@ -118,7 +170,7 @@ function createRow(item) {
   edit.type = 'button'
   edit.className = 'edit-button'
   edit.textContent = '编辑'
-  edit.disabled = state.busy
+  edit.disabled = todoState.busy
   edit.setAttribute('aria-label', `编辑 ${item.text}`)
   edit.addEventListener('click', () => {
     const due = inputDue(item.dueAt)
@@ -130,17 +182,17 @@ function createRow(item) {
       dueChanged: false,
       baseline: { text: item.text, dueAt: item.dueAt }
     }
-    render(controller.state)
+    renderTodos(todoController.state)
     list.querySelector('.edit-form input[type=text]')?.focus()
   })
   const remove = document.createElement('button')
   remove.type = 'button'
   remove.className = 'delete-button'
   remove.textContent = '删除'
-  remove.disabled = state.busy
+  remove.disabled = todoState.busy
   remove.setAttribute('aria-label', `删除 ${item.text}`)
   remove.addEventListener('click', () => {
-    if (window.confirm('确定删除这条待办吗？')) void controller.remove(item.id)
+    if (window.confirm('确定删除这条待办吗？')) void todoController.remove(item.id)
   })
   row.append(checkbox, content, edit, remove)
   return row
@@ -151,26 +203,30 @@ function createRow(item) {
  * @param {object} next 最新页面状态。
  * @returns {void} 无返回值。
  */
-function render(next) {
-  // 保存编辑焦点与文本光标，广播重建列表后恢复用户正在输入的位置。
+function renderTodos(next) {
   const active = document.activeElement
-  const focusedField = list.contains(active) && active?.matches('.edit-form input') ? active.type : null
-  const selection = focusedField === 'text' ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null
-  state = next
-  const remaining = state.items.filter((item) => !item.done).length
-  summary.textContent = state.loaded ? `${remaining} 项待完成 · 共 ${state.items.length} 项` : ''
-  reload.disabled = state.busy
-  createButton.disabled = state.busy
-  text.disabled = state.busy
-  due.disabled = state.busy
-  error.hidden = !state.error
-  error.textContent = state.error
-  status.textContent = state.busy ? '正在处理…' : state.notice
-  const visible = state.items.filter(
+  const focusedField =
+    list.contains(active) && active?.matches('.edit-form input') ? active.type : null
+  const selection =
+    focusedField === 'text'
+      ? [active.selectionStart, active.selectionEnd, active.selectionDirection]
+      : null
+  todoState = next
+  const remaining = todoState.items.filter((item) => !item.done).length
+  summary.textContent = todoState.loaded
+    ? `${remaining} 项待完成 · 共 ${todoState.items.length} 项`
+    : ''
+  reload.disabled = todoState.busy
+  createButton.disabled = todoState.busy
+  text.disabled = todoState.busy
+  due.disabled = todoState.busy
+  error.hidden = !todoState.error
+  error.textContent = todoState.error
+  status.textContent = todoState.busy ? '正在处理…' : todoState.notice
+  const visible = todoState.items.filter(
     (item) => filter.value === 'all' || (filter.value === 'done' ? item.done : !item.done)
   )
-  // 编辑中的待办被其他入口删除时仍保留编辑行：草稿不能随广播快照静默消失。
-  if (editDraft && state.loaded && !state.items.some((item) => item.id === editDraft.id))
+  if (editDraft && todoState.loaded && !todoState.items.some((item) => item.id === editDraft.id))
     visible.unshift({
       id: editDraft.id,
       text: editDraft.text,
@@ -178,13 +234,12 @@ function render(next) {
       dueAt: null,
       detached: true
     })
-  // 筛选条件变化或其他入口切换完成状态时，编辑中的草稿仍需可见。
   if (editDraft && !visible.some((item) => item.id === editDraft.id)) {
-    const editing = state.items.find((item) => item.id === editDraft.id)
+    const editing = todoState.items.find((item) => item.id === editDraft.id)
     if (editing) visible.unshift(editing)
   }
   list.replaceChildren(...visible.map(createRow))
-  if (focusedField && !state.busy) {
+  if (focusedField && !todoState.busy) {
     const target = list.querySelector(`.edit-form input[type="${focusedField}"]`)
     if (target) {
       target.focus()
@@ -192,21 +247,20 @@ function render(next) {
         target.setSelectionRange(selection[0], selection[1], selection[2])
     }
   }
-  if (state.loaded && !state.error && visible.length === 0 && !state.busy)
+  if (todoState.loaded && !todoState.error && visible.length === 0 && !todoState.busy)
     status.textContent =
-      state.items.length === 0 ? '还没有待办，先记下一件事吧。' : '这个筛选下没有待办。'
-  if (focusPending && !state.busy) {
+      todoState.items.length === 0 ? '还没有待办，先记下一件事吧。' : '这个筛选下没有待办。'
+  if (focusPending && !todoState.busy) {
     focusPending = false
     text.focus()
   }
 }
 
-const controller = createTodoController(window.ztools?.companionTodos, render)
+const todoController = createTodoController(window.ztools?.companionTodos, renderTodos)
 
-// 页面打开期间接收存储落盘广播；只更新清单，编辑草稿由 editDraft 独立保管。
 const stopTodoBroadcast = window.ztools?.companionTodos?.onChange?.((change) => {
   if (!change || !Array.isArray(change.todos)) return
-  controller.applySnapshot(change.todos)
+  todoController.applySnapshot(change.todos)
 })
 if (typeof stopTodoBroadcast === 'function')
   window.addEventListener('unload', stopTodoBroadcast, { once: true })
@@ -216,31 +270,130 @@ if (typeof stopTodoBroadcast === 'function')
  * @param {SubmitEvent} event 表单提交事件。
  * @returns {Promise<void>} 保存完成后的 Promise。
  */
-async function submit(event) {
+async function submitTodo(event) {
   event.preventDefault()
-  if (await controller.create(text.value, due.value)) {
+  if (await todoController.create(text.value, due.value)) {
     text.value = ''
     due.value = ''
     text.focus()
   }
 }
 
+document.querySelector('#create-form').addEventListener('submit', submitTodo)
+reload.addEventListener('click', () => {
+  void todoController.load()
+})
+filter.addEventListener('change', () => renderTodos(todoController.state))
+renderTodos(todoController.state)
+
+// === 对话渲染逻辑 ===
+
 /**
- * 按宿主进入入口读取清单，并在新增入口聚焦正文。
+ * 格式化对话消息时间戳。
+ * @param {number} timestamp 毫秒时间戳。
+ * @returns {string} 格式化后的时间。
+ */
+function formatChatTime(timestamp) {
+  if (!timestamp || !Number.isFinite(timestamp)) return ''
+  const date = new Date(timestamp)
+  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+}
+
+/**
+ * 创建对话气泡元素。
+ * @param {object} message 消息记录。
+ * @returns {HTMLDivElement} 消息气泡。
+ */
+function createChatBubble(message) {
+  const bubble = document.createElement('div')
+  const isUser = message.role === 'user'
+  bubble.className = `chat-bubble ${isUser ? 'user' : 'assistant'}${message.status === 'streaming' ? ' streaming' : ''}`
+
+  const textContent = document.createElement('div')
+  textContent.className = 'chat-text'
+  textContent.textContent = message.text || (message.status === 'pending' ? '…' : '')
+
+  const timeSpan = document.createElement('span')
+  timeSpan.className = 'chat-time'
+  timeSpan.textContent = formatChatTime(message.ts)
+
+  bubble.append(textContent, timeSpan)
+  return bubble
+}
+
+/**
+ * 依据对话控制器状态更新对话面板。
+ * @param {object} chatState 最新对话状态。
+ * @returns {void} 无返回值。
+ */
+function renderChat(chatState) {
+  chatInput.disabled = chatState.busy
+  chatSend.hidden = chatState.busy
+  chatStop.hidden = !chatState.busy
+  chatClear.disabled = chatState.busy
+  chatReload.disabled = chatState.busy
+
+  chatError.hidden = !chatState.error
+  chatError.textContent = chatState.error
+  chatStatus.textContent = chatState.busy ? '伙伴正在思考…' : chatState.notice
+
+  if (!chatState.messages.length) {
+    const empty = document.createElement('p')
+    empty.className = 'chat-empty'
+    empty.textContent = chatState.loaded ? '暂无对话记录，发一句话打个招呼吧。' : ''
+    chatMessages.replaceChildren(empty)
+  } else {
+    chatMessages.replaceChildren(...chatState.messages.map(createChatBubble))
+    chatMessages.scrollTop = chatMessages.scrollHeight
+  }
+}
+
+const chatController = createChatController(window.ztools?.companionChat, renderChat)
+
+chatForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  const content = chatInput.value
+  if (await chatController.send(content)) {
+    chatInput.value = ''
+    chatInput.focus()
+  }
+})
+
+chatStop.addEventListener('click', () => {
+  void chatController.abort()
+})
+
+chatClear.addEventListener('click', () => {
+  if (window.confirm('确定清空与伙伴的对话历史吗？')) {
+    void chatController.clear()
+  }
+})
+
+chatReload.addEventListener('click', () => {
+  void chatController.load()
+})
+
+renderChat(chatController.state)
+
+// === 宿主启动与路由入口 ===
+
+/**
+ * 按宿主进入入口切换视图，并适时聚焦对应输入框。
  * @param {{code?: string}} action 宿主启动动作。
  * @returns {void} 无返回值。
  */
 function enter(action = {}) {
-  focusPending = action.code === 'todo-add'
-  void controller.load()
+  if (action.code === 'chat') {
+    switchTab('chat')
+    chatInput.focus()
+    void chatController.load()
+  } else {
+    switchTab('todos')
+    focusPending = action.code === 'todo-add'
+    void todoController.load()
+  }
 }
 
-document.querySelector('#create-form').addEventListener('submit', submit)
-reload.addEventListener('click', () => {
-  void controller.load()
-})
-filter.addEventListener('change', () => render(controller.state))
-render(controller.state)
 window.ztools?.onPluginEnter(enter)
-// 即使直接打开页面，也能看到加载失败或本地清单。
-void controller.load()
+// 页面首次打开时默认读取待办清单
+void todoController.load()
