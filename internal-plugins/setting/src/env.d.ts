@@ -444,6 +444,32 @@ declare global {
         openFullPetSettings: () => Promise<void>
         getDesktopPetConfig: () => Promise<PetSnapshot>
         setDesktopPetConfig: (config: DesktopPetConfig) => Promise<PetSnapshot>
+        listCompanionSnapshots: () => Promise<
+          Array<{
+            name: string
+            kind: 'backup' | 'pending'
+            capturedAt: number | null
+            modifiedAt: number
+            size: number
+          }>
+        >
+        restoreCompanionSnapshot: (name: string) => Promise<{
+          snapshot: {
+            name: string
+            kind: 'backup' | 'pending'
+            capturedAt: number | null
+            modifiedAt: number
+            size: number
+          }
+          backupPath: string | null
+        }>
+        deleteCompanionSnapshot: (name: string) => Promise<{
+          name: string
+          kind: 'backup' | 'pending'
+          capturedAt: number | null
+          modifiedAt: number
+          size: number
+        }>
         setFloatingBallLetter: (letter: string) => Promise<{ success: boolean }>
         getFloatingBallLetter: () => Promise<string>
         setLaunchAtLogin: (enable: boolean) => Promise<void>

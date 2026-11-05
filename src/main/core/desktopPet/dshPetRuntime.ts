@@ -2,13 +2,21 @@ import { app } from 'electron'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { getZToolsRoot } from '../appData/appDataPaths'
+import { isDevelopmentRuntime } from '../runtimeMode'
 import { DshPetSpeechService } from './dshPetSpeechService'
 import { createDshPetModelService } from './dshPetModelService'
+import { archiveStandaloneAiSettings } from './standaloneAiArchive'
 import type {
+  CompanionConfigLayer,
   CompanionConfigurationInput,
   CompanionConfigurationResult,
-  CompanionConfigurationSnapshot
+  CompanionConfigurationSnapshot,
+  CompanionTodoChange
 } from '../../../shared/desktopCompanionContracts'
+import {
+  DESKTOP_COMPANION_EDITABLE_LAYER_KEYS,
+  DESKTOP_COMPANION_EDITABLE_PET_KEYS
+} from '../../../shared/desktopCompanionEditable'
 
 export interface FullPetInstance {
   stop(): Promise<void>
@@ -19,6 +27,7 @@ export interface FullPetInstance {
   setSuppressed(suppressed: boolean): void
   getConfiguration(): Promise<CompanionConfigurationSnapshot>
   saveConfiguration(input: CompanionConfigurationInput): Promise<CompanionConfigurationResult>
+  restoreConfiguration(input: CompanionConfigurationInput): Promise<CompanionConfigurationResult>
   request(
     path: string,
     method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
@@ -26,7 +35,45 @@ export interface FullPetInstance {
   ): Promise<unknown>
 }
 
-type RuntimeLoader = () => { start(options: Record<string, unknown>): Promise<FullPetInstance> }
+/** 引擎启动前的离线读取结果；layer 为上游合并后的主配置层。 */
+interface OfflineConfigurationSnapshot {
+  userPath: string
+  userExists: boolean
+  revision: string
+  layer: CompanionConfigLayer
+}
+
+/** 引擎启动前的离线写入结果；冲突时不写盘且不提供新快照。 */
+interface OfflineConfigurationWriteResult {
+  ok: boolean
+  code?: string
+  error?: string
+  snapshot?: CompanionConfigurationSnapshot
+}
+
+/** 启停与启动前配置共用同一运行时模块，后者仅在最新运行时中可用。 */
+type RuntimeModule = {
+  start(options: Record<string, unknown>): Promise<FullPetInstance>
+  readUserConfiguration?(options: {
+    root: string
+    home: string
+  }): Promise<OfflineConfigurationSnapshot>
+  writeUserConfiguration?(options: {
+    root: string
+    home: string
+    value: CompanionConfigLayer
+    expectedRevision: string
+  }): Promise<OfflineConfigurationWriteResult>
+}
+
+type RuntimeLoader = () => RuntimeModule
+
+/** 启动前配置门面；只暴露基线需要的读取、主层写入与用户路径查询。 */
+export interface CompanionOfflineConfiguration {
+  getConfiguration(): Promise<CompanionConfigurationSnapshot>
+  saveConfiguration(input: CompanionConfigurationInput): Promise<CompanionConfigurationResult>
+  request(requestPath: string): Promise<unknown>
+}
 
 /** 管理后台服务与透明显示的独立生命周期。 */
 export class DshPetRuntime {
@@ -38,6 +85,8 @@ export class DshPetRuntime {
   private suppressed = false
   private generation = 0
   private failure: string | null = null
+  /** 跨服务重启保留的待办订阅方；事件只来自已成功落盘的写入。 */
+  private readonly todoListeners = new Set<(change: CompanionTodoChange) => void>()
 
   /**
    * 接收宿主动作与可选的测试装配器。
@@ -63,6 +112,101 @@ export class DshPetRuntime {
   }
 
   /**
+   * 解析引擎资源目录；开发与打包路径必须与启动链路保持一致。
+   * @returns 资源根目录绝对路径。
+   */
+  private resourcesPath(): string {
+    return isDevelopmentRuntime()
+      ? path.join(app.getAppPath(), 'resources')
+      : path.join(process.resourcesPath, 'app.asar.unpacked', 'resources')
+  }
+
+  /**
+   * 返回引擎资源根与 CAI 隔离数据根。
+   * @returns 启动与启动前配置共用的路径。
+   */
+  private runtimeLayout(): { root: string; home: string } {
+    return {
+      root: path.join(this.resourcesPath(), 'dsh-pet'),
+      home: path.join(getZToolsRoot(), 'desktop-pet')
+    }
+  }
+
+  /**
+   * 加载 cjs 运行时；测试装配器优先于真实资源。
+   * @returns 运行时模块。
+   * @throws 资源缺失或模块加载失败时抛错。
+   */
+  private loadRuntime(): RuntimeModule {
+    if (this.loader) return this.loader()
+    return createRequire(__filename)(
+      path.join(this.resourcesPath(), 'dsh-pet-cai.cjs')
+    ) as RuntimeModule
+  }
+
+  /**
+   * 打开引擎启动前的配置门面；读取与写入复用引擎同一存储队列。
+   * 该门面不创建引擎、不启动轮询，只读写显式基线所需的配置层。
+   * @returns 支持读取、主层写入与用户路径查询的门面。
+   * @throws 运行时缺少离线入口、读取失败或入口参数无效时拒绝。
+   */
+  public async openOfflineConfiguration(): Promise<CompanionOfflineConfiguration> {
+    await this.queue
+    const runtime = this.loadRuntime()
+    if (
+      typeof runtime.readUserConfiguration !== 'function' ||
+      typeof runtime.writeUserConfiguration !== 'function'
+    )
+      throw new Error('桌面伙伴运行时缺少启动前配置入口')
+    const layout = this.runtimeLayout()
+    const initial = await runtime.readUserConfiguration(layout)
+    return {
+      /**
+       * 重新读取当前合并主层，供 pending 重试时校验。
+       * @returns 主层快照与稳定版本。
+       * @throws 读取失败时拒绝。
+       */
+      getConfiguration: async () => {
+        const snapshot = await runtime.readUserConfiguration!(layout)
+        return { revision: snapshot.revision, config: { main: snapshot.layer } }
+      },
+      /**
+       * 原子写入主层；版本不一致时返回冲突而不覆盖。
+       * @param input 完整主层与读取时的版本。
+       * @returns 写入成功后的快照或冲突结果。
+       * @throws 非主层、运行时写入失败或缺少回读快照时拒绝。
+       */
+      saveConfiguration: async (input) => {
+        if (input.entry !== 'main') throw new Error('启动前只允许写入主配置层')
+        const result = await runtime.writeUserConfiguration!({
+          ...layout,
+          value: input.value,
+          expectedRevision: input.revision
+        })
+        if (!result.ok)
+          return {
+            ok: false,
+            code: result.code ?? 'save-failed',
+            error: result.error ?? '伙伴配置保存失败',
+            snapshot: result.snapshot
+          }
+        if (!result.snapshot) throw new Error('伙伴配置写入后缺少快照')
+        return { ok: true, snapshot: result.snapshot }
+      },
+      /**
+       * 只回答用户配置文件位置；启动前其他引擎路由不可用。
+       * @param requestPath 相对宠物路由路径。
+       * @returns /config/meta 的用户配置文件路径。
+       * @throws 请求路径不是 /config/meta 时抛错。
+       */
+      request: async (requestPath: string) => {
+        if (requestPath !== '/config/meta') throw new Error(`启动前不支持请求路径：${requestPath}`)
+        return { user: initial.userPath }
+      }
+    }
+  }
+
+  /**
    * 启动后台服务，不隐式修改显示意图。
    * @returns 服务就绪的 Promise。
    * @throws 资源加载或初始化失败时拒绝。
@@ -74,14 +218,18 @@ export class DshPetRuntime {
       if (!this.desired || generation !== this.generation) return
       if (!this.instance) {
         try {
-          const resources = app.isPackaged
-            ? path.join(process.resourcesPath, 'app.asar.unpacked', 'resources')
-            : path.join(app.getAppPath(), 'resources')
-          const runtime =
-            this.loader?.() ?? createRequire(__filename)(path.join(resources, 'dsh-pet-cai.cjs'))
+          const runtime = this.loadRuntime()
+          const home = this.runtimeLayout().home
+          // 引擎启动前归档旧独立 AI 配置：成功即改名只读，失败保持原文件并记录原因。
+          await archiveStandaloneAiSettings(home)
           const instance = await runtime.start({
-            root: path.join(resources, 'dsh-pet'),
-            home: path.join(getZToolsRoot(), 'desktop-pet'),
+            root: this.runtimeLayout().root,
+            home,
+            // cjs 不能直接引用 TS，白名单在此注入，两侧只共用一份定义。
+            editableKeys: {
+              layerKeys: [...DESKTOP_COMPANION_EDITABLE_LAYER_KEYS],
+              petKeys: [...DESKTOP_COMPANION_EDITABLE_PET_KEYS]
+            },
             speech: new DshPetSpeechService(),
             initialSurfaceVisible: false,
             createTray: false,
@@ -90,7 +238,17 @@ export class DshPetRuntime {
             wrapModel: (
               fallback: Parameters<typeof createDshPetModelService>[0]['fallback'],
               imagePath: (id: string) => string | undefined
-            ) => createDshPetModelService({ fallback, imagePath })
+            ) => createDshPetModelService({ fallback, imagePath }),
+            // 上游每次原子落盘后回调；只转发给当前订阅方，不反向触发任何写入。
+            onTodosChanged: (change: CompanionTodoChange) => {
+              for (const listener of [...this.todoListeners]) {
+                try {
+                  listener(change)
+                } catch {
+                  // 单个订阅方失败不能影响桌宠服务或其他订阅方。
+                }
+              }
+            }
           })
           // 关闭立即废止启动代次，后续重启不得接收这个迟到实例。
           if (!this.desired || generation !== this.generation) {
@@ -106,6 +264,18 @@ export class DshPetRuntime {
       }
       this.applyState()
     })
+  }
+
+  /**
+   * 订阅待办变更；服务尚未启动或之后重启都不会丢失订阅。
+   * @param listener 收到完整快照的回调。
+   * @returns 取消订阅函数（幂等）。
+   */
+  public subscribeCompanionTodos(listener: (change: CompanionTodoChange) => void): () => void {
+    this.todoListeners.add(listener)
+    return () => {
+      this.todoListeners.delete(listener)
+    }
   }
 
   /**
@@ -212,6 +382,20 @@ export class DshPetRuntime {
     await this.queue
     if (!this.instance) throw new Error(this.failure || '请先启动桌宠服务')
     return this.instance.saveConfiguration(input)
+  }
+
+  /**
+   * 用本地快照恢复已读取版本对应的配置层。
+   * @param input 恢复层与读取时的版本。
+   * @returns 恢复或冲突结果。
+   * @throws 服务未启动、参数或不支持恢复时拒绝。
+   */
+  public async restoreConfiguration(
+    input: CompanionConfigurationInput
+  ): Promise<CompanionConfigurationResult> {
+    await this.queue
+    if (!this.instance) throw new Error(this.failure || '请先启动桌宠服务')
+    return this.instance.restoreConfiguration(input)
   }
 
   /**

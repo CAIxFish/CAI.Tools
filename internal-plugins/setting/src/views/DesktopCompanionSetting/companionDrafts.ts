@@ -4,40 +4,15 @@ import type {
   CompanionConfigurationSnapshot,
   CompanionPet
 } from '@shared/desktopCompanionContracts'
+import {
+  DESKTOP_COMPANION_EDITABLE_LAYER_KEYS,
+  DESKTOP_COMPANION_EDITABLE_PET_KEYS
+} from '@shared/desktopCompanionEditable'
 
-export const EDITABLE_LAYER_KEYS = new Set([
-  'pets',
-  'notificationsEnabled',
-  'clickSoundEnabled',
-  'whisperImageEnabled',
-  'chatImageEnabled',
-  'chatAnimationEnabled',
-  'confineToScreen',
-  'voiceEnabled',
-  'voiceName',
-  'voiceVolume',
-  'voiceWhisperEnabled',
-  'voiceTodoEnabled',
-  'physics',
-  'font',
-  'whisperModel',
-  'chatModel',
-  'chatMemoryRounds',
-  'chatImageLimit'
-])
-export const EDITABLE_PET_KEYS = new Set([
-  'id',
-  'name',
-  'size',
-  'sizePercent',
-  'balanceEnabled',
-  'whisperEnabled',
-  'workStatusEnabled',
-  'fixedEnabled',
-  'display',
-  'position',
-  'whisperPrompt'
-])
+/** 由共享白名单派生的层键集合；本文件不再维护第二份键列表。 */
+export const EDITABLE_LAYER_KEYS = new Set(DESKTOP_COMPANION_EDITABLE_LAYER_KEYS)
+/** 由共享白名单派生的实例键集合；本文件不再维护第二份键列表。 */
+export const EDITABLE_PET_KEYS = new Set(DESKTOP_COMPANION_EDITABLE_PET_KEYS)
 
 /**
  * 复制 JSON 配置，允许调用者传入 Vue 的只读或响应式代理。

@@ -25,7 +25,6 @@ export interface DesktopPetConfig {
   petId: 'builtin-default' | 'dsh-pet'
   size: PetSize
   paused: boolean
-  aiReactions: boolean
   lookEnabled: false
 }
 
@@ -83,24 +82,29 @@ export const DEFAULT_DESKTOP_PET_CONFIG: DesktopPetConfig = {
   petId: 'dsh-pet',
   size: 'medium',
   paused: false,
-  aiReactions: false,
   lookEnabled: false
 }
 
 /**
  * 将设备配置规范为唯一完整伙伴引擎，旧角色标识只作为迁移输入。
+ *
+ * `aiReactions` 已退役：它原本只在旧悬浮球窗口的空闲轮询里生效
+ * （`aiReactions → canPollIdle() → ballWindow`），而 dsh 模式没有球窗；伙伴融合
+ * （eee9bd69）已删除 `ballWindow` 与 `canPollIdle()`，当前运行时只读取 `paused`。
+ * 碎碎念的唯一门禁是 `pets[target].whisperEnabled` 与可解析的 `whisperModel`。
+ * 因此遗留调用方仍可传入该键，但这里一律忽略，不产出、不回写。
+ *
  * @param value 数据库或设置页输入。
  * @returns 不共享引用的规范配置。
  */
 export function normalizeDesktopPetConfig(value: unknown): DesktopPetConfig {
   const data = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-  // 角色切换不再回落旧渲染器；暂停与显式 AI 偏好继续保留。
+  // 角色切换不再回落旧渲染器；暂停继续保留，已退役的 aiReactions 不再读取。
   return {
     ...DEFAULT_DESKTOP_PET_CONFIG,
     mode: 'pet',
     petId: 'dsh-pet',
     size: data.size === 'small' || data.size === 'large' ? data.size : 'medium',
-    paused: data.paused === true,
-    aiReactions: data.aiReactions === true
+    paused: data.paused === true
   }
 }

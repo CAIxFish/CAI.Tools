@@ -163,6 +163,44 @@ export class InternalPluginAPI {
       }
     )
     ipcMain.handle(
+      'internal:list-companion-snapshots',
+      /**
+       * 只读列出迁移快照，供设置页选择恢复目标。
+       * @param event 当前调用事件。
+       * @returns 快照描述数组。
+       * @throws 未授权或目录不可读时拒绝。
+       */ (event) => {
+        this.requireCompanionSettings(event)
+        return floatingBallManager.listCompanionSnapshots()
+      }
+    )
+    ipcMain.handle(
+      'internal:restore-companion-snapshot',
+      /**
+       * 恢复指定快照；必须先备份当前层并走集中配置队列。
+       * @param event 当前调用事件。
+       * @param name 来自列表的快照文件名。
+       * @returns 恢复结果与恢复前备份路径。
+       * @throws 未授权、目标非法或恢复失败时拒绝，源快照保留。
+       */ (event, name: string) => {
+        this.requireCompanionSettings(event)
+        return floatingBallManager.restoreCompanionSnapshot(name)
+      }
+    )
+    ipcMain.handle(
+      'internal:delete-companion-snapshot',
+      /**
+       * 显式删除单个快照，不接受“全部清空”。
+       * @param event 当前调用事件。
+       * @param name 来自列表的快照文件名。
+       * @returns 被删除的快照描述。
+       * @throws 未授权、目标非法或删除失败时拒绝。
+       */ (event, name: string) => {
+        this.requireCompanionSettings(event)
+        return floatingBallManager.deleteCompanionSnapshot(name)
+      }
+    )
+    ipcMain.handle(
       'internal:start-companion-runner',
       /**
        * 从伙伴设置启动独立游戏，不恢复旧常驻角色。

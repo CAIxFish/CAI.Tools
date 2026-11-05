@@ -3,6 +3,10 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  DESKTOP_COMPANION_EDITABLE_LAYER_KEYS,
+  DESKTOP_COMPANION_EDITABLE_PET_KEYS
+} from '../../src/shared/desktopCompanionEditable'
 
 const require = createRequire(import.meta.url)
 const { validateRequestPath } = require('../../resources/desktop-pet-surface.cjs')
@@ -130,7 +134,8 @@ async function harness(options: Record<string, unknown> = {}) {
   const ai = {
     dispose: vi.fn(),
     isReady: () => true,
-    getSettings: () => ({ automaticWhispers: true })
+    // 上游遗留字段，默认 false；门禁不得读取它。
+    getSettings: vi.fn(() => ({ automaticWhispers: false }))
   }
   const storage = {
     prepare: vi.fn(async () => undefined),
@@ -213,6 +218,11 @@ async function harness(options: Record<string, unknown> = {}) {
     root: '/resources',
     home: '/isolated',
     createTray: false,
+    // 与生产装配一致：白名单由宿主注入，cjs 内不再保留副本。
+    editableKeys: {
+      layerKeys: [...DESKTOP_COMPANION_EDITABLE_LAYER_KEYS],
+      petKeys: [...DESKTOP_COMPANION_EDITABLE_PET_KEYS]
+    },
     ...options
   })
   live.push(service)
@@ -327,6 +337,17 @@ describe('desktop pet wrapper and surface ownership', () => {
     const previous = process.env.CAI_DESKTOP_PET_HOME
     await expect(harness({ failStorageConstructor: true })).rejects.toThrow('storage setup failed')
     expect(process.env.CAI_DESKTOP_PET_HOME).toBe(previous)
+  })
+
+  it('readiness only depends on runtime state and model availability', async () => {
+    const h = await harness()
+    // 兼容字段默认 false，但门禁只看 !paused && isReady，不再读取旧设置。
+    expect(h.ai.getSettings).not.toHaveBeenCalled()
+    expect(h.ready()).toBe(true)
+    h.service.setPaused(true)
+    expect(h.ready()).toBe(false)
+    h.service.setPaused(false)
+    expect(h.ready()).toBe(true)
   })
 
   it('invalidates queued autonomous epochs across hide, pause and suppression recovery', async () => {

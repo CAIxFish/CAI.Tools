@@ -12,8 +12,10 @@ const m = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
   listeners: new Map<string, () => void>(),
   data: {} as any,
+  reactions: undefined as any,
   put: vi.fn(),
   stat: vi.fn(),
+  copyFile: vi.fn(),
   tray: vi.fn(),
   refresh: vi.fn(),
   runtime: {
@@ -25,7 +27,9 @@ const m = vi.hoisted(() => ({
     openSettings: vi.fn(),
     request: vi.fn(),
     getConfiguration: vi.fn(),
-    saveConfiguration: vi.fn()
+    saveConfiguration: vi.fn(),
+    restoreConfiguration: vi.fn(),
+    openOfflineConfiguration: vi.fn()
   },
   runner: { open: vi.fn(), close: vi.fn(), isActive: vi.fn() },
   companion: { cleanup: vi.fn(), cancel: vi.fn(), review: vi.fn() }
@@ -49,9 +53,12 @@ vi.mock('electron', () => ({
     getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1000, height: 800 } })
   }
 }))
-vi.mock('node:fs', () => ({ promises: { stat: m.stat } }))
+vi.mock('node:fs', () => ({ promises: { stat: m.stat, copyFile: m.copyFile } }))
 vi.mock('../../src/main/api/shared/database', () => ({
-  default: { dbGet: () => m.data, dbPut: m.put }
+  default: {
+    dbGet: (key: string) => (key === 'desktop-pet-reactions' ? m.reactions : m.data),
+    dbPut: m.put
+  }
 }))
 vi.mock('../../src/main/managers/windowManager', () => ({
   default: {
@@ -90,7 +97,7 @@ vi.mock('../../src/main/core/desktopPet/companionManager', () => ({
  * 创建可控的异步屏障。
  * @returns 可解除的 Promise 和其完成函数。
  */
-function barrier() {
+function barrier(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void
   const promise = new Promise<void>((done) => {
     resolve = done
@@ -101,14 +108,14 @@ function barrier() {
  * 等待异步同步链排空。
  * @returns 完成后的 Promise。
  */
-async function flush() {
+async function flush(): Promise<void> {
   for (let i = 0; i < 15; i++) await Promise.resolve()
 }
 /**
  * 每例载入独立宿主实例。
  * @returns 新宿主实例。
  */
-async function host() {
+async function host(): Promise<typeof import('../../src/main/core/floatingBallManager').default> {
   return (await import('../../src/main/core/floatingBallManager')).default
 }
 
@@ -129,17 +136,29 @@ beforeEach(() => {
       lookEnabled: false
     }
   }
+  m.reactions = undefined
+  m.copyFile.mockReset()
+  m.copyFile.mockResolvedValue(undefined)
   m.put.mockImplementation((_key, value) => {
     m.data = value
     return { ok: true }
   })
   for (const fn of Object.values(m.runtime)) fn.mockReset().mockResolvedValue(undefined)
+  // 离线门面复用同一桩对象，启动前迁移仍走既有的读取与写入断言。
+  m.runtime.openOfflineConfiguration.mockImplementation(async () => m.runtime)
   m.runtime.request.mockResolvedValue({ user: 'C:\\pet\\user.json' })
   m.runtime.getConfiguration.mockResolvedValue({
     revision: 'r1',
     config: { main: { pets: [{ id: 'one' }, { id: 'two' }], other: 'keep' } }
   })
-  m.runtime.saveConfiguration.mockResolvedValue({ ok: true })
+  m.runtime.saveConfiguration.mockImplementation(async (input: any) => ({
+    ok: true,
+    snapshot: { revision: 'r2', config: { main: input.value } }
+  }))
+  m.runtime.restoreConfiguration.mockImplementation(async (input: any) => ({
+    ok: true,
+    snapshot: { revision: 'r2', config: { main: input.value } }
+  }))
   m.runner.isActive.mockReturnValue(false)
   m.stat.mockReset()
   m.drop = null
@@ -150,6 +169,168 @@ afterEach(() => {
 })
 
 describe('桌面伙伴宿主回归', () => {
+  it('读取旧 aiReactions 时忽略该键且不回写', async () => {
+    m.data.desktopPet = {
+      version: 1,
+      mode: 'pet',
+      petId: 'dsh-pet',
+      size: 'medium',
+      paused: false,
+      aiReactions: true,
+      lookEnabled: false
+    }
+    const h = await host()
+    await h.init()
+    // 投影只暴露仍生效字段，退役键不得出现在设置页数据里。
+    expect(h.getSnapshot().config).not.toHaveProperty('aiReactions')
+    // 迁移写回后活跃配置同样不得携带退役键，原始值只保留在回滚快照中。
+    expect(m.data.desktopPet).not.toHaveProperty('aiReactions')
+    expect(m.data.desktopCompanionMigration.previousDesktopPet.aiReactions).toBe(true)
+  })
+
+  it('已完成迁移时仍清理遗留 aiReactions', async () => {
+    m.data.desktopCompanionMigration = {
+      version: 2,
+      migratedAt: 1,
+      reason: 'already-applied',
+      geometryStatus: 'applied',
+      previousDesktopPet: { petId: 'builtin-default' },
+      previousReactions: null
+    }
+    m.data.desktopPet = {
+      version: 1,
+      mode: 'pet',
+      petId: 'dsh-pet',
+      size: 'medium',
+      paused: true,
+      aiReactions: true,
+      lookEnabled: false
+    }
+    const h = await host()
+    await h.init()
+    // 终态记录默认不重写迁移，但退役键必须在启动读取时从活跃配置清除。
+    expect(h.getSnapshot().config).not.toHaveProperty('aiReactions')
+    expect(m.data.desktopPet).not.toHaveProperty('aiReactions')
+  })
+
+  it('列出与恢复迁移快照，恢复先备份并经引擎配置路由写回', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-host-snapshot-'))
+    const configDir = path.join(root, 'desktop-pet', 'dsh-pet')
+    const userConfig = path.join(configDir, 'main-config.jsonc')
+    const snapshot = 'main-config.jsonc.bak-2026-11-04T09-00-00-000Z'
+    const previousRoot = process.env.ZTOOLS_DATA_ROOT
+    try {
+      await fs.mkdir(configDir, { recursive: true })
+      await fs.writeFile(userConfig, '{"pets":[{"id":"current"}]}')
+      await fs.writeFile(path.join(configDir, snapshot), '{"pets":[{"id":"old"}]}')
+      process.env.ZTOOLS_DATA_ROOT = root
+      m.runtime.request.mockImplementation(
+        async (route: string, method: string, layer?: unknown) =>
+          method === 'PUT' ? { ok: true } : { user: userConfig, layer }
+      )
+      const h = await host()
+      await h.init()
+      await expect(h.listCompanionSnapshots()).resolves.toMatchObject([
+        { name: snapshot, kind: 'backup' }
+      ])
+      const result = await h.restoreCompanionSnapshot(snapshot)
+      expect(m.runtime.restoreConfiguration).toHaveBeenCalledWith({
+        revision: 'r1',
+        entry: 'main',
+        value: { pets: [{ id: 'old' }] }
+      })
+      expect(result.backupPath).toContain('main-config.jsonc.bak-')
+      // 新备份必须保存恢复前的当前层内容。
+      expect(await fs.readFile(result.backupPath!, 'utf8')).toBe('{"pets":[{"id":"current"}]}')
+      expect(await fs.readFile(path.join(configDir, snapshot), 'utf8')).toBe(
+        '{"pets":[{"id":"old"}]}'
+      )
+    } finally {
+      if (previousRoot === undefined) delete process.env.ZTOOLS_DATA_ROOT
+      else process.env.ZTOOLS_DATA_ROOT = previousRoot
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('恢复冲突时重新读取版本并在重试成功', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-host-retry-'))
+    const configDir = path.join(root, 'desktop-pet', 'dsh-pet')
+    const userConfig = path.join(configDir, 'main-config.jsonc')
+    const snapshot = 'main-config.jsonc.bak-2026-11-04T09-00-00-000Z'
+    const previousRoot = process.env.ZTOOLS_DATA_ROOT
+    try {
+      await fs.mkdir(configDir, { recursive: true })
+      await fs.writeFile(userConfig, '{"pets":[{"id":"current"}]}')
+      await fs.writeFile(path.join(configDir, snapshot), '{"pets":[{"id":"old"}]}')
+      process.env.ZTOOLS_DATA_ROOT = root
+      let revision = 'r1'
+      m.runtime.getConfiguration.mockImplementation(async () => ({
+        revision,
+        config: { main: { pets: [{ id: 'dsh-pet', display: 'desktop' }] } }
+      }))
+      m.runtime.restoreConfiguration.mockImplementation(async () => {
+        // 第一次恢复后再模拟一次并发写入，使重读版本变为 r2。
+        if (revision === 'r1') {
+          revision = 'r2'
+          return { ok: false, code: 'conflict', error: '已被修改' }
+        }
+        return { ok: true, snapshot: { revision: 'r3', config: { main: {} } } }
+      })
+      const h = await host()
+      await h.init()
+      const result = await h.restoreCompanionSnapshot(snapshot)
+      // 第一次用读取版本 r1 冲突后，第二次必须以重读的 r2 重试。
+      expect(m.runtime.restoreConfiguration.mock.calls[0][0].revision).toBe('r1')
+      expect(m.runtime.restoreConfiguration.mock.calls[1][0].revision).toBe('r2')
+      expect(result.backupPath).toBeTruthy()
+      expect(await fs.readFile(path.join(configDir, snapshot), 'utf8')).toBe(
+        '{"pets":[{"id":"old"}]}'
+      )
+    } finally {
+      if (previousRoot === undefined) delete process.env.ZTOOLS_DATA_ROOT
+      else process.env.ZTOOLS_DATA_ROOT = previousRoot
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('连续三次冲突拒绝恢复并保留源快照与恢复前备份', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-host-conflict-'))
+    const configDir = path.join(root, 'desktop-pet', 'dsh-pet')
+    const userConfig = path.join(configDir, 'main-config.jsonc')
+    const snapshot = 'main-config.jsonc.bak-2026-11-04T09-00-00-000Z'
+    const previousRoot = process.env.ZTOOLS_DATA_ROOT
+    try {
+      await fs.mkdir(configDir, { recursive: true })
+      await fs.writeFile(userConfig, '{"pets":[{"id":"current"}]}')
+      await fs.writeFile(path.join(configDir, snapshot), '{"pets":[{"id":"old"}]}')
+      process.env.ZTOOLS_DATA_ROOT = root
+      m.runtime.getConfiguration.mockResolvedValue({
+        revision: 'r1',
+        config: { main: { pets: [{ id: 'dsh-pet', display: 'desktop' }] } }
+      })
+      m.runtime.restoreConfiguration.mockResolvedValue({
+        ok: false,
+        code: 'conflict',
+        error: '伙伴配置在此期间已被修改，恢复已取消。请重试。'
+      })
+      const h = await host()
+      await h.init()
+      await expect(h.restoreCompanionSnapshot(snapshot)).rejects.toThrow('恢复已取消')
+      expect(m.runtime.restoreConfiguration).toHaveBeenCalledTimes(3)
+      // 拒绝后配置保持原样，源快照与恢复前备份均未被删除。
+      expect(await fs.readFile(userConfig, 'utf8')).toBe('{"pets":[{"id":"current"}]}')
+      expect(await fs.readFile(path.join(configDir, snapshot), 'utf8')).toBe(
+        '{"pets":[{"id":"old"}]}'
+      )
+      const backups = await fs.readdir(configDir)
+      expect(backups.some((name) => name.startsWith('main-config.jsonc.bak-2026'))).toBe(true)
+    } finally {
+      if (previousRoot === undefined) delete process.env.ZTOOLS_DATA_ROOT
+      else process.env.ZTOOLS_DATA_ROOT = previousRoot
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('真实文件和目录经拖放回调延迟交付，过滤无效路径', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-host-drop-'))
     try {
@@ -184,31 +365,28 @@ describe('桌面伙伴宿主回归', () => {
     }
   })
 
-  it.each(['hide', 'lock', 'quit'] as const)(
-    '已安排的文件投递在 %s 后取消',
-    async (action) => {
-      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-host-drop-'))
-      try {
-        const file = path.join(root, 'hello.txt')
-        await fs.writeFile(file, 'hello')
-        m.stat.mockImplementation(fs.stat)
-        const h = await host()
-        await h.init()
-        await h.setEnabled(true)
-        vi.useFakeTimers()
-        await m.drop!([file])
-        expect(m.showWindow).toHaveBeenCalledOnce()
-        if (action === 'hide') await h.setEnabled(false)
-        if (action === 'lock') m.listeners.get('lock-screen')!()
-        if (action === 'quit') await h.cleanup()
-        await vi.advanceTimersByTimeAsync(500)
-        expect(m.send).not.toHaveBeenCalled()
-      } finally {
-        vi.useRealTimers()
-        await fs.rm(root, { recursive: true, force: true })
-      }
+  it.each(['hide', 'lock', 'quit'] as const)('已安排的文件投递在 %s 后取消', async (action) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-host-drop-'))
+    try {
+      const file = path.join(root, 'hello.txt')
+      await fs.writeFile(file, 'hello')
+      m.stat.mockImplementation(fs.stat)
+      const h = await host()
+      await h.init()
+      await h.setEnabled(true)
+      vi.useFakeTimers()
+      await m.drop!([file])
+      expect(m.showWindow).toHaveBeenCalledOnce()
+      if (action === 'hide') await h.setEnabled(false)
+      if (action === 'lock') m.listeners.get('lock-screen')!()
+      if (action === 'quit') await h.cleanup()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(m.send).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      await fs.rm(root, { recursive: true, force: true })
     }
-  )
+  })
 
   it('文件校验期间显示代次变化时丢弃过期投递', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-host-drop-'))
@@ -216,13 +394,13 @@ describe('桌面伙伴宿主回归', () => {
       const file = path.join(root, 'hello.txt')
       await fs.writeFile(file, 'hello')
       const gate = barrier()
+      const h = await host()
+      await h.init()
+      await h.setEnabled(true)
       m.stat.mockImplementation(async (name) => {
         await gate.promise
         return fs.stat(name)
       })
-      const h = await host()
-      await h.init()
-      await h.setEnabled(true)
       vi.useFakeTimers()
       const dropping = m.drop!([file])
       await h.setEnabled(false)
@@ -247,6 +425,85 @@ describe('桌面伙伴宿主回归', () => {
     expect(m.runtime.setSurfaceVisible).toHaveBeenLastCalledWith(false)
     expect(m.runtime.shutdown).not.toHaveBeenCalled()
     expect(m.runner.close).not.toHaveBeenCalled()
+  })
+  it('启用开关派生唯一目标实例 display，并在显示前经统一配置队列写回', async () => {
+    m.stat.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }))
+    m.runtime.getConfiguration.mockResolvedValue({
+      revision: 'r1',
+      config: { main: { pets: [{ id: 'one' }], other: 'keep' } }
+    })
+    const h = await host()
+    await h.init()
+    await h.setEnabled(true)
+    const shownAt = m.runtime.setSurfaceVisible.mock.invocationCallOrder[0]
+    const saveInput = m.runtime.saveConfiguration.mock.calls.at(-1)![0]
+    // 只改目标实例 display，顶层与实例的未知字段随快照原样回传。
+    expect(saveInput).toMatchObject({ entry: 'main', revision: 'r1' })
+    expect(saveInput.value.pets[0]).toMatchObject({ id: 'one', display: 'desktop' })
+    expect(saveInput.value.other).toBe('keep')
+    expect(m.runtime.saveConfiguration.mock.invocationCallOrder.at(-1)!).toBeLessThan(shownAt)
+    await h.setEnabled(false)
+    expect(m.runtime.saveConfiguration.mock.calls.at(-1)![0].value.pets[0].display).toBe('none')
+  })
+  it('空库首次启用时基线先落盘，再启动引擎', async () => {
+    m.data = { floatingBallEnabled: false }
+    m.stat.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }))
+    m.runtime.getConfiguration.mockResolvedValue({
+      revision: 'r1',
+      config: {
+        main: {
+          pets: [
+            { id: 'main', size: 462, display: 'both', whisperEnabled: true, balanceEnabled: true }
+          ]
+        }
+      }
+    })
+    const h = await host()
+    await h.init()
+    await h.setEnabled(true)
+    const baseline = m.runtime.saveConfiguration.mock.calls[0][0].value
+    expect(baseline.pets[0]).toMatchObject({
+      size: 341,
+      display: 'desktop',
+      whisperEnabled: false,
+      balanceEnabled: false
+    })
+    // 顺序断言：写入必须发生在引擎启动之前，否则默认值会先于基线生效。
+    expect(m.runtime.saveConfiguration.mock.invocationCallOrder[0]).toBeLessThan(
+      m.runtime.startService.mock.invocationCallOrder[0]
+    )
+    expect(m.data.desktopCompanionMigration).toMatchObject({ geometryStatus: 'applied' })
+  })
+  it('多实例且无唯一目标时可见性派生跳过写入并告警', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const h = await host()
+      await h.init()
+      await h.setEnabled(true)
+      expect(m.runtime.saveConfiguration).not.toHaveBeenCalled()
+      expect(warn).toHaveBeenCalledWith(
+        '[DesktopPet] 显示派生跳过：无法唯一确定目标实例',
+        expect.objectContaining({ desired: 'desktop', detail: 'missing-target', count: 2 })
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+  it('display 派生按 CAI 记录的目标实例写回，不盲改第一个实例', async () => {
+    m.data = {
+      floatingBallEnabled: false,
+      desktopCompanionMigration: {
+        geometryStatus: 'applied',
+        targetPetId: 'two',
+        reason: 'no-legacy'
+      }
+    }
+    const h = await host()
+    await h.init()
+    await h.setEnabled(true)
+    const pets = m.runtime.saveConfiguration.mock.calls.at(-1)![0].value.pets
+    expect(pets[1]).toMatchObject({ id: 'two', display: 'desktop' })
+    expect(pets[0].display).toBeUndefined()
   })
   it('锁屏和挂起独立门控，恢复一项不会解除另一项', async () => {
     const h = await host()
@@ -359,28 +616,49 @@ describe('桌面伙伴宿主回归', () => {
     expect(m.data).toBe(original)
     expect(m.handlers.size).toBe(0)
     expect(m.runtime.startService).not.toHaveBeenCalled()
+    m.runtime.getConfiguration.mockResolvedValue({
+      revision: 'r1',
+      config: { main: { pets: [{ id: 'one', size: 500, display: 'both' }] } }
+    })
     await h.getCompanionConfiguration()
     expect(m.data.desktopCompanionMigration.geometryStatus).toBe('preserved-existing')
     expect(m.runtime.startService).toHaveBeenCalled()
     expect(m.handlers.size).toBe(6)
     expect(m.handles).toBe(6)
   })
-  it('保留现有用户配置；空用户层只迁移第一实例并保留其他字段', async () => {
+  it('保留现有用户配置；多实例歧义只留记录不改配置', async () => {
     m.data = {
       floatingBallEnabled: false,
       desktopPet: { petId: 'builtin-default', size: 'medium' },
       floatingBallPosition: { x: -900, y: 100 }
     }
     m.stat.mockResolvedValueOnce({})
+    m.runtime.getConfiguration.mockResolvedValue({
+      revision: 'r1',
+      config: {
+        main: {
+          pets: [{ id: 'one', size: 500, display: 'both' }],
+          chatModel: { provider: 'openai', model: 'mimo-v2.6-flash' }
+        }
+      }
+    })
     const existing = await host()
     await existing.init()
     await existing.getCompanionConfiguration()
     expect(m.runtime.saveConfiguration).not.toHaveBeenCalled()
-    expect(m.data.desktopCompanionMigration.geometryStatus).toBe('preserved-existing')
+    expect(m.copyFile).not.toHaveBeenCalled()
+    expect(m.data.desktopCompanionMigration).toMatchObject({
+      geometryStatus: 'preserved-existing',
+      reason: 'preserved-existing'
+    })
     vi.resetModules()
     m.handlers.clear()
     m.listeners.clear()
     m.runtime.startService.mockClear()
+    m.runtime.getConfiguration.mockResolvedValue({
+      revision: 'r1',
+      config: { main: { pets: [{ id: 'one' }, { id: 'two' }] } }
+    })
     m.data = {
       floatingBallEnabled: false,
       desktopPet: { petId: 'builtin-default', size: 'medium' },
@@ -391,14 +669,215 @@ describe('桌面伙伴宿主回归', () => {
     await fresh.init()
     await fresh.getCompanionConfiguration()
     await fresh.getCompanionConfiguration()
-    expect(m.runtime.saveConfiguration).toHaveBeenCalledOnce()
+    expect(m.runtime.saveConfiguration).not.toHaveBeenCalled()
+    expect(m.data.desktopCompanionMigration).toMatchObject({
+      geometryStatus: 'pending',
+      reason: 'skipped-ambiguous'
+    })
+  })
+  it('空库走 no-legacy 并写入显式基线，归档旧反应模型但不使用它', async () => {
+    m.data = { floatingBallEnabled: false }
+    m.reactions = { enabled: true, modelRef: 'mimo-v2.6-flash' }
+    m.stat.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }))
+    m.runtime.getConfiguration.mockResolvedValue({
+      revision: 'r1',
+      config: {
+        main: {
+          pets: [
+            {
+              id: 'main',
+              size: 462,
+              sizePercent: 1.25,
+              display: 'both',
+              whisperEnabled: true,
+              balanceEnabled: true,
+              workStatusEnabled: true,
+              fixedEnabled: true,
+              position: { corner: 'bottom-right', marginX: 24, marginY: 80 }
+            }
+          ],
+          chatModel: { provider: 'openai', model: 'mimo-v2.6-flash' },
+          whisperModel: { provider: 'local', model: 'whisper-1' }
+        }
+      }
+    })
+    const h = await host()
+    await h.init()
+    expect(m.data.desktopCompanionMigration).toMatchObject({
+      version: 2,
+      reason: 'no-legacy',
+      previousDesktopPet: null,
+      previousReactions: { enabled: true, modelRef: 'mimo-v2.6-flash', retired: true }
+    })
+    await h.getCompanionConfiguration()
     const value = m.runtime.saveConfiguration.mock.calls[0][0].value
-    expect(value.other).toBe('keep')
-    expect(value.pets[1]).toEqual({ id: 'two' })
     expect(value.pets[0]).toMatchObject({
-      id: 'one',
+      id: 'main',
       size: 341,
-      position: { corner: 'top-left', marginX: -900, marginY: 100 }
+      display: 'none',
+      whisperEnabled: false,
+      balanceEnabled: false,
+      workStatusEnabled: true,
+      fixedEnabled: true,
+      position: { corner: 'bottom-right', marginX: 24, marginY: 80 }
+    })
+    expect(value.chatModel).toEqual({ provider: '', model: '' })
+    expect(value.whisperModel).toEqual({ provider: '', model: '' })
+    expect(m.data.desktopCompanionMigration).toMatchObject({
+      geometryStatus: 'applied',
+      targetPetId: 'main',
+      reason: 'no-legacy'
+    })
+  })
+  it('旧 small 覆盖上游 462，并按旧开关显式派生 display', async () => {
+    m.data = {
+      floatingBallEnabled: true,
+      desktopPet: { petId: 'dsh-pet', size: 'small' }
+    }
+    m.stat.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }))
+    m.runtime.getConfiguration.mockResolvedValue({
+      revision: 'r1',
+      config: {
+        main: {
+          pets: [
+            { id: 'main', size: 462, display: 'both', whisperEnabled: true, balanceEnabled: true }
+          ],
+          chatModel: { provider: 'openai', model: 'mimo-v2.6-flash' }
+        }
+      }
+    })
+    const h = await host()
+    await h.init()
+    await h.getCompanionConfiguration()
+    const value = m.runtime.saveConfiguration.mock.calls[0][0].value
+    expect(value.pets[0]).toMatchObject({
+      size: 228,
+      display: 'desktop',
+      whisperEnabled: false,
+      balanceEnabled: false
+    })
+    expect(value.chatModel).toEqual({ provider: '', model: '' })
+    expect(m.data.desktopCompanionMigration).toMatchObject({
+      geometryStatus: 'applied',
+      reason: 'legacy-host'
+    })
+  })
+  it('基线校验失败不写 applied，保留可重试的 pending 记录', async () => {
+    m.data = { floatingBallEnabled: false }
+    m.stat.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }))
+    m.runtime.getConfiguration.mockResolvedValue({
+      revision: 'r1',
+      config: { main: { pets: [{ id: 'main', size: 462, display: 'both' }] } }
+    })
+    m.runtime.saveConfiguration.mockResolvedValueOnce({
+      ok: true,
+      snapshot: {
+        revision: 'r2',
+        config: { main: { pets: [{ id: 'main', size: 462, display: 'both' }] } }
+      }
+    })
+    const h = await host()
+    await h.init()
+    await expect(h.getCompanionConfiguration()).rejects.toThrow('迁移校验失败')
+    // 基线失败必须阻止引擎启动，避免默认值先产生真实副作用。
+    expect(m.runtime.startService).not.toHaveBeenCalled()
+    expect(m.data.desktopCompanionMigration).toMatchObject({
+      geometryStatus: 'pending',
+      baselineAttemptAt: expect.any(Number),
+      baselinePendingSnapshot: expect.stringContaining('.pending-')
+    })
+    expect(m.copyFile).toHaveBeenCalledOnce()
+    expect(String(m.copyFile.mock.calls[0][1])).toMatch(/\.pending-/)
+  })
+  it('pending + 已存在用户层先重试补写，成功后转 applied 并保留快照', async () => {
+    const pending = {
+      version: 2,
+      migratedAt: 1,
+      previousDesktopPet: { petId: 'dsh-pet', size: 'small' },
+      previousPosition: null,
+      previousFloatingBallEnabled: false,
+      geometryStatus: 'pending',
+      reason: 'legacy-host',
+      previousReactions: null,
+      baselineAttemptAt: 5
+    }
+    m.data = { floatingBallEnabled: true, desktopCompanionMigration: pending }
+    m.stat.mockResolvedValue({})
+    m.runtime.getConfiguration.mockResolvedValue({
+      revision: 'r1',
+      config: {
+        main: {
+          pets: [
+            { id: 'main', size: 462, display: 'both', whisperEnabled: true, balanceEnabled: true }
+          ],
+          chatModel: { provider: 'openai', model: 'mimo-v2.6-flash' }
+        }
+      }
+    })
+    const h = await host()
+    await h.init()
+    await h.getCompanionConfiguration()
+    // 首次调用是显式基线；后续派生写回来自“显示前重新派生 display”，不改变基线内容。
+    expect(m.runtime.saveConfiguration.mock.calls[0][0].value.pets[0]).toMatchObject({
+      size: 228,
+      display: 'desktop',
+      whisperEnabled: false,
+      balanceEnabled: false
+    })
+    expect(m.copyFile).toHaveBeenCalledTimes(2)
+    expect(String(m.copyFile.mock.calls[0][1])).toMatch(/\.bak-/)
+    expect(String(m.copyFile.mock.calls[1][1])).toMatch(/\.pending-/)
+    expect(m.data.desktopCompanionMigration).toMatchObject({
+      geometryStatus: 'applied',
+      targetPetId: 'main',
+      baselineAttemptAt: expect.any(Number),
+      baselinePendingSnapshot: expect.stringContaining('.pending-'),
+      baselineBackupSnapshot: expect.stringContaining('.bak-')
+    })
+  })
+  it('pending 重试先校验，已与基线一致时不再重复写入', async () => {
+    const pending = {
+      version: 2,
+      migratedAt: 1,
+      previousDesktopPet: { petId: 'dsh-pet', size: 'small' },
+      previousPosition: null,
+      previousFloatingBallEnabled: false,
+      geometryStatus: 'pending',
+      reason: 'legacy-host',
+      previousReactions: null,
+      baselineAttemptAt: 5,
+      baselinePendingSnapshot: 'C:\\pet\\user.json.pending-2026-11-04T14-30-00-000Z'
+    }
+    m.data = { floatingBallEnabled: true, desktopCompanionMigration: pending }
+    m.stat.mockResolvedValue({})
+    m.runtime.getConfiguration.mockResolvedValue({
+      revision: 'r1',
+      config: {
+        main: {
+          pets: [
+            {
+              id: 'main',
+              size: 228,
+              display: 'desktop',
+              whisperEnabled: false,
+              balanceEnabled: false,
+              position: { corner: 'top-right', marginX: 24, marginY: 100 }
+            }
+          ],
+          chatModel: { provider: '', model: '' },
+          whisperModel: { provider: '', model: '' }
+        }
+      }
+    })
+    const h = await host()
+    await h.init()
+    await h.getCompanionConfiguration()
+    expect(m.runtime.saveConfiguration).not.toHaveBeenCalled()
+    expect(m.copyFile).not.toHaveBeenCalled()
+    expect(m.data.desktopCompanionMigration).toMatchObject({
+      geometryStatus: 'applied',
+      targetPetId: 'main',
+      baselinePendingSnapshot: 'C:\\pet\\user.json.pending-2026-11-04T14-30-00-000Z'
     })
   })
 })

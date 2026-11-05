@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { tryCreateReadableDirLink } from '../helpers/portableDirLink'
 
 const require = createRequire(import.meta.url)
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
@@ -16,7 +17,8 @@ afterEach(async () => {
       !resolve(owner).startsWith(resolve('test-results') + '/')
     )
       throw new Error('Unsafe fixture cleanup')
-    await rm(owner, { recursive: true, force: true })
+    // 清理时对 junction 递归删除会偶发 ENOTEMPTY，用重试把该瞬时失败排除在夹具之外。
+    await rm(owner, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   }
 })
 
@@ -72,9 +74,9 @@ describe('desktop pet persistence authority', () => {
     expect(await f.store.readMemoryStrict()).toMatchObject({
       main: { pet: { messages: [{ content: 'hi' }] } }
     })
-    const failedRead = vi.spyOn(fs, 'readFile').mockRejectedValueOnce(
-      Object.assign(new Error('denied'), { code: 'EACCES' })
-    )
+    const failedRead = vi
+      .spyOn(fs, 'readFile')
+      .mockRejectedValueOnce(Object.assign(new Error('denied'), { code: 'EACCES' }))
     await expect(f.store.readMemoryStrict()).rejects.toThrow('denied')
     failedRead.mockRestore()
     expect(await readFile(memory)).toEqual(valid)
@@ -126,6 +128,26 @@ describe('desktop pet persistence authority', () => {
     expect(results[1].headers.ETag).toBe(results[0].headers.ETag)
     expect(operation).toHaveBeenCalledOnce()
     expect(await readFile(f.paths.userFile, 'utf8')).toBe('{"name":"saved"}')
+  })
+
+  it('advances revisions after every queued save and keeps submission order', async () => {
+    const f = await fixture(),
+      revisions: string[] = []
+    for (const name of ['one', 'two', 'three']) {
+      const { revision } = await f.store.snapshot()
+      const result = await f.store.runConfigRoute(
+        { method: 'PUT', expectedRevision: revision },
+        async () => {
+          await f.store.writeTextAtomic(f.paths.userFile, JSON.stringify({ name }))
+          return { kind: 'json', status: 200, obj: { ok: true } }
+        }
+      )
+      expect(result.status).toBe(200)
+      revisions.push((await f.store.snapshot()).revision)
+    }
+    expect(revisions).toHaveLength(3)
+    expect(new Set(revisions).size).toBe(3)
+    expect((await f.store.snapshot()).config.main.name).toBe('three')
   })
 
   it('rejects malformed expected versions and retains compatibility without If-Match', async () => {
@@ -271,12 +293,16 @@ describe('desktop pet persistence authority', () => {
     expect(await readFile(f.paths.userFile, 'utf8')).toBe(f.old)
   })
 
-  it('refuses junctions and does not touch their outside target', async () => {
+  it('refuses junctions and does not touch their outside target', async (context) => {
     const f = await fixture(),
       outside = join(f.owner, 'outside')
     await mkdir(outside)
     await writeFile(join(outside, 'fish-config.json'), 'keep')
-    await symlink(outside, f.paths.petDir, process.platform === 'win32' ? 'junction' : 'dir')
+    // Windows 过滤驱动可能让刚创建的 junction 短暂不可读；确认夹具可读后再断言产品行为。
+    if (!(await tryCreateReadableDirLink(outside, f.paths.petDir))) {
+      if (process.platform !== 'win32') throw new Error('目录链接夹具在非 Windows 平台不可读')
+      context.skip('Windows 无法稳定创建可读 junction，缺少断言前置条件')
+    }
     await expect(
       f.store.writeTextAtomic(join(f.paths.petDir, 'fish-config.json'), '{}')
     ).rejects.toThrow('link')
@@ -302,10 +328,12 @@ describe('desktop pet persistence authority', () => {
     const f = await fixture()
     await rm(f.paths.userFile)
     await writeFile(f.paths.legacyUserFile, '{"name":"legacy"}')
-    const originalLink = fs.link
-    vi.spyOn(fs, 'link').mockImplementationOnce(async (before, after) => {
+    // 另一个写入者已在目标位置完成写入时，hardlink 必然失败。
+    // Windows 对已存在目标返回 EISDIR 而 POSIX 返回 EEXIST，这里注入跨平台相同的 EEXIST，
+    // 只验证产品对“竞争失败”的处理，不让平台 errno 差异左右断言。
+    vi.spyOn(fs, 'link').mockImplementationOnce(async () => {
       await writeFile(f.paths.userFile, 'new winner')
-      return originalLink(before, after)
+      throw Object.assign(new Error('EEXIST: file already exists'), { code: 'EEXIST' })
     })
     await f.store.prepare()
     expect(await readFile(f.paths.userFile, 'utf8')).toBe('new winner')

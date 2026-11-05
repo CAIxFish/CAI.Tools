@@ -139,6 +139,34 @@ describe('real patched configuration and memory integration', () => {
     expect(kindDisk.pets[0]).not.toHaveProperty('newUnexpected')
   })
 
+  it('keeps upstream unknown per-pet fields when a draft only carries fixed keys', async () => {
+    const s = await service(),
+      pet = (await s.storage.snapshot()).config.main.pets[0]
+    // 模拟只重建固定字段的草稿，磁盘上的上游扩展字段必须先被读到再合并。
+    await writeFile(
+      s.paths.userFile,
+      JSON.stringify({ pets: [{ ...pet, futureTuning: { level: 2 } }] })
+    )
+    const draft = {
+      pets: [
+        {
+          id: pet.id,
+          name: pet.name,
+          size: pet.size,
+          balanceEnabled: pet.balanceEnabled,
+          display: pet.display,
+          position: pet.position,
+          whisperEnabled: pet.whisperEnabled
+        }
+      ]
+    }
+    const saved = await s.handlePetRoute('/dsh-pet-7340/config', 'PUT', JSON.stringify(draft))
+    expect(saved.status).toBe(200)
+    // 聚合读取只返回白名单视图，必须直接核对落盘原文才能证明扩展字段未丢。
+    const disk = JSON.parse(await readFile(s.paths.userFile, 'utf8'))
+    expect(disk.pets[0].futureTuning).toEqual({ level: 2 })
+  })
+
   it('writes the exact commented built-in defaults through the atomic host writer', async () => {
     const s = await service(),
       spy = vi.spyOn(s.storage, 'writeTextAtomic')

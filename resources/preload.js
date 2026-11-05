@@ -375,6 +375,9 @@ async function requestPluginPayment(input, callback) {
   }
 }
 
+/** 待办广播是否已向主进程登记；页面卸载时统一退订。 */
+let companionTodoSubscribed = false
+
 window.ztools = {
   companionTodos: {
     /**
@@ -394,13 +397,38 @@ window.ztools = {
      * @param {object} patch 更新字段。
      * @returns {Promise<object>} 更新后的待办。
      */
-    update: (id, patch) => electron.ipcRenderer.invoke('companion-todos:update', id, toIpcCloneable(patch)),
+    update: (id, patch) =>
+      electron.ipcRenderer.invoke('companion-todos:update', id, toIpcCloneable(patch)),
     /**
      * 删除指定待办。
      * @param {string} id 待办标识。
      * @returns {Promise<boolean>} 是否删除。
      */
-    remove: (id) => electron.ipcRenderer.invoke('companion-todos:remove', id)
+    remove: (id) => electron.ipcRenderer.invoke('companion-todos:remove', id),
+    /**
+     * 订阅存储落盘后的待办变更广播。
+     * @param {Function} callback 收到变更类型与完整清单的回调。
+     * @returns {Function} 取消本次监听的回调。
+     * @throws 回调不是函数时抛错。
+     */
+    onChange: (callback) => {
+      if (typeof callback !== 'function') throw new TypeError('待办变更回调必须是函数')
+      const listener = (_event, change) => callback(change)
+      electron.ipcRenderer.on('companion-todos:changed', listener)
+      // 首次订阅才登记页面；登记失败时允许后续调用重试。
+      if (!companionTodoSubscribed) {
+        companionTodoSubscribed = true
+        electron.ipcRenderer.invoke('companion-todos:subscribe').catch(() => {
+          companionTodoSubscribed = false
+        })
+        window.addEventListener(
+          'unload',
+          () => electron.ipcRenderer.send('companion-todos:unsubscribe'),
+          { once: true }
+        )
+      }
+      return () => electron.ipcRenderer.removeListener('companion-todos:changed', listener)
+    }
   },
   requestPayment: requestPluginPayment,
   getPaymentRecords: (query = {}) => ipcInvoke('getPaymentRecords', toIpcCloneable(query)),
@@ -1721,6 +1749,25 @@ window.ztools = {
      * @returns {Promise<void>} 打开安排完成后的 Promise。
      */
     startCompanionRunner: () => electron.ipcRenderer.invoke('internal:start-companion-runner'),
+    /**
+     * 只读列出迁移快照。
+     * @returns {Promise<object[]>} 快照描述数组。
+     */
+    listCompanionSnapshots: () => electron.ipcRenderer.invoke('internal:list-companion-snapshots'),
+    /**
+     * 恢复指定迁移快照，写入仍走集中配置队列。
+     * @param {string} name 来自列表的快照文件名。
+     * @returns {Promise<object>} 恢复结果与恢复前备份路径。
+     */
+    restoreCompanionSnapshot: (name) =>
+      electron.ipcRenderer.invoke('internal:restore-companion-snapshot', name),
+    /**
+     * 显式删除单个迁移快照。
+     * @param {string} name 来自列表的快照文件名。
+     * @returns {Promise<object>} 被删除的快照描述。
+     */
+    deleteCompanionSnapshot: (name) =>
+      electron.ipcRenderer.invoke('internal:delete-companion-snapshot', name),
     /**
      * 打开蓝色大肥鱼完整设置。
      * @returns {Promise<void>} 设置页面打开后的 Promise。

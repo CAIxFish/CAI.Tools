@@ -3,6 +3,8 @@ export const HOST_STORAGE_KEYS = {
   desktopPetRunner: 'desktop-pet-runner',
   desktopPetRunnerPosition: 'desktop-pet-runner-position',
   desktopPetCompanion: 'desktop-pet-companion',
+  /** 旧“小屁豚”AI 反应偏好；只供迁移归档，运行时不读取。 */
+  desktopPetReactions: 'desktop-pet-reactions',
   plugins: 'plugins',
   disabledPlugins: 'disabled-plugins',
   pluginOrder: 'plugin-order',

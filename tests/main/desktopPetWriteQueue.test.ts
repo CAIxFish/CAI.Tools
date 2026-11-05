@@ -37,6 +37,27 @@ describe('instance owned write queue', () => {
     await expect(second).resolves.toBe('second')
     expect(seen).toEqual([1, 2])
   })
+  it('commits concurrent saves in submission order so the last write wins', async () => {
+    const queue = createWriteQueue(),
+      order: string[] = []
+    const saves = ['first', 'second', 'third'].map((value) =>
+      queue.run(async () => {
+        order.push('start:' + value)
+        await Promise.resolve()
+        order.push('end:' + value)
+        return value
+      })
+    )
+    await expect(Promise.all(saves)).resolves.toEqual(['first', 'second', 'third'])
+    expect(order).toEqual([
+      'start:first',
+      'end:first',
+      'start:second',
+      'end:second',
+      'start:third',
+      'end:third'
+    ])
+  })
   it('does not poison the tail with synchronous or asynchronous failures', async () => {
     const queue = createWriteQueue(),
       failure = new Error('original')

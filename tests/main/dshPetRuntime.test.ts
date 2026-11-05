@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DshPetRuntime, type FullPetInstance } from '../../src/main/core/desktopPet/dshPetRuntime'
+import { DESKTOP_COMPANION_EDITABLE_LAYER_KEYS } from '../../src/shared/desktopCompanionEditable'
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/app' } }))
 vi.mock('../../src/main/core/appData/appDataPaths', () => ({ getZToolsRoot: () => '/isolated' }))
@@ -56,6 +57,20 @@ describe('desktop pet backend lifecycle', () => {
     expect(service.setSurfaceVisible).toHaveBeenLastCalledWith(false)
     await runtime.openSettings()
     expect(service.openSettings).toHaveBeenCalledOnce()
+  })
+
+  it('does not create a dsh tray and keeps trayEnabled out of the editable surface', async () => {
+    // 托盘与白名单必须成对：若放开 createTray 而不同时恢复 trayEnabled，本用例先失败。
+    const start = vi.fn(async () => instance())
+    const runtime = new DshPetRuntime(undefined, undefined, () => ({ start }))
+    await runtime.startService()
+    const options = start.mock.calls[0][0] as {
+      createTray: boolean
+      editableKeys: { layerKeys: string[]; petKeys: string[] }
+    }
+    expect(options.createTray).toBe(false)
+    expect(options.editableKeys.layerKeys).toEqual([...DESKTOP_COMPANION_EDITABLE_LAYER_KEYS])
+    expect(options.editableKeys.layerKeys).not.toContain('trayEnabled')
   })
 
   it('does not implicitly start on display, pause or suppression requests', async () => {

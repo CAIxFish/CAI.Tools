@@ -11,58 +11,38 @@ const {
 } = require('electron')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { mkdir, writeFile } = require('node:fs/promises')
+const { mkdir, stat, writeFile } = require('node:fs/promises')
 const { createHash } = require('node:crypto')
 const { createSurfaceController, validateRequestPath } = require('./desktop-pet-surface.cjs')
 const { createPetStorage } = require('./desktop-pet-storage.cjs')
 
-const editableConfigKeys = new Set([
-  'pets',
-  'notificationsEnabled',
-  'clickSoundEnabled',
-  'whisperImageEnabled',
-  'chatImageEnabled',
-  'chatAnimationEnabled',
-  'confineToScreen',
-  'voiceEnabled',
-  'voiceName',
-  'voiceVolume',
-  'voiceWhisperEnabled',
-  'voiceTodoEnabled',
-  'trayEnabled',
-  'physics',
-  'font',
-  'whisperModel',
-  'chatModel',
-  'chatMemoryRounds',
-  'chatImageLimit'
-])
-const editablePetKeys = new Set([
-  'id',
-  'name',
-  'size',
-  'sizePercent',
-  'balanceEnabled',
-  'whisperEnabled',
-  'workStatusEnabled',
-  'fixedEnabled',
-  'display',
-  'position',
-  'whisperPrompt'
-])
+/**
+ * 归一化宿主注入的可编辑键白名单，避免本文件再维护一份键列表。
+ * @param {object} editableKeys 宿主注入的层键与实例键列表。
+ * @returns {{layerKeys: Set<string>, petKeys: Set<string>}} 校验用集合。
+ * @throws 未注入或格式无效时抛错，禁止退回本地副本造成前后端白名单再次漂移。
+ */
+function resolveEditableKeys(editableKeys) {
+  const layerKeys = editableKeys?.layerKeys
+  const petKeys = editableKeys?.petKeys
+  if (!Array.isArray(layerKeys) || !Array.isArray(petKeys))
+    throw new Error('缺少桌面伙伴可编辑键白名单')
+  return { layerKeys: new Set(layerKeys), petKeys: new Set(petKeys) }
+}
 
 /**
  * 拒绝引擎不支持保存的字段变化，避免高级编辑静默丢稿。
  * @param {object} input 当前层草稿。
  * @param {object} snapshot 当前权威配置快照。
+ * @param {object} editableKeys 宿主注入的可编辑键集合。
  * @returns {void} 无返回值。
  * @throws 层不存在、实例列表无效或修改只读字段时抛错。
  */
-function validateConfigurationDraft(input, snapshot) {
+function validateConfigurationDraft(input, snapshot, editableKeys) {
   if (!Object.hasOwn(snapshot.config, input.entry)) throw new Error('伙伴种类已不存在，请重新读取')
   const layer = snapshot.config[input.entry]
   for (const [key, value] of Object.entries(input.value)) {
-    const editable = input.entry === 'main' ? editableConfigKeys.has(key) : key === 'pets'
+    const editable = input.entry === 'main' ? editableKeys.layerKeys.has(key) : key === 'pets'
     if (!editable && JSON.stringify(value) !== JSON.stringify(layer[key]))
       throw new Error(`“${key}”暂不支持在此保存，请使用兼容高级功能`)
   }
@@ -77,20 +57,103 @@ function validateConfigurationDraft(input, snapshot) {
        */ (candidate) => candidate.id === pet.id
     )
     for (const [key, value] of Object.entries(pet))
-      if (!editablePetKeys.has(key) && JSON.stringify(value) !== JSON.stringify(previous?.[key]))
+      if (
+        !editableKeys.petKeys.has(key) &&
+        JSON.stringify(value) !== JSON.stringify(previous?.[key])
+      )
         throw new Error(`伙伴字段“${key}”暂不支持在此保存，请使用兼容高级功能`)
   }
 }
 
 /**
+ * 生成旧设置页的只读守卫脚本：CAI 下禁止配置写入，并给出统一的 CAI 设置引导。
+ * 只在页面主世界执行，不改上游页面文件；保存按钮、表单与同源写入请求三层兜底。
+ * @returns {string} 可直接交给 executeJavaScript 的脚本源码。
+ */
+function readonlySettingsScript() {
+  return `(() => {
+  if (window.__caiSettingsReadonly) return
+  window.__caiSettingsReadonly = true
+  const HINT = '模型与密钥在 CAI 设置中管理'
+  const READONLY = '本页为只读：设置请在 CAI.Tools 中修改'
+  const isWrite = (method) => !['GET', 'HEAD', 'OPTIONS'].includes(String(method || 'GET').toUpperCase())
+  const isConfigPath = (path) => path === '/standalone-ai/settings' || /^\\/dsh-pet-[^/]+\\/config$/.test(path)
+  // 同源写入统一在 fetch 层拒绝，即使脚本绕过禁用按钮也不会落盘。
+  const originalFetch = window.fetch
+  window.fetch = function (input, init) {
+    const method = (init && init.method) || (input && input.method) || 'GET'
+    const raw = typeof input === 'string' ? input : (input && input.url) || ''
+    let pathname = ''
+    try { pathname = new URL(raw, location.href).pathname } catch {}
+    if (isWrite(method) && isConfigPath(pathname))
+      return Promise.reject(new Error(READONLY + '；' + HINT))
+    return originalFetch.apply(this, arguments)
+  }
+  // 捕获阶段拦截 AI 表单提交，保证任何按钮状态都改不了配置。
+  document.addEventListener('submit', (event) => {
+    if (!event.target || event.target.id !== 'settings') return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    const status = document.getElementById('status')
+    if (status) status.textContent = READONLY + '；' + HINT
+  }, true)
+  const banner = document.createElement('p')
+  banner.id = 'cai-readonly-hint'
+  banner.className = 'status'
+  banner.setAttribute('role', 'status')
+  banner.textContent = HINT
+  const topbar = document.querySelector('.main .topbar')
+  if (topbar && topbar.parentNode) topbar.parentNode.insertBefore(banner, topbar.nextSibling)
+  else document.body.prepend(banner)
+  // AI 面板整体只读：上游异步刷新会重新启用按钮，因此用观察器持续保持禁用状态。
+  const form = document.getElementById('settings')
+  const applyReadonly = () => {
+    if (form) {
+      for (const node of form.querySelectorAll('input, select, button')) {
+        if (!node.disabled) node.disabled = true
+      }
+    }
+    const save = document.getElementById('save')
+    if (save) {
+      if (!save.disabled) save.disabled = true
+      if (save.textContent !== HINT) save.textContent = HINT
+    }
+    const keyState = document.getElementById('key-state')
+    if (keyState && keyState.textContent !== '在 CAI 设置中管理')
+      keyState.textContent = '在 CAI 设置中管理'
+    const status = document.getElementById('status')
+    if (status && status.textContent !== HINT) status.textContent = HINT
+    // 桌宠配置的保存按钮同样只读，旧页不再是任何配置的写入入口。
+    const petSave = document.getElementById('pet-save')
+    if (petSave && !petSave.disabled) petSave.disabled = true
+    const petStatus = document.getElementById('pet-status')
+    if (petStatus && petStatus.textContent !== READONLY) petStatus.textContent = READONLY
+  }
+  applyReadonly()
+  const observer = new MutationObserver(applyReadonly)
+  observer.observe(document.documentElement, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['disabled'],
+    childList: true
+  })
+  // 页面卸载时断开观察器，避免旧窗口残留回调。
+  window.addEventListener('pagehide', () => observer.disconnect(), { once: true })
+})()`
+}
+
+/**
  * 在 CAI 进程内装配完整桌宠，所有窗口、请求和监听由本次实例持有。
  * @param {object} options 资源根、隔离数据根、模型包装器和语音服务。
+ * @param {object} options.editableKeys 宿主注入的可编辑键白名单，禁止由本文件自带副本。
  * @param {boolean} [options.initialSurfaceVisible=true] 初始透明窗口显示意图。
  * @param {boolean} [options.createTray=true] 是否创建兼容托盘，CAI 宿主使用 false。
  * @returns {Promise<object>} 设置入口、可见性控制与清理函数。
- * @throws 资源缺失、服务启动或窗口初始化失败时抛错。
+ * @throws 资源缺失、白名单缺失、服务启动或窗口初始化失败时抛错。
  */
 async function start(options) {
+  // 启动即确定白名单，缺失时直接失败，避免校验悄悄退回旧副本。
+  const editableKeys = resolveEditableKeys(options.editableKeys)
   const root = options.root
   const helperDir = join(root, 'runtime', 'electron-helper')
   const upstream = await import(pathToFileURL(join(root, 'lib', 'host.mjs')).href)
@@ -227,6 +290,19 @@ async function start(options) {
       if (new URL(url).origin !== `http://127.0.0.1:${server.port}`) event.preventDefault()
     })
     const openingWindow = settingsWindow
+    openingWindow.webContents.on('did-finish-load', () => {
+      // 上游脚本先完成装配，再注入只读守卫，确保此刻覆盖它的是最终入口。
+      if (stopped || suppressed || openingWindow.isDestroyed()) return
+      void openingWindow.webContents.executeJavaScript(readonlySettingsScript()).catch(
+        /**
+         * 注入失败不能让窗口崩溃；记录原因后页面仍可由用户只读浏览。
+         * @param {Error} error 注入失败原因。
+         * @returns {void} 无返回值。
+         */ (error) => {
+          logger.warn('[desktop-pet] 兼容功能页只读守卫注入失败', error.message)
+        }
+      )
+    })
     void openingWindow
       .loadURL(security.authenticatedUrl(`http://127.0.0.1:${server.port}/standalone-ai/`))
       .catch(
@@ -376,14 +452,9 @@ async function start(options) {
       authenticatedUrl: security.authenticatedUrl
     })
     context.ctx.caiPetStorage = storage
-    // 图片先解码验证再以内容哈希保存，页面不能请求读取任意宿主文件。
+    // 门禁只看运行时状态与模型可用性；automaticWhispers 是上游遗留字段且默认 false，不再参与判断。
     context.ctx.standaloneAi.isReady = () =>
-      !stopped &&
-      !suppressed &&
-      surface?.canShow() &&
-      !paused &&
-      ai.isReady() &&
-      ai.getSettings().automaticWhispers === true
+      !stopped && !suppressed && surface?.canShow() && !paused && ai.isReady()
     /**
      * 为自主任务捕获代次，暂停后恢复也不补发旧队列。
      * @returns {Function} 真正发起每次生成前使用的谓词。
@@ -546,6 +617,23 @@ async function start(options) {
       openTarget: 'standalone',
       petRoute: '/dsh-pet-7340'
     })
+    // CAI: 待办成功落盘后，同一快照同时推给兼容面板窗口和宿主 IPC 订阅方。
+    const todoStore = context.ctx.caiTodoStorage
+    if (todoStore?.subscribe) {
+      disposers.push(
+        todoStore.subscribe((change) => {
+          for (const win of windows.state.windows.values()) {
+            if (!win.isDestroyed()) win.webContents.send('pet:todos-changed', change)
+          }
+          // 宿主回调失败不影响桌宠窗口；它只负责把快照转交给原生待办页。
+          try {
+            options.onTodosChanged?.(change)
+          } catch (error) {
+            console.error('[cai-pet] todo change delivery failed', error)
+          }
+        })
+      )
+    }
     const { createTray } = require(join(helperDir, 'main/tray.js'))
     const { createBridge } = require(join(helperDir, 'main/bridge.js'))
     const transport = createBridge({ isBridge: false, origin, token: security.token })
@@ -689,7 +777,7 @@ async function start(options) {
           input.entry === 'main' ? input.value : { entry: input.entry, pets: input.value.pets }
         )
         if (Buffer.byteLength(body, 'utf8') > 1024 * 1024) throw new Error('伙伴配置过大')
-        validateConfigurationDraft(input, snapshot)
+        validateConfigurationDraft(input, snapshot, editableKeys)
         const response = await fetch(
           origin + '/dsh-pet-7340' + (input.entry === 'main' ? '/config' : '/pet-config'),
           {
@@ -716,6 +804,70 @@ async function start(options) {
             ok: false,
             code: result?.reason || 'save-failed',
             error: result?.message || '伙伴配置保存失败'
+          }
+        return { ok: true, snapshot: await storage.snapshot() }
+      },
+      /**
+       * 用本地快照层覆盖配置；校验读取版本后带 If-Match 写入，供设置页显式恢复。
+       * 快照属于受信任的本地备份，不套用可编辑键白名单，但仍复用同一配置队列与版本校验。
+       * @param {object} input 目标层、恢复层与读取版本。
+       * @returns {Promise<object>} 成功快照或冲突结果。
+       * @throws 参数、服务状态或传输无效时抛错。
+       */
+      async restoreConfiguration(input) {
+        if (stopped) throw new Error('Desktop pet service is stopped')
+        if (
+          !input ||
+          typeof input !== 'object' ||
+          Array.isArray(input) ||
+          typeof input.entry !== 'string' ||
+          !input.entry ||
+          typeof input.revision !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(input.revision) ||
+          !input.value ||
+          typeof input.value !== 'object' ||
+          Array.isArray(input.value)
+        )
+          throw new Error('伙伴配置恢复参数无效，请重新读取后恢复')
+        // 先识别陈旧版本，避免用旧快照覆盖期间的其他写入。
+        const snapshot = await storage.snapshot()
+        if (input.revision !== snapshot.revision)
+          return {
+            ok: false,
+            code: 'conflict',
+            error: '伙伴配置在此期间已被修改，恢复已取消。请重试。',
+            snapshot
+          }
+        const body = JSON.stringify(
+          input.entry === 'main' ? input.value : { entry: input.entry, pets: input.value.pets }
+        )
+        if (Buffer.byteLength(body, 'utf8') > 1024 * 1024) throw new Error('伙伴配置过大')
+        const response = await fetch(
+          origin + '/dsh-pet-7340' + (input.entry === 'main' ? '/config' : '/pet-config'),
+          {
+            method: input.entry === 'main' ? 'PUT' : 'POST',
+            redirect: 'error',
+            headers: {
+              'X-DSH-Pet-Token': security.token,
+              'Content-Type': 'application/json',
+              'If-Match': `"${input.revision}"`
+            },
+            body
+          }
+        )
+        const result = await response.json()
+        if (response.status === 412)
+          return {
+            ok: false,
+            code: 'conflict',
+            error: '伙伴配置在此期间已被修改，恢复已取消。请重试。',
+            snapshot: await storage.snapshot()
+          }
+        if (!response.ok || result?.ok === false)
+          return {
+            ok: false,
+            code: result?.reason || 'restore-failed',
+            error: result?.message || '伙伴配置恢复失败'
           }
         return { ok: true, snapshot: await storage.snapshot() }
       },
@@ -765,4 +917,115 @@ async function start(options) {
     throw error
   }
 }
-module.exports = { start }
+/**
+ * 判断配置文件是否存在；仅 ENOENT 视为缺失，其他读盘错误向上抛出。
+ * @param {string} target 绝对路径。
+ * @returns {Promise<boolean>} 目标是否为已存在的文件。
+ * @throws 权限等非缺失类读盘错误。
+ */
+async function configurationFileExists(target) {
+  try {
+    await stat(target)
+    return true
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return false
+    throw error
+  }
+}
+
+/**
+ * 打开一次性的离线配置存储，读取合并层与写入都复用引擎同一条配置队列。
+ * 启动前不得持有引擎实例，因此每次调用都新建存储并显式排空。
+ * @param {object} options 引擎根与 CAI 隔离数据根。
+ * @param {string} options.root 引擎资源根目录。
+ * @param {string} options.home CAI 隔离数据根。
+ * @returns {Promise<{upstream: object, paths: object, storage: object}>} 可用的上游模块、路径与存储。
+ * @throws 参数无效、资源缺失或配置布局不合法时抛错。
+ */
+async function openOfflineConfigurationStorage(options) {
+  if (!options || typeof options.root !== 'string' || typeof options.home !== 'string')
+    throw new Error('伙伴离线配置参数无效')
+  const upstream = await import(pathToFileURL(join(options.root, 'lib', 'host.mjs')).href)
+  const paths = upstream.configPathsFor(options.root, options.home)
+  const storage = createPetStorage({
+    paths,
+    readConfig: () => upstream.readAllConfig(paths)
+  })
+  return { upstream, paths, storage }
+}
+
+/**
+ * 在引擎创建目录或读取配置之前读取主层快照与用户文件事实。
+ * @param {object} options 引擎根与 CAI 隔离数据根。
+ * @returns {Promise<object>} 用户配置路径、是否存在、稳定版本与合并后的主层。
+ * @throws 存储准备、快照读取或文件探测失败时抛错。
+ */
+async function readUserConfiguration(options) {
+  const { paths, storage } = await openOfflineConfigurationStorage(options)
+  try {
+    // 先执行旧文件名迁移，保证快照与引擎启动时看到的布局一致。
+    await storage.prepare()
+    const snapshot = await storage.snapshot()
+    return {
+      userPath: paths.userFile,
+      userExists: await configurationFileExists(paths.userFile),
+      revision: snapshot.revision,
+      layer: snapshot.config.main
+    }
+  } finally {
+    // 离线存储没有引擎生命周期，读完立即排空队列释放句柄。
+    await storage.idle()
+  }
+}
+
+/**
+ * 在引擎启动前原子写入主配置层，并以读取时的版本拒绝陈旧覆盖。
+ * @param {object} options 写入参数。
+ * @param {string} options.root 引擎资源根目录。
+ * @param {string} options.home CAI 隔离数据根。
+ * @param {object} options.value 完整的显式基线主层。
+ * @param {string} options.expectedRevision 读取快照时获得的版本。
+ * @returns {Promise<object>} 写入后的快照，或版本冲突结果。
+ * @throws 参数无效、存储布局不合法或原子写入失败时抛错。
+ */
+async function writeUserConfiguration(options) {
+  if (
+    !options ||
+    !options.value ||
+    typeof options.value !== 'object' ||
+    Array.isArray(options.value)
+  )
+    throw new Error('伙伴基线层无效')
+  if (!Array.isArray(options.value.pets) || options.value.pets.length === 0)
+    throw new Error('伙伴基线层缺少 pets')
+  const { paths, storage } = await openOfflineConfigurationStorage(options)
+  try {
+    await storage.prepare()
+    // 与 PUT /config 共用同一配置队列：先校验 If-Match，再原子替换用户文件。
+    const result = await storage.runConfigRoute(
+      { method: 'PUT', expectedRevision: options.expectedRevision },
+      async () => {
+        await storage.writeTextAtomic(paths.userFile, `${JSON.stringify(options.value, null, 2)}\n`)
+        return { kind: 'json', status: 200, obj: { ok: true } }
+      }
+    )
+    if (result.status === 412)
+      return {
+        ok: false,
+        code: result.obj?.reason || 'config-revision-conflict',
+        error: result.obj?.message || '配置已被其他入口修改'
+      }
+    return { ok: true, snapshot: await storage.snapshot() }
+  } finally {
+    // 无论成功、冲突还是失败都排空配置队列，避免下次启动前的读取与写竞争。
+    await storage.idle()
+  }
+}
+
+module.exports = {
+  start,
+  validateConfigurationDraft,
+  readonlySettingsScript,
+  readUserConfiguration,
+  writeUserConfiguration
+}
