@@ -4415,6 +4415,30 @@
       "upstreamPath": "README.md",
       "supplemental": true,
       "repositoryPath": "README.md"
+    },
+    {
+      "file": "NOTICE.md",
+      "bytes": 1393,
+      "sha256": "8bbcf81fad211d1f342bc9e7f92f028a81ad716dc4d9b27b75ce1df53e0ec971",
+      "snapshotPath": "NOTICE.md"
+    },
+    {
+      "file": "PATCHES.md",
+      "bytes": 745,
+      "sha256": "a7b05fd8b18a3d38f40b2330544f34571e0545b3f11a2ef9639638e20b3b1f7e",
+      "snapshotPath": "PATCHES.md"
+    },
+    {
+      "file": "UPSTREAM_README.md",
+      "bytes": 28142,
+      "sha256": "0e89ccf8d52a4502cb9e9af18f0b729a16fd2f11622824febf279e6cd8c0cde0",
+      "snapshotPath": "UPSTREAM_README.md"
+    },
+    {
+      "file": "provenance.json",
+      "bytes": 91559,
+      "sha256": "92970caca6c2993f8ac08187f1c5dc8c6c97f1048e71b2df2df10b9ed96a3129",
+      "snapshotPath": "provenance.json"
     }
   ],
   "metadata": [
