@@ -75,7 +75,7 @@ function createEditForm(item) {
   })
   form.addEventListener('submit', async (event) => {
     event.preventDefault()
-    if (await controller.edit(item.id, editDraft.text, editDraft.due, editDraft.dueChanged)) {
+    if (await controller.edit(item.id, editDraft.text, editDraft.due, editDraft.dueChanged, editDraft.baseline)) {
       editDraft = null
       render(controller.state)
     }
@@ -122,7 +122,14 @@ function createRow(item) {
   edit.setAttribute('aria-label', `编辑 ${item.text}`)
   edit.addEventListener('click', () => {
     const due = inputDue(item.dueAt)
-    editDraft = { id: item.id, text: item.text, due, originalDue: due, dueChanged: false }
+    editDraft = {
+      id: item.id,
+      text: item.text,
+      due,
+      originalDue: due,
+      dueChanged: false,
+      baseline: { text: item.text, dueAt: item.dueAt }
+    }
     render(controller.state)
     list.querySelector('.edit-form input[type=text]')?.focus()
   })
@@ -145,6 +152,10 @@ function createRow(item) {
  * @returns {void} 无返回值。
  */
 function render(next) {
+  // 保存编辑焦点与文本光标，广播重建列表后恢复用户正在输入的位置。
+  const active = document.activeElement
+  const focusedField = list.contains(active) && active?.matches('.edit-form input') ? active.type : null
+  const selection = focusedField === 'text' ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null
   state = next
   const remaining = state.items.filter((item) => !item.done).length
   summary.textContent = state.loaded ? `${remaining} 项待完成 · 共 ${state.items.length} 项` : ''
@@ -167,7 +178,20 @@ function render(next) {
       dueAt: null,
       detached: true
     })
+  // 筛选条件变化或其他入口切换完成状态时，编辑中的草稿仍需可见。
+  if (editDraft && !visible.some((item) => item.id === editDraft.id)) {
+    const editing = state.items.find((item) => item.id === editDraft.id)
+    if (editing) visible.unshift(editing)
+  }
   list.replaceChildren(...visible.map(createRow))
+  if (focusedField && !state.busy) {
+    const target = list.querySelector(`.edit-form input[type="${focusedField}"]`)
+    if (target) {
+      target.focus()
+      if (selection && selection[0] !== null && selection[1] !== null)
+        target.setSelectionRange(selection[0], selection[1], selection[2])
+    }
+  }
   if (state.loaded && !state.error && visible.length === 0 && !state.busy)
     status.textContent =
       state.items.length === 0 ? '还没有待办，先记下一件事吧。' : '这个筛选下没有待办。'

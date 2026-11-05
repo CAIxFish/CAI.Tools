@@ -53,7 +53,10 @@ vi.mock('electron', () => ({
     getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1000, height: 800 } })
   }
 }))
-vi.mock('node:fs', () => ({ promises: { stat: m.stat, copyFile: m.copyFile } }))
+vi.mock('node:fs', () => ({
+  constants: { COPYFILE_EXCL: 1 },
+  promises: { stat: m.stat, copyFile: m.copyFile }
+}))
 vi.mock('../../src/main/api/shared/database', () => ({
   default: {
     dbGet: (key: string) => (key === 'desktop-pet-reactions' ? m.reactions : m.data),
@@ -252,7 +255,7 @@ describe('桌面伙伴宿主回归', () => {
     }
   })
 
-  it('恢复冲突时重新读取版本并在重试成功', async () => {
+  it('恢复前固定版本遇到并发更新时拒绝覆盖并保留备份', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-host-retry-'))
     const configDir = path.join(root, 'desktop-pet', 'dsh-pet')
     const userConfig = path.join(configDir, 'main-config.jsonc')
@@ -268,21 +271,28 @@ describe('桌面伙伴宿主回归', () => {
         revision,
         config: { main: { pets: [{ id: 'dsh-pet', display: 'desktop' }] } }
       }))
-      m.runtime.restoreConfiguration.mockImplementation(async () => {
-        // 第一次恢复后再模拟一次并发写入，使重读版本变为 r2。
-        if (revision === 'r1') {
-          revision = 'r2'
-          return { ok: false, code: 'conflict', error: '已被修改' }
-        }
-        return { ok: true, snapshot: { revision: 'r3', config: { main: {} } } }
+      m.runtime.restoreConfiguration.mockImplementation(async (input: any) => {
+        // 模拟另一设置入口在恢复确认期间先写入新版本；旧版本条件写必须被拒绝。
+        expect(input.revision).toBe('r1')
+        revision = 'r2'
+        await fs.writeFile(userConfig, '{"pets":[{"id":"concurrent"}]}')
+        return { ok: false, code: 'conflict', error: '伙伴配置在此期间已被修改，恢复已取消。请重试。' }
       })
       const h = await host()
       await h.init()
-      const result = await h.restoreCompanionSnapshot(snapshot)
-      // 第一次用读取版本 r1 冲突后，第二次必须以重读的 r2 重试。
+      await expect(h.restoreCompanionSnapshot(snapshot)).rejects.toThrow('恢复已取消')
+      // 只提交一次旧版本条件写，不能重读 r2 后把用户刚写入的内容覆盖掉。
+      expect(m.runtime.restoreConfiguration).toHaveBeenCalledOnce()
       expect(m.runtime.restoreConfiguration.mock.calls[0][0].revision).toBe('r1')
-      expect(m.runtime.restoreConfiguration.mock.calls[1][0].revision).toBe('r2')
-      expect(result.backupPath).toBeTruthy()
+      expect(await fs.readFile(userConfig, 'utf8')).toBe('{"pets":[{"id":"concurrent"}]}')
+      const backups = (await fs.readdir(configDir)).filter((name) => name.startsWith('main-config.jsonc.bak-'))
+      expect(backups.length).toBeGreaterThan(1)
+      expect(
+        await fs.readFile(
+          path.join(configDir, backups.find((name) => name !== snapshot)!),
+          'utf8'
+        )
+      ).toBe('{"pets":[{"id":"current"}]}')
       expect(await fs.readFile(path.join(configDir, snapshot), 'utf8')).toBe(
         '{"pets":[{"id":"old"}]}'
       )
@@ -293,7 +303,7 @@ describe('桌面伙伴宿主回归', () => {
     }
   })
 
-  it('连续三次冲突拒绝恢复并保留源快照与恢复前备份', async () => {
+  it('首次条件写冲突即拒绝恢复并保留源快照与恢复前备份', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-host-conflict-'))
     const configDir = path.join(root, 'desktop-pet', 'dsh-pet')
     const userConfig = path.join(configDir, 'main-config.jsonc')
@@ -316,7 +326,7 @@ describe('桌面伙伴宿主回归', () => {
       const h = await host()
       await h.init()
       await expect(h.restoreCompanionSnapshot(snapshot)).rejects.toThrow('恢复已取消')
-      expect(m.runtime.restoreConfiguration).toHaveBeenCalledTimes(3)
+      expect(m.runtime.restoreConfiguration).toHaveBeenCalledOnce()
       // 拒绝后配置保持原样，源快照与恢复前备份均未被删除。
       expect(await fs.readFile(userConfig, 'utf8')).toBe('{"pets":[{"id":"current"}]}')
       expect(await fs.readFile(path.join(configDir, snapshot), 'utf8')).toBe(

@@ -5,7 +5,6 @@ import { getZToolsRoot } from '../appData/appDataPaths'
 import { isDevelopmentRuntime } from '../runtimeMode'
 import { DshPetSpeechService } from './dshPetSpeechService'
 import { createDshPetModelService } from './dshPetModelService'
-import { archiveStandaloneAiSettings } from './standaloneAiArchive'
 import type {
   CompanionConfigLayer,
   CompanionConfigurationInput,
@@ -220,8 +219,7 @@ export class DshPetRuntime {
         try {
           const runtime = this.loadRuntime()
           const home = this.runtimeLayout().home
-          // 引擎启动前归档旧独立 AI 配置：成功即改名只读，失败保持原文件并记录原因。
-          await archiveStandaloneAiSettings(home)
+          // 旧模型尚未显式迁入时保留原配置，交由上游安全读取并继续使用。
           const instance = await runtime.start({
             root: this.runtimeLayout().root,
             home,

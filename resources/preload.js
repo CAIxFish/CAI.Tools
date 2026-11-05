@@ -395,10 +395,11 @@ window.ztools = {
      * 更新指定待办。
      * @param {string} id 待办标识。
      * @param {object} patch 更新字段。
+     * @param {object} [expected] 编辑开始时的正文和时间。
      * @returns {Promise<object>} 更新后的待办。
      */
-    update: (id, patch) =>
-      electron.ipcRenderer.invoke('companion-todos:update', id, toIpcCloneable(patch)),
+    update: (id, patch, expected) =>
+      electron.ipcRenderer.invoke('companion-todos:update', id, toIpcCloneable(patch), toIpcCloneable(expected)),
     /**
      * 删除指定待办。
      * @param {string} id 待办标识。

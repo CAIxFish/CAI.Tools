@@ -183,3 +183,76 @@ test('a broadcast arriving before the create response does not duplicate the row
   assert.equal(await controller.create('新事项', ''), true)
   assert.deepEqual(controller.state.items.map((item) => item.id).sort(), ['one', 'two'])
 })
+
+test('a late update response cannot replace a newer broadcast', async () => {
+  const api = fixture()
+  const wait = barrier()
+  api.update = async () => {
+    await wait.promise
+    return { id: 'one', text: '原始待办', dueAt: null, done: true }
+  }
+  const controller = createTodoController(api, () => {})
+  await controller.load()
+  const pending = controller.update('one', true)
+  api.items[0] = { id: 'one', text: '其他入口的新正文', dueAt: null, done: true }
+  controller.applySnapshot(api.items.map((item) => ({ ...item })))
+  wait.release()
+  assert.equal(await pending, true)
+  assert.equal(controller.state.items[0].text, '其他入口的新正文')
+})
+
+test('a delayed list response cannot replace a later broadcast', async () => {
+  const api = fixture()
+  const wait = barrier()
+  api.list = async () => {
+    await wait.promise
+    return [{ id: 'one', text: '旧正文', dueAt: null, done: false }]
+  }
+  const controller = createTodoController(api, () => {})
+  const pending = controller.load()
+  controller.applySnapshot([{ id: 'one', text: '新正文', dueAt: null, done: false }])
+  wait.release()
+  assert.equal(await pending, true)
+  assert.equal(controller.state.items[0].text, '新正文')
+})
+
+test('editing rejects a changed record and keeps the user draft', async () => {
+  const api = fixture()
+  const controller = createTodoController(api, () => {})
+  await controller.load()
+  const baseline = { text: '原始待办', dueAt: null }
+  api.items[0].text = '其他入口的修改'
+  assert.equal(await controller.edit('one', '原始待办', '2026-12-03T14:25', true, baseline), false)
+  assert.equal(api.items[0].text, '其他入口的修改')
+  assert.match(controller.state.error, /其他入口修改/)
+})
+
+test('editing only the due time does not write unchanged text', async () => {
+  const api = fixture()
+  const originalUpdate = api.update
+  let savedPatch
+  api.update = async (id, patch) => {
+    savedPatch = patch
+    return originalUpdate(id, patch)
+  }
+  const controller = createTodoController(api, () => {})
+  await controller.load()
+  assert.equal(await controller.edit('one', '原始待办', '2026-12-03T14:25', true, {
+    text: '原始待办', dueAt: null
+  }), true)
+  assert.deepEqual(savedPatch, { dueAt: new Date('2026-12-03T14:25').getTime() })
+})
+
+test('refresh failure after a completed write does not report that the write failed', async () => {
+  const api = fixture()
+  const controller = createTodoController(api, () => {})
+  await controller.load()
+  api.create = async (input) => {
+    const item = { ...input, id: 'two', done: false }
+    controller.applySnapshot([item])
+    api.list = async () => { throw new Error('offline') }
+    return item
+  }
+  assert.equal(await controller.create('已保存', ''), true)
+  assert.match(controller.state.error, /已保存.*刷新失败/)
+})

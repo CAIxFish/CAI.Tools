@@ -195,7 +195,7 @@ test('完整桌宠菜单保留日常入口且旧文字聊天面板已移除', /*
 })
 
 test('旧兼容设置页在 CAI 下只读且不泄露旧密钥', /**
- * 验证独立 AI 配置归档、只读引导与保存请求拒绝。
+ * 验证旧独立 AI 配置保持原样、只读引导与保存请求拒绝。
  * @param fixtures Playwright 测试夹具。
  * @returns 验证完成的 Promise。
  */ async ({}, testInfo) => {
@@ -204,18 +204,17 @@ test('旧兼容设置页在 CAI 下只读且不泄露旧密钥', /**
   const legacyFile = path.join(legacyHome, 'standalone-ai.json')
   let app: ElectronApplication | undefined
   try {
-    // 先放一份带明文密钥的旧独立配置，迁移必须改名且页面不得展示该值。
+    // 准备旧格式配置并留存原始字节，启动只读兼容页不得迁移或重写该文件。
     await fs.mkdir(legacyHome, { recursive: true })
-    await fs.writeFile(
-      legacyFile,
+    const legacyBytes = Buffer.from(
       JSON.stringify({
         protocol: 'openai-compatible',
         baseUrl: 'https://legacy.example/v1',
         model: 'legacy-model',
         apiKey: 'e2e-legacy-secret'
-      }),
-      'utf8'
+      })
     )
+    await fs.writeFile(legacyFile, legacyBytes)
     app = await launch(dataRoot)
     const main = await pageFor(app, 'index.html')
     await main.locator('.search-input').fill('通用设置')
@@ -229,25 +228,10 @@ test('旧兼容设置页在 CAI 下只读且不泄露旧密钥', /**
         () => settings(app, 'document.body.innerText')
       )
       .toContain('桌面伙伴')
-    // 启动伙伴服务即触发归档；这里不需要宠物窗口，只验证数据与只读页。
+    // 启动伙伴服务后旧配置仍须保留，且不能创建已归档副本。
     await settings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
-    await expect
-      .poll(
-        /**
-         * 等待引擎启动时完成归档改名。
-         * @returns 原文件是否已消失。
-         */
-        async () => {
-          try {
-            await fs.stat(legacyFile)
-            return false
-          } catch {
-            return true
-          }
-        }
-      )
-      .toBe(true)
-    expect(await fs.readFile(legacyFile + '.migrated', 'utf8')).toContain('legacy-model')
+    expect(await fs.readFile(legacyFile)).toEqual(legacyBytes)
+    await expect(fs.stat(legacyFile + '.migrated')).rejects.toMatchObject({ code: 'ENOENT' })
 
     await settings(app, 'window.ztools.internal.openFullPetSettings()')
     const compatibility = await pageFor(app, '/standalone-ai/')

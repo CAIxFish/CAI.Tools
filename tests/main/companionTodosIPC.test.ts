@@ -94,8 +94,15 @@ describe('伙伴待办 IPC', () => {
     ).resolves.toEqual({ id: 'x' })
     expect(mocks.create).toHaveBeenCalledWith({ text: '准备报告', dueAt: null })
     await expect(
-      mocks.handlers.get('companion-todos:update')!(event, 'x', { done: true })
+      mocks.handlers.get('companion-todos:update')!(event, 'x', { done: true }, {
+        text: '  原有任务  ',
+        dueAt: 1735689600000
+      })
     ).resolves.toEqual({ id: 'x', done: true })
+    expect(mocks.update).toHaveBeenCalledWith('x', {
+      done: true,
+      expected: { text: '原有任务', dueAt: 1735689600000 }
+    })
     await expect(mocks.handlers.get('companion-todos:remove')!(event, 'x')).resolves.toBe(true)
   })
   it('拒绝非法字段、路径及日期，不触发后台请求', async () => {
@@ -112,6 +119,20 @@ describe('伙伴待办 IPC', () => {
       await expect(create(event, input)).rejects.toThrow()
     for (const patch of [{}, { done: 'true' }, { text: 'x', id: 'other' }])
       await expect(update(event, 'x', patch)).rejects.toThrow()
+    for (const expected of [
+      null,
+      [],
+      {},
+      { text: 'x' },
+      { dueAt: null },
+      { text: 'x', dueAt: null, id: 'other' },
+      { text: '', dueAt: null },
+      { text: 'x'.repeat(201), dueAt: null },
+      { text: 'x', dueAt: Number.NaN },
+      { text: 'x', dueAt: Number.POSITIVE_INFINITY },
+      { text: 'x', dueAt: '2026-01-01' }
+    ])
+      await expect(update(event, 'x', { done: true }, expected)).rejects.toThrow()
     await expect(remove(event, '../todos')).rejects.toThrow()
     expect(mocks.create).not.toHaveBeenCalled()
     expect(mocks.update).not.toHaveBeenCalled()
@@ -124,5 +145,23 @@ describe('伙伴待办 IPC', () => {
       .mockResolvedValueOnce({ ok: true, todos: null })
     await expect(mocks.handlers.get('companion-todos:list')!(event)).rejects.toThrow('待办读写失败')
     await expect(mocks.handlers.get('companion-todos:list')!(event)).rejects.toThrow('响应无效')
+  })
+  it('条件更新冲突作为失败返回页面，不解包为成功', async () => {
+    const event = setup()
+    mocks.update.mockResolvedValue({
+      ok: false,
+      message: '待办已发生变化，请刷新后重试。'
+    })
+    await expect(
+      mocks.handlers.get('companion-todos:update')!(event, 'x', { text: '新内容' }, {
+        text: '旧内容',
+        dueAt: null
+      })
+    ).rejects.toThrow('待办已发生变化，请刷新后重试。')
+    expect(mocks.update).toHaveBeenCalledOnce()
+    expect(mocks.update).toHaveBeenCalledWith('x', {
+      text: '新内容',
+      expected: { text: '旧内容', dueAt: null }
+    })
   })
 })

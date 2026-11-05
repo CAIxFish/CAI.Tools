@@ -92,6 +92,31 @@ describe('桌面伙伴配置快照', () => {
     expect(await readFile(path.join(directory, name), 'utf8')).toContain('"pets"')
   })
 
+  it('同毫秒并发恢复创建独立备份且序号备份可列出', async () => {
+    const { userConfig, directory } = await workspace()
+    const first = snapshotName('bak', '2026-11-04T04-00-00-000Z')
+    const second = snapshotName('pending', '2026-11-04T03-00-00-000Z')
+    await writeFile(path.join(directory, first), '{"pets":[{"id":"first"}]}')
+    await writeFile(path.join(directory, second), '{"pets":[{"id":"second"}]}')
+    await writeFile(userConfig, '{"pets":[{"id":"current"}]}')
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 10, 4, 14, 30))
+
+    const [one, two] = await Promise.all([
+      restoreCompanionSnapshot(userConfig, first, async () => undefined),
+      restoreCompanionSnapshot(userConfig, second, async () => undefined)
+    ])
+
+    expect(one.backupPath).toBeTruthy()
+    expect(two.backupPath).toBeTruthy()
+    expect(one.backupPath).not.toBe(two.backupPath)
+    expect(await readFile(one.backupPath!, 'utf8')).toBe('{"pets":[{"id":"current"}]}')
+    expect(await readFile(two.backupPath!, 'utf8')).toBe('{"pets":[{"id":"current"}]}')
+    const listed = await listCompanionSnapshots(userConfig)
+    expect(listed.map((entry) => entry.name)).toContain(path.basename(one.backupPath!))
+    expect(listed.map((entry) => entry.name)).toContain(path.basename(two.backupPath!))
+    expect(listed.some((entry) => /\.bak-.*-[1-9]\d*$/.test(entry.name))).toBe(true)
+  })
+
   it('恢复写入失败时保留源快照与新备份，且不改动当前层', async () => {
     const { userConfig, directory } = await workspace()
     const name = snapshotName('pending', '2026-11-04T08-00-00-000Z')

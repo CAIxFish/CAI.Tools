@@ -774,30 +774,25 @@ class FloatingBallManager {
    */
   public async restoreCompanionSnapshot(name: string): Promise<CompanionSnapshotRestoreResult> {
     await this.prepareService()
+    // 在备份前固定配置版本；期间任何入口写入都必须使恢复失败。
+    const original = await this.fullPet.getConfiguration()
     return restoreSnapshotFile(
       companionUserConfigPath(getZToolsRoot()),
       name,
       /**
-       * 读取最新版本后带 If-Match 恢复；冲突时重新读取重算，最多 3 次。
+       * 用备份前版本执行条件恢复，冲突时保留其他入口的修改。
        * @param layer 快照解析出的用户层。
        * @returns 写入完成后的 Promise。
-       * @throws 非冲突失败或三次冲突后抛错，源快照与恢复前备份保留。
+       * @throws 冲突或写入失败时抛错，源快照与恢复前备份保留。
        */
       async (layer) => {
-        let lastError = '伙伴配置在此期间被修改，恢复已取消。请重试。'
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          const snapshot = await this.fullPet.getConfiguration()
-          const result = await this.fullPet.restoreConfiguration({
-            revision: snapshot.revision,
-            entry: 'main',
-            value: layer
-          })
-          if (result.ok) return
-          // 仅版本冲突可重新读取；其他失败立即中止，避免重复写入。
-          if (result.code !== 'conflict') throw new Error(result.error)
-          lastError = result.error
-        }
-        throw new Error(lastError)
+        const result = await this.fullPet.restoreConfiguration({
+          revision: original.revision,
+          entry: 'main',
+          value: layer
+        })
+        // 不重读并覆盖新版本；用户需重新确认恢复操作。
+        if (!result.ok) throw new Error(result.error)
       }
     )
   }

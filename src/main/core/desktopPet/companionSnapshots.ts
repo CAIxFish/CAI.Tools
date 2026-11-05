@@ -1,6 +1,6 @@
 import { copyFile, lstat, readdir, readFile, unlink } from 'node:fs/promises'
 import path from 'node:path'
-import type { Stats } from 'node:fs'
+import { constants, type Stats } from 'node:fs'
 
 /** 主配置快照的文件类型：迁移前备份或校验失败现场。 */
 export type CompanionSnapshotKind = 'backup' | 'pending'
@@ -177,22 +177,19 @@ async function backupCurrentLayer(userConfigPath: string): Promise<string | null
     throw error
   }
   if (!info.isFile()) throw new Error('当前伙伴配置不是普通文件')
-  const stamp = isoFileStamp(Date.now())
-  let candidate = `${userConfigPath}.bak-${stamp}`
-  // 同一毫秒重入时追加序号，绝不覆盖已有备份。
-  let suffix = 0
-  while (true) {
+  const base = `${userConfigPath}.bak-${isoFileStamp(Date.now())}`
+  // 用独占创建解决检查与复制之间的并发竞态。
+  for (let suffix = 0; ; suffix += 1) {
+    const candidate = suffix ? `${base}-${suffix}` : base
     try {
-      await lstat(candidate)
-      suffix += 1
-      candidate = `${userConfigPath}.bak-${isoFileStamp(Date.now())}-${suffix}`
+      await copyFile(userConfigPath, candidate, constants.COPYFILE_EXCL)
+      return candidate
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') break
+      // 仅名字已被占用时尝试下一个后缀，其他错误立即中止恢复。
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue
       throw error
     }
   }
-  await copyFile(userConfigPath, candidate)
-  return candidate
 }
 
 /**
@@ -207,7 +204,7 @@ function parseSnapshotName(
 ): { kind: CompanionSnapshotKind; capturedAt: number | null } | null {
   if (typeof name !== 'string' || typeof base !== 'string') return null
   const match = new RegExp(
-    `^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.(bak|pending)-(\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z)$`
+    `^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.(bak|pending)-(\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z)(?:-[1-9]\\d*)?$`
   ).exec(name)
   if (!match) return null
   return {

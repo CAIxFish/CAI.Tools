@@ -221,12 +221,23 @@ export function registerCompanionTodosIPC(
      * @param event 当前 IPC 请求。
      * @param id 待办标识。
      * @param patch 更新字段。
+     * @param expected 可选的编辑基线；由存储队列原子比较。
      * @returns 更新后的待办。
      * @throws 授权、校验或保存失败时抛错。
-     */ async (event, id: unknown, patch: unknown) => {
+     */ async (event, id: unknown, patch: unknown, expected: unknown) => {
       authorize(event)
+      const checked = todoInput(patch, false)
+      if (expected !== undefined) {
+        if (
+          !expected || typeof expected !== 'object' || Array.isArray(expected) ||
+          Object.keys(expected).length !== 2 ||
+          !Object.hasOwn(expected, 'text') || !Object.hasOwn(expected, 'dueAt')
+        ) throw new Error('待办编辑基线无效，请重新打开。')
+        // 复用同一字段校验，禁止通过条件携带额外数据。
+        Object.assign(checked, { expected: todoInput(expected, true) })
+      }
       return unwrap(
-        await floatingBallManager.updateCompanionTodo(todoId(id), todoInput(patch, false)),
+        await floatingBallManager.updateCompanionTodo(todoId(id), checked),
         'todo'
       )
     }

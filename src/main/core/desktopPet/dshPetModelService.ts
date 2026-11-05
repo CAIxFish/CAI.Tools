@@ -136,6 +136,32 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 /**
+ * 仅返回旧设置的公开字段，避免异常门面把凭据传给页面。
+ * @param input 旧门面返回的设置。
+ * @returns 不含凭据的设置对象。
+ */
+function legacyPublicSettings(input: unknown): Record<string, unknown> {
+  const settings = record(input)
+  // 仅复制确定公开的字段，不继承未知属性。
+  return Object.fromEntries(
+    [
+      'protocol',
+      'baseUrl',
+      'model',
+      'balanceProvider',
+      'automaticWhispers',
+      'whisperIntervalSec',
+      'maxTokens',
+      'timeoutMs',
+      'hasKey',
+      'enabled'
+    ]
+      .filter((key) => Object.hasOwn(settings, key))
+      .map((key) => [key, settings[key]])
+  )
+}
+
+/**
  * 转换有限文本及可信附件引用，不允许模型请求读取页面指定的文件路径。
  * @param raw 上游请求。
  * @param imagePath 仅由主进程提供的附件 ID 解析器。
@@ -212,7 +238,7 @@ async function messagesFor(
 }
 
 /**
- * 包装独立模型服务：CAI 已配置时优先 CAI，独立配置仅作只读回退。
+ * 包装模型服务：保留有效的旧独立选择，显式 CAI 选择始终可用。
  * @param options 独立模型服务及可信附件解析器。
  * @returns 与上游独立 AI 门面兼容的服务；CAI 凭据始终留在主进程。
  */
@@ -221,6 +247,21 @@ export function createDshPetModelService(options: DshPetModelServiceOptions): Ds
   let disposed = false
   let active: AbortController | undefined
   let requests: number[] = []
+
+  /**
+   * 判断旧配置是否有用户绑定，不把临时暂停误认为用户选择了 CAI。
+   * @returns 旧设置包含模型、地址或已保存凭据时为 true。
+   */
+  function hasLegacyBinding(): boolean {
+    if (disposed) return false
+    const settings = record(fallback.getSettings())
+    // 仅查看已脱敏公开字段，空默认配置仍可使用 CAI。
+    return (
+      (typeof settings.model === 'string' && settings.model.trim().length > 0) ||
+      (typeof settings.baseUrl === 'string' && settings.baseUrl.trim().length > 0) ||
+      settings.hasKey === true
+    )
+  }
 
   /**
    * 读取具备本机密钥的 CAI 模型，不向外返回供应商对象。
@@ -443,15 +484,13 @@ export function createDshPetModelService(options: DshPetModelServiceOptions): Ds
 
   return {
     /**
-     * CAI 已配置时优先 CAI，否则只读回退到独立配置。
+     * 有旧配置绑定时保留原选择，否则使用 CAI 默认模型。
      * @returns 当前模型身份，不包含凭据。
      */
     currentSelection() {
+      if (hasLegacyBinding()) return fallback.currentSelection()
       const cai = caiSelection()
-      if (cai) return { provider: CAI_PROVIDER, model: cai.ref }
-      return !disposed && fallback.isReady()
-        ? fallback.currentSelection()
-        : { provider: CAI_PROVIDER, model: '' }
+      return { provider: CAI_PROVIDER, model: cai?.ref ?? '' }
     },
     /**
      * 合并独立服务商与 CAI 虚拟服务商。
@@ -491,9 +530,11 @@ export function createDshPetModelService(options: DshPetModelServiceOptions): Ds
      */
     async resolveModelInfo(provider?: string, model?: string, signal?: AbortSignal) {
       if (disposed || signal?.aborted) return undefined
-      // 显式独立供应商或 CAI 未配置时才读取回退元数据，避免回退信息掩盖 CAI 首选。
+      // 无显式供应商时按当前旧模型选择解析，显式 CAI 不受影响。
       if (provider && provider !== CAI_PROVIDER)
         return fallback.resolveModelInfo(provider, model, signal)
+      if (!provider && hasLegacyBinding())
+        return fallback.resolveModelInfo(undefined, model, signal)
       const cai = caiSelection()
       if (!provider && !cai) return fallback.resolveModelInfo(undefined, model, signal)
       if (provider && !cai) return undefined
@@ -516,9 +557,8 @@ export function createDshPetModelService(options: DshPetModelServiceOptions): Ds
      */
     stream(input: unknown) {
       const provider = record(input).provider
-      const cai = caiSelection()
-      // 未显式指定供应商时遵循 CAI 优先；两条通道都不可用时交给 CAI 报明确错误。
-      if (provider === CAI_PROVIDER || (!provider && (cai || !fallback.isReady())))
+      // 旧绑定即使暂时不可用也不得切换；显式 CAI 选择仍可使用。
+      if (provider === CAI_PROVIDER || (!provider && !hasLegacyBinding()))
         return caiStream(input)
       const messages = record(input).messages
       if (
@@ -568,14 +608,15 @@ export function createDshPetModelService(options: DshPetModelServiceOptions): Ds
       return fallback.stream(input)
     },
     /**
-     * 以 CAI 首选模型投影为设置视图；CAI 未配置时只读回退独立设置。
+     * 按默认选择返回脱敏设置，不把独立凭据传给页面。
      * @returns 脱敏设置，不含任何密钥。
      */
     getSettings() {
+      if (hasLegacyBinding()) return legacyPublicSettings(fallback.getSettings())
       const cai = caiSelection()
-      if (cai) return caiPublicSettings(cai.provider, cai.model)
-      // 回退分支只读取独立设置，密钥仍由独立门面留在设备库。
-      return fallback.getSettings()
+      return cai
+        ? caiPublicSettings(cai.provider, cai.model)
+        : legacyPublicSettings(fallback.getSettings())
     },
     /**
      * 旧设置页在 CAI 下只读：保存一律拒绝，绝不改写 CAI 全局模型顺序。
@@ -603,17 +644,21 @@ export function createDshPetModelService(options: DshPetModelServiceOptions): Ds
       return fallback.discoverModels(input)
     },
     /**
-     * 查询余额仍由旧独立服务执行，CAI 模型暂无等价余额端点。
-     * @returns 原服务的余额结果。
+     * 旧模型使用原余额服务；CAI 模型没有手动查询适配时明确报告不支持。
+     * @returns 余额查询结果或不支持结果。
      */
     queryBalance() {
-      return fallback.queryBalance()
+      // 不要用旧账户余额冒充当前 CAI 模型的余额。
+      return !disposed && fallback.isReady()
+        ? fallback.queryBalance()
+        : Promise.resolve({ ok: false, provider: '', reason: 'unsupported' })
     },
     /**
      * 余额凭据跟随当前选中的 provider，避免 CAI 模型被误判为缺凭据。
      * @returns 余额服务商及其凭据；映射不到时为空值，轮询直接跳过。
      */
     balanceAuth() {
+      if (hasLegacyBinding()) return fallback.balanceAuth()
       const cai = caiSelection()
       if (cai) {
         const provider = balanceProviderFor(cai.provider)

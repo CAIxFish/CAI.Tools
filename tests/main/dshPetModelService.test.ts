@@ -206,17 +206,11 @@ describe('完整桌宠的 CAI 模型桥接' /**
     }
   )
 
-  it('CAI 已配置时优先 CAI，独立配置仅作只读回退' /**
+  it('没有旧配置绑定时使用 CAI 模型' /**
    * 提供隔离测试所需的行为或验证结果。
    * @returns 当前步骤的执行结果。
    */, async () => {
     const upstream = fallback()
-    upstream.isReady.mockReturnValue(true)
-    upstream.getSettings.mockReturnValue({
-      hasKey: true,
-      model: 'independent-model',
-      baseUrl: 'https://independent.example'
-    })
     const service = createDshPetModelService({ fallback: upstream })
     expect(service.currentSelection()).toEqual({ provider: 'cai', model: 'ref-main' })
     // 未显式指定供应商时同样必须走 CAI，否则会静默忽略已配置的 CAI 模型。
@@ -241,6 +235,71 @@ describe('完整桌宠的 CAI 模型桥接' /**
     expect(upstream.dispose).toHaveBeenCalledOnce()
   })
 
+  it('旧模型仍可用时保留默认选择，显式 CAI 选择可独立调用且不暴露旧密钥', async () => {
+    const upstream = fallback()
+    upstream.isReady.mockReturnValue(true)
+    upstream.getSettings.mockReturnValue({
+      model: 'independent-model',
+      hasKey: true,
+      baseUrl: 'https://independent.example',
+      apiKey: 'legacy-plain-secret'
+    })
+    upstream.balanceAuth.mockReturnValue({ provider: 'deepseek-official', apiKey: 'legacy-key' })
+    const service = createDshPetModelService({ fallback: upstream })
+    expect(service.currentSelection()).toEqual({ provider: 'standalone', model: 'independent-model' })
+    expect(await service.resolveModelInfo()).toEqual({ id: 'independent-model' })
+    expect(await collect(service.stream({ messages: [] }))).toBe('independent')
+    expect(await collect(service.stream({ provider: 'cai', model: 'ref-main', messages: [] }))).toBe('最终正文')
+    expect(service.balanceAuth()).toEqual({ provider: 'deepseek-official', apiKey: 'legacy-key' })
+    expect(service.getSettings()).toMatchObject({ model: 'independent-model', hasKey: true })
+    expect(JSON.stringify(service.getSettings())).not.toContain('legacy-plain-secret')
+    service.dispose()
+  })
+
+  it('旧绑定暂停时不静默切换到 CAI，显式 CAI 选择仍可调用', async () => {
+    const upstream = fallback()
+    upstream.getSettings.mockReturnValue({
+      model: 'independent-model',
+      hasKey: true,
+      baseUrl: 'https://independent.example'
+    })
+    // 上游暂停时 currentSelection 会清空 model，stream 明确报告不可用。
+    upstream.isReady.mockReturnValue(false)
+    upstream.currentSelection.mockReturnValue({ provider: 'standalone', model: '' })
+    upstream.stream.mockImplementation(() => ({
+      async *[Symbol.asyncIterator]() {
+        throw new Error('Standalone AI is not ready')
+      }
+    }))
+    upstream.resolveModelInfo.mockResolvedValue(undefined)
+    const service = createDshPetModelService({ fallback: upstream })
+    expect(service.currentSelection()).toEqual({ provider: 'standalone', model: '' })
+    expect(await service.resolveModelInfo()).toBeUndefined()
+    await expect(collect(service.stream({ messages: [] }))).rejects.toThrow('not ready')
+    expect(mocks.stream).not.toHaveBeenCalled()
+    expect(await collect(service.stream({ provider: 'cai', model: 'ref-main', messages: [] }))).toBe('最终正文')
+    expect(service.getSettings()).toMatchObject({ model: 'independent-model', hasKey: true })
+    service.dispose()
+  })
+
+  it('CAI 模型未配置旧账户时不通过旧账户手动查询余额', async () => {
+    const upstream = fallback()
+    upstream.isReady.mockReturnValue(false)
+    upstream.balanceAuth.mockReturnValue({ provider: 'legacy-provider', apiKey: 'legacy-secret' })
+    const service = createDshPetModelService({ fallback: upstream })
+
+    await expect(service.queryBalance()).resolves.toMatchObject({
+      ok: false,
+      provider: '',
+      reason: 'unsupported'
+    })
+    expect(upstream.queryBalance).not.toHaveBeenCalled()
+    expect(service.balanceAuth()).toEqual({
+      provider: 'deepseek-official',
+      apiKey: 'secret-device-key'
+    })
+  })
+
   it('CAI 未配置时只读回退独立模型，不回写独立设置' /**
    * 提供隔离测试所需的行为或验证结果。
    * @returns 当前步骤的执行结果。
@@ -262,7 +321,7 @@ describe('完整桌宠的 CAI 模型桥接' /**
       model: 'independent-model'
     })
     expect(await collect(service.stream({ messages: [] }))).toBe('independent')
-    expect(service.getSettings()).toBe(settings)
+    expect(service.getSettings()).toEqual(settings)
     expect(service.balanceAuth()).toEqual({ provider: 'deepseek-official', apiKey: 'fallback-key' })
     expect(upstream.saveSettings).not.toHaveBeenCalled()
     service.dispose()
@@ -315,12 +374,12 @@ describe('完整桌宠的 CAI 模型桥接' /**
     service.dispose()
   })
 
-  it('旧页视图只来自 CAI 脱敏投影，不回退读取独立明文密钥' /**
+  it('旧页视图保留旧模型但不暴露独立明文密钥' /**
    * 提供隔离测试所需的行为或验证结果。
    * @returns 当前步骤的执行结果。
    */, async () => {
     const upstream = fallback()
-    // 模拟旧独立配置中仍留着明文凭据；CAI 已配置时绝不能再把它展示给页面。
+    // 即使异常门面返回明文凭据，也不能将其展示给页面。
     upstream.getSettings.mockReturnValue({
       hasKey: true,
       model: 'legacy-model',
@@ -329,10 +388,10 @@ describe('完整桌宠的 CAI 模型桥接' /**
     })
     const service = createDshPetModelService({ fallback: upstream })
     const settings = service.getSettings()
-    expect(settings).toMatchObject({ model: 'remote-main', hasKey: true })
+    expect(settings).toMatchObject({ model: 'legacy-model', hasKey: true })
     expect(JSON.stringify(settings)).not.toContain('legacy-plain-secret')
     expect(settings).not.toHaveProperty('apiKey')
-    expect(upstream.getSettings).not.toHaveBeenCalled()
+    expect(upstream.getSettings).toHaveBeenCalled()
     service.dispose()
   })
 

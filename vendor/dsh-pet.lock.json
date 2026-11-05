@@ -4450,8 +4450,8 @@
     {
       "file": "patches/dsh-pet/PATCHES.md",
       "artifactName": "PATCHES.md",
-      "sha256": "6a2e2bfd56338738e80df325c613a7fb2d9856cba4667718546420078e17f425",
-      "bytes": 2895
+      "sha256": "0bb9e02e2a6ccc4e0526ac29c5c580c660315391ebee1a11bf7f85a0bf2861d4",
+      "bytes": 3153
     },
     {
       "file": "patches/dsh-pet/provenance.json",
@@ -4495,6 +4495,10 @@
     {
       "file": "patches/dsh-pet/0009-todo-change-broadcast.patch",
       "sha256": "6a029b3d08c13440caa74869f5f10aa495108da71afb94d351bc16a707409a00"
+    },
+    {
+      "file": "patches/dsh-pet/0010-conditional-todo-update.patch",
+      "sha256": "3f053c48bbe2fbee33907de48bbedbbfb5a8b1a0f3ecfc89bacaf3be57513f0f"
     }
   ],
   "patchedFiles": [
@@ -4570,8 +4574,8 @@
     },
     {
       "file": "src/host/todo/store.ts",
-      "bytes": 13568,
-      "sha256": "784afe0fae91d54aee9e97b2db1fb07b1c41b67a48af26fde49951cac1e6eaf0"
+      "bytes": 15392,
+      "sha256": "55b9f9de190f6a45bd4f0bebd57035eca350de300f4c543ec1cf8927dd05721a"
     },
     {
       "file": "src/host/index.ts",
@@ -4587,6 +4591,16 @@
       "file": "src/shared/todo/panel.ts",
       "bytes": 7370,
       "sha256": "b7893ae2da923296fd427b866fcd36810c3daf6f66f168fd57d7d6e868900cbb"
+    },
+    {
+      "file": "src/host/routes/todos.ts",
+      "bytes": 5114,
+      "sha256": "964b78be815b2290bedc935eb26d409f4d6be9eca5f5c8846e85c4f491b8d7bc"
+    },
+    {
+      "file": "src/host/routes/result.ts",
+      "bytes": 3935,
+      "sha256": "8039f0ca87ad27eb52af823e811f800e098054b834b883d97bdfe2c6aa78ef00"
     }
   ]
 }
