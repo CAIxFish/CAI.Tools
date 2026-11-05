@@ -8,3 +8,4 @@ allowBuilds:
   msgpackr-extract: true
   uiohook-napi: true
   less: true
+  electron-winstaller: false
