@@ -441,6 +441,7 @@ declare global {
         setGameMode: (v: boolean) => Promise<void>
         setIgnoreHotkeysOnFullscreen: (v: boolean) => Promise<void>
         setFloatingBallEnabled: (enabled: boolean) => Promise<{ success: boolean }>
+        getFloatingBallEnabled: () => Promise<boolean>
         openFullPetSettings: () => Promise<void>
         getDesktopPetConfig: () => Promise<PetSnapshot>
         setDesktopPetConfig: (config: DesktopPetConfig) => Promise<PetSnapshot>

@@ -5,6 +5,7 @@ import { getZToolsRoot } from '../appData/appDataPaths'
 import { isDevelopmentRuntime } from '../runtimeMode'
 import { DshPetSpeechService } from './dshPetSpeechService'
 import { createDshPetModelService } from './dshPetModelService'
+import type { CompanionIdleAdapter } from './companionIdle'
 import type {
   CompanionConfigLayer,
   CompanionConfigurationInput,
@@ -18,6 +19,8 @@ import {
 } from '../../../shared/desktopCompanionEditable'
 
 export interface FullPetInstance {
+  autoSleep?: CompanionIdleAdapter
+  canAutoSleep?(): boolean
   stop(): Promise<void>
   shutdown?(): Promise<void>
   openSettings(): void
@@ -86,6 +89,23 @@ export class DshPetRuntime {
   private failure: string | null = null
   /** 跨服务重启保留的待办订阅方；事件只来自已成功落盘的写入。 */
   private readonly todoListeners = new Set<(change: CompanionTodoChange) => void>()
+
+  /**
+   * 提供当前服务的睡眠适配器，隐藏时仍可条件唤醒已有睡眠。
+   * @returns 当前实例适配器或服务未运行时的 null。
+   */
+  public getAutoSleepAdapter(): CompanionIdleAdapter | null {
+    return this.desired ? this.instance?.autoSleep ?? null : null
+  }
+
+  /**
+   * 判断服务当前是否允许发起新的自动睡眠。
+   * @returns 已显示且没有暂停或抑制时为 true。
+   */
+  public canAutoSleep(): boolean {
+    return this.visible && !this.paused && !this.suppressed &&
+      !!this.getAutoSleepAdapter() && this.instance?.canAutoSleep?.() === true
+  }
 
   /**
    * 接收宿主动作与可选的测试装配器。

@@ -713,6 +713,16 @@ async function start(options) {
       shutdown: stop,
       openSettings,
       windows: windows.state.windows,
+      // 自动睡眠只通过宿主内存适配器访问，不新增公开 HTTP 控制入口。
+      autoSleep: context.ctx.caiAutoSleep,
+      /**
+       * 检查显示端实际门控，避免仅凭尚未交付的显示意图入睡。
+       * @returns {boolean} 当前显示端可见且自主活动未被抑制时为 true。
+       */
+      canAutoSleep() {
+        return !stopped && !suppressed && !paused && surface.isActive() &&
+          [...windows.state.windows.values()].some((win) => !win.isDestroyed() && win.isVisible())
+      },
       /**
        * 改变透明显示，不取消已提交聊天或后台服务。
        * @param {boolean} value 是否显示。

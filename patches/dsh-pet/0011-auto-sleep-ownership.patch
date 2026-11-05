@@ -1,0 +1,197 @@
+diff --git a/src/host/sleep.ts b/src/host/sleep.ts
+index 96907f8c..da4a13ab 100644
+--- a/src/host/sleep.ts
++++ b/src/host/sleep.ts
+@@ -92,11 +92,19 @@ export class SleepStore {
+   // 而它是未声明的依赖，会被 prepack 门禁拦下（同 ./state、./lock 的约定）。
+   /** petId → 本次睡觉挑中的那套名字。 */
+   declare private readonly sets: Map<string, SleepSetNames>;
++  /** 自动睡眠当前所有者；手动接管或唤醒时删除。 */
++  declare private readonly autoOwners: Map<string, string>;
+   /** 状态变化时同步叶子（进睡 / 醒来 / 批量唤醒都走它）。 */
+   declare private readonly onChange: (petId: string, data: SleepLeafData) => void;
+ 
++  /**
++   * 初始化共享睡眠状态与变更发布回调。
++   * @param opts 可选的状态发布回调。
++   * @returns 新的状态表。
++   */
+   constructor(opts?: { onChange?: (petId: string, data: SleepLeafData) => void }) {
+     this.sets = new Map();
++    this.autoOwners = new Map();
+     this.onChange = opts?.onChange ?? ((): void => {});
+   }
+ 
+@@ -113,9 +121,13 @@ export class SleepStore {
+   /**
+    * 进睡。已经在睡时保持原套、不重写叶子——重复调用（接口被连点、命令与菜单同时触发）
+    * 不该把动画从头放一遍。
++   * @param petId 宠物实例标识。
++   * @param set 本轮完整睡姿。
+    * @returns 这次是否真的进入了睡觉状态。
+    */
+   enter(petId: string, set: SleepSetNames): boolean {
++    // 手动睡眠即使已在睡，也应撤销旧自动所有权而不重播动画。
++    this.autoOwners.delete(petId);
+     if (this.sets.has(petId)) return false;
+     this.sets.set(petId, set);
+     this.onChange(petId, { sleeping: true, ...set });
+@@ -124,14 +136,53 @@ export class SleepStore {
+ 
+   /**
+    * 醒来。
++   * @param petId 宠物实例标识。
+    * @returns 这次是否真的从睡眠状态退出（没在睡 = 幂等空操作）。
+    */
+   wake(petId: string): boolean {
++    // 手动唤醒和第三方取锁都必须使旧自动 token 失效。
++    this.autoOwners.delete(petId);
+     if (!this.sets.delete(petId)) return false;
+     this.onChange(petId, { sleeping: false });
+     return true;
+   }
+ 
++  /**
++   * 仅在当前醒着时原子登记自动所有者并进入睡眠。
++   * @param petId 宠物实例标识。
++   * @param set 本轮完整睡姿。
++   * @param token 此次自动睡眠的唯一所有者标识。
++   * @returns 真正进入自动睡眠时为 true。
++   */
++  enterAuto(petId: string, set: SleepSetNames, token: string): boolean {
++    if (!token || this.sets.has(petId)) return false;
++    this.autoOwners.set(petId, token);
++    this.sets.set(petId, set);
++    this.onChange(petId, { sleeping: true, ...set });
++    return true;
++  }
++
++  /**
++   * 只有本轮自动所有者仍有效时才唤醒，迟到 token 不影响手动睡眠。
++   * @param petId 宠物实例标识。
++   * @param token 需要匹配的自动所有者标识。
++   * @returns 本次确实唤醒时为 true。
++   */
++  wakeAuto(petId: string, token: string): boolean {
++    if (!this.ownsAuto(petId, token)) return false;
++    return this.wake(petId);
++  }
++
++  /**
++   * 判断某 token 是否仍拥有当前自动睡眠。
++   * @param petId 宠物实例标识。
++   * @param token 本轮自动所有者标识。
++   * @returns 实例仍在睡且所有权匹配时为 true。
++   */
++  ownsAuto(petId: string, token: string): boolean {
++    return !!token && this.sets.has(petId) && this.autoOwners.get(petId) === token;
++  }
++
+   /** 全部唤醒（插件卸载 / 桌面 Helper 重启路径）：否则渲染端要一直停在睡姿。 */
+   wakeAll(): void {
+     for (const petId of [...this.sets.keys()]) this.wake(petId);
+@@ -147,3 +198,76 @@ export class SleepStore {
+     return [...this.sets.keys()];
+   }
+ }
++
++/** CAI 自动睡眠只依赖本轮实时配置与同一个 SleepStore。 */
++export interface CaiAutoSleepDependencies {
++  sleep: SleepStore;
++  list: () => readonly Record<string, unknown>[];
++  lookup: (id: string) => { pet: Record<string, unknown>; conf: Record<string, unknown> } | undefined;
++  locked: (id: string) => boolean;
++}
++
++/**
++ * 创建仅供 CAI 宿主调用的同步自动睡眠适配器，不增加公开 HTTP 接口。
++ * @param deps 共享状态表与当前配置、占用锁读取器。
++ * @returns 可枚举可见实例及执行条件睡眠的受限门面。
++ */
++export function createCaiAutoSleepAdapter(deps: CaiAutoSleepDependencies) {
++  /**
++   * 限制标识和 token，避免无效值进入运行时状态表。
++   * @param value 待校验的标识。
++   * @returns 值为非空短字符串时为 true。
++   */
++  const valid = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 128;
++  /**
++   * 检查当前实例是否能够在桌面展示。
++   * @param pet 生效配置中的实例。
++   * @returns 桌面或双端显示时为 true。
++   */
++  const desktopVisible = (pet: Record<string, unknown>): boolean => pet.display === 'desktop' || pet.display === 'both';
++  return {
++    /**
++     * 读取生效配置，仅返回桌面可见的有效实例标识。
++     * @returns 去重后的实例标识。
++     * @throws 配置读取失败时抛错，不推断任何实例。
++     */
++    listEligibleIds(): string[] {
++      return [...new Set(deps.list().filter(desktopVisible).map((pet) => pet.id).filter(valid))];
++    },
++    /**
++     * 实时校验实例、锁和动画，再同步检查宿主生命周期后入睡。
++     * @param petId 实例标识。
++     * @param token 本轮唯一自动所有者标识。
++     * @param allowed 宿主对输入代次与生命周期的最终同步检查。
++     * @returns 本轮入睡成功时为 true。
++     * @throws 配置或宿主门控检查失败时抛错，不提交睡眠。
++     */
++    enter(petId: string, token: string, allowed: () => boolean): boolean {
++      if (!valid(petId) || !valid(token) || typeof allowed !== 'function') return false;
++      const found = deps.lookup(petId);
++      if (!found || !desktopVisible(found.pet) || deps.locked(petId)) return false;
++      const set = pickSleepNames(found.conf.animations);
++      if (!set || !allowed()) return false;
++      // 不跨越异步边界，保证最终检查与所有权状态切换在同一 turn。
++      return deps.sleep.enterAuto(petId, set, token);
++    },
++    /**
++     * 仅唤醒仍归本轮 token 所有的自动睡眠。
++     * @param petId 实例标识。
++     * @param token 本轮自动所有者标识。
++     * @returns 本次唤醒成功时为 true。
++     */
++    wake(petId: string, token: string): boolean {
++      return valid(petId) && valid(token) && deps.sleep.wakeAuto(petId, token);
++    },
++    /**
++     * 判断自动所有权是否仍属于宿主记录的本轮 token。
++     * @param petId 实例标识。
++     * @param token 本轮自动所有者标识。
++     * @returns 当前自动睡眠仍由该 token 所有时为 true。
++     */
++    owns(petId: string, token: string): boolean {
++      return valid(petId) && valid(token) && deps.sleep.ownsAuto(petId, token);
++    },
++  };
++}
+diff --git a/src/host/index.ts b/src/host/index.ts
+index b63c6540..98f66b34 100644
+--- a/src/host/index.ts
++++ b/src/host/index.ts
+@@ -4,7 +4,8 @@
+  * @module dsh-pet/src/host/index
+  */
+ import { createHostSetup } from './plugin/setup.ts';
+-import { readAllConfig } from './config.ts';
++import { findPetInstance, flattenPetList, readAllConfig } from './config.ts';
++import { createCaiAutoSleepAdapter } from './sleep.ts';
+ import { createHttpRoute, registerHttpRoute } from './plugin/http-route.ts';
+ import { registerLifecycle } from './plugin/lifecycle.ts';
+ import { registerChatCommand } from './plugin/command-chat.ts';
+@@ -64,6 +65,13 @@ export function apply(ctx: any): void {
+   const { reportDownload, stopDownloadSlotTimer } = downloadReport;
+   const petLookup = createPetLookup({ state, configPaths });
+   const { lock, sleep, sleepRefusalText } = petLookup;
++  // 仅 CAI 注入此进程内能力；公开路由和独立上游模式保持原状。
++  if (ctx.caiPetStorage) ctx.caiAutoSleep = createCaiAutoSleepAdapter({
++    sleep,
++    list: () => flattenPetList(readAllConfig(configPaths)),
++    lookup: (id: string) => findPetInstance(readAllConfig(configPaths), id),
++    locked: (id: string) => lock.locked(id),
++  });
+   const sessionNotify = createSessionNotify({ ctx, publishWorkStatus, state, workStatus });
+   const {
+     pushNotifyFrame,

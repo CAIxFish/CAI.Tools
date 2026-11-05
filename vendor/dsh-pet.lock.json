@@ -4450,8 +4450,8 @@
     {
       "file": "patches/dsh-pet/PATCHES.md",
       "artifactName": "PATCHES.md",
-      "sha256": "0bb9e02e2a6ccc4e0526ac29c5c580c660315391ebee1a11bf7f85a0bf2861d4",
-      "bytes": 3153
+      "sha256": "d01b1b11cede2d8509be34cb8022dd5c168ee1778526f0e1535250540f6b7128",
+      "bytes": 3504
     },
     {
       "file": "patches/dsh-pet/provenance.json",
@@ -4499,6 +4499,10 @@
     {
       "file": "patches/dsh-pet/0010-conditional-todo-update.patch",
       "sha256": "3f053c48bbe2fbee33907de48bbedbbfb5a8b1a0f3ecfc89bacaf3be57513f0f"
+    },
+    {
+      "file": "patches/dsh-pet/0011-auto-sleep-ownership.patch",
+      "sha256": "29f8b66149bd0cf9a71489fe378fb7b0821480ef3ccbd5953ab552ce7089a923"
     }
   ],
   "patchedFiles": [
@@ -4579,8 +4583,8 @@
     },
     {
       "file": "src/host/index.ts",
-      "bytes": 6990,
-      "sha256": "ee5242c91747db4331425b8cb22a11ed4c932724fbc3f07f59c83a1a49634d8a"
+      "bytes": 7439,
+      "sha256": "b5d56203e065cd55d105934ae01bf15b235ab3ac27e70e3920bd489570a089e7"
     },
     {
       "file": "src/standalone/request-security.ts",
@@ -4601,6 +4605,11 @@
       "file": "src/host/routes/result.ts",
       "bytes": 3935,
       "sha256": "8039f0ca87ad27eb52af823e811f800e098054b834b883d97bdfe2c6aa78ef00"
+    },
+    {
+      "file": "src/host/sleep.ts",
+      "bytes": 11706,
+      "sha256": "7f90a51c037a74e2dddd900f8575515fb0242871b1cdb7483b769d9ea5a2aba6"
     }
   ]
 }

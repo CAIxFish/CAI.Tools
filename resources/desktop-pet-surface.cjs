@@ -104,6 +104,11 @@ function createSurfaceController({ create, destroy, initialVisible = true }) {
   return {
     canShow,
     /**
+     * 检查显示资源是否已成功创建且当前仍允许显示。
+     * @returns {boolean} 显示资源已激活时为 true。
+     */
+    isActive: () => active && canShow(),
+    /**
      * 保存显示偏好并协调现有窗口。
      * @param {boolean} value 是否显示。
      * @returns {void} 无返回值。

@@ -13,6 +13,7 @@ import windowManager from '../managers/windowManager'
 import { RunnerGameManager } from './desktopPet/runnerGameManager'
 import { CompanionManager } from './desktopPet/companionManager'
 import { DshPetRuntime } from './desktopPet/dshPetRuntime'
+import { CompanionIdleController } from './desktopPet/companionIdle'
 import {
   applyCompanionBaseline,
   legacyCompanionGeometry,
@@ -62,6 +63,7 @@ class FloatingBallManager {
   private migrationPromise: Promise<void> | null = null
   private authorizeSettings: ((event: SettingsEvent) => boolean) | null = null
   private deliveries = new Set<ReturnType<typeof setTimeout>>()
+  private idleTimer: ReturnType<typeof setInterval> | null = null
   private companion = new CompanionManager()
   private fullPet = new DshPetRuntime(
     /**
@@ -95,6 +97,7 @@ class FloatingBallManager {
      */
     hide: () => {
       void this.fullPet.setSurfaceVisible(false).catch(console.error)
+      this.sampleIdle()
     },
     /**
      * 游戏结束后按最新偏好恢复。
@@ -113,6 +116,32 @@ class FloatingBallManager {
         void dialog.showMessageBox({ type: 'info', title: 'CAI · 桌面快跑', message })
     }
   })
+  private idle = new CompanionIdleController({
+    readIdleSeconds: () => powerMonitor.getSystemIdleTime(),
+    nowMs: () => Date.now(),
+    isAllowed: () =>
+      !this.quitting && this.enabled && !this.locked && !this.suspended &&
+      !this.config.paused && !this.runner.isActive() && this.fullPet.canAutoSleep(),
+    adapter: {
+      listEligibleIds: () => this.fullPet.getAutoSleepAdapter()?.listEligibleIds() ?? [],
+      enter: (petId, token, allowed) =>
+        this.fullPet.getAutoSleepAdapter()?.enter(petId, token, allowed) ?? false,
+      owns: (petId, token) => this.fullPet.getAutoSleepAdapter()?.owns(petId, token) ?? false,
+      wake: (petId, token) => this.fullPet.getAutoSleepAdapter()?.wake(petId, token) ?? false
+    }
+  })
+
+  /**
+   * 采样系统输入，异常时不影响主程序与伙伴生命周期。
+   * @returns 无返回值。
+   */
+  private sampleIdle(): void {
+    try {
+      this.idle.sample()
+    } catch (error) {
+      console.warn('[DesktopPet] 空闲采样失败', error)
+    }
+  }
 
   /**
    * 注入宿主与可信设置插件身份检查。
@@ -163,6 +192,9 @@ class FloatingBallManager {
     // 持久化完成后才发布入口，失败不会留下半初始化的监听。
     this.setupIPC()
     this.initialized = true
+    // 后台采样不阻止进程退出；隐藏或系统抑制时控制器冻结累计。
+    this.idleTimer = setInterval(() => this.sampleIdle(), 1000)
+    this.idleTimer.unref()
     powerMonitor.on('suspend', this.onSuspend)
     powerMonitor.on('resume', this.onResume)
     powerMonitor.on('lock-screen', this.onLock)
@@ -361,6 +393,7 @@ class FloatingBallManager {
     if (typeof enabled !== 'boolean') throw new Error('开关无效')
     this.persist({ floatingBallEnabled: enabled })
     this.enabled = enabled
+    this.sampleIdle()
     this.revision += 1
     if (enabled) await this.syncFullPet()
     else {
@@ -671,6 +704,7 @@ class FloatingBallManager {
    * @throws 当前代次失败时记录错误并抛出。
    */
   private async syncFullPet(): Promise<void> {
+    this.sampleIdle()
     const revision = ++this.revision
     try {
       if (this.quitting) return
@@ -699,6 +733,7 @@ class FloatingBallManager {
    */
   private onSuspend = (): void => {
     this.suspended = true
+    this.sampleIdle()
     this.clearDeliveries()
     void this.syncFullPet().catch(console.error)
   }
@@ -716,6 +751,7 @@ class FloatingBallManager {
    */
   private onLock = (): void => {
     this.locked = true
+    this.sampleIdle()
     this.clearDeliveries()
     void this.syncFullPet().catch(console.error)
   }
@@ -922,6 +958,12 @@ class FloatingBallManager {
   public cleanup(): Promise<void> {
     if (this.cleanupPromise) return this.cleanupPromise
     this.quitting = true
+    if (this.idleTimer) clearInterval(this.idleTimer)
+    this.idleTimer = null
+    this.idle.dispose()
+    // 退出即将销毁整个引擎；仍未完成的条件唤醒需明确记录，不中断关闭。
+    const pendingWake = this.idle.retryPendingWake()
+    if (pendingWake) console.warn(`[DesktopPet] 退出前仍有 ${pendingWake} 个自动睡眠未能唤醒`)
     this.revision += 1
     this.clearDeliveries()
     this.runner.close()

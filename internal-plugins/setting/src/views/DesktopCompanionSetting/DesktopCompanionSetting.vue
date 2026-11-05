@@ -573,14 +573,13 @@ onMounted(load)
       <details>
         <summary>查看完整配置（只读）</summary>
         <pre>{{ JSON.stringify(editor.latest.config[current.entry], null, 2) }}</pre>
-        <p class="muted">其他精调字段继续通过素材与高级兼容功能管理。</p>
+        <p class="muted">其他精调字段目前仅供查看；如需手动编辑配置文件，请先备份。</p>
       </details>
       <section class="links">
         <h3>对话、待办与素材</h3>
-        <p>日常功能正在逐项融入 CAI，当前保留已有入口和模型绑定。</p>
+        <p>日常功能正在逐项融入 CAI；兼容页面保留对话和待办，配置区域为只读。</p>
         <div>
           <button class="btn" @click="openCompatibility">打开对话与待办（兼容视图）</button
-          ><button class="btn" @click="openCompatibility">素材与高级功能（兼容视图）</button
           ><button class="btn" @click="openProviders">管理 CAI 提供商</button
           ><button class="btn" @click="openRunner">桌面快跑</button>
         </div>

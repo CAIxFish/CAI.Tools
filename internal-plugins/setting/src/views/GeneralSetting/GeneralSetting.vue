@@ -898,32 +898,6 @@ async function applyTabTargetPreset(preset: string): Promise<void> {
   }
 }
 
-// 处理悬浮球双击目标指令变化
-async function handleFloatingBallDoubleClickChange(): Promise<void> {
-  try {
-    await saveSettings()
-    // 通知主渲染进程更新
-    await window.ztools.internal.updateFloatingBallDoubleClickCommand(
-      floatingBallDoubleClickCommand.value
-    )
-    console.log('悬浮球双击目标指令已更新:', floatingBallDoubleClickCommand.value)
-  } catch (error) {
-    console.error('保存悬浮球双击目标指令失败:', error)
-  }
-}
-
-// 清除悬浮球双击目标指令
-async function handleClearFloatingBallDoubleClick(): Promise<void> {
-  try {
-    floatingBallDoubleClickCommand.value = ''
-    await saveSettings()
-    await window.ztools.internal.updateFloatingBallDoubleClickCommand('')
-    console.log('悬浮球双击目标指令已清除')
-  } catch (error) {
-    console.error('清除悬浮球双击目标指令失败:', error)
-  }
-}
-
 // 处理超级面板开关变化
 async function handleSuperPanelEnabledChange(): Promise<void> {
   try {

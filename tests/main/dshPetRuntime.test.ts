@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DshPetRuntime, type FullPetInstance } from '../../src/main/core/desktopPet/dshPetRuntime'
+import type { CompanionIdleAdapter } from '../../src/main/core/desktopPet/companionIdle'
 import { DESKTOP_COMPANION_EDITABLE_LAYER_KEYS } from '../../src/shared/desktopCompanionEditable'
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/app' } }))
@@ -13,10 +14,13 @@ vi.mock('../../src/main/core/desktopPet/dshPetModelService', () => ({
 
 /**
  * 创建可观测的后台实例替身。
+ * @param autoSleep 可选的代次睡眠适配器。
  * @returns 生命周期与请求可观测的实例。
  */
-function instance(): FullPetInstance {
+function instance(autoSleep?: CompanionIdleAdapter): FullPetInstance {
   return {
+    autoSleep,
+    canAutoSleep: vi.fn(() => true),
     stop: vi.fn(async () => undefined),
     openSettings: vi.fn(),
     setSurfaceVisible: vi.fn(),
@@ -83,6 +87,60 @@ describe('desktop pet backend lifecycle', () => {
     await runtime.startService()
     expect(start).toHaveBeenCalledOnce()
   })
+
+  it(
+    'publishes only the active generation adapter and gates new sleep by live visibility',
+    /**
+     * 验证显示意图、暂停、抑制和后台服务代次对适配器的约束。
+     * @returns 用例完成后的 Promise。
+     */
+    async () => {
+      const firstAdapter: CompanionIdleAdapter = {
+        listEligibleIds: () => ['first'],
+        enter: () => true,
+        owns: () => true,
+        wake: () => true
+      }
+      const secondAdapter: CompanionIdleAdapter = {
+        listEligibleIds: () => ['second'],
+        enter: () => true,
+        owns: () => true,
+        wake: () => true
+      }
+      const first = instance(firstAdapter)
+      const second = instance(secondAdapter)
+      const start = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+      const runtime = new DshPetRuntime(undefined, undefined, () => ({ start }))
+
+      expect(runtime.getAutoSleepAdapter()).toBeNull()
+      expect(runtime.canAutoSleep()).toBe(false)
+      await runtime.setSurfaceVisible(true)
+      await runtime.startService()
+      expect(runtime.getAutoSleepAdapter()).toBe(firstAdapter)
+      expect(runtime.canAutoSleep()).toBe(true)
+
+      first.canAutoSleep = vi.fn(() => false)
+      expect(runtime.canAutoSleep()).toBe(false)
+      await runtime.setPaused(true)
+      expect(runtime.canAutoSleep()).toBe(false)
+      await runtime.setPaused(false)
+      await runtime.setSuppressed(true)
+      expect(runtime.canAutoSleep()).toBe(false)
+      await runtime.setSuppressed(false)
+      await runtime.setSurfaceVisible(false)
+      expect(runtime.getAutoSleepAdapter()).toBe(firstAdapter)
+      expect(runtime.canAutoSleep()).toBe(false)
+
+      await runtime.shutdown()
+      expect(runtime.getAutoSleepAdapter()).toBeNull()
+      expect(first.stop).toHaveBeenCalledOnce()
+      await runtime.setSurfaceVisible(true)
+      await runtime.startService()
+      expect(runtime.getAutoSleepAdapter()).toBe(secondAdapter)
+      expect(runtime.getAutoSleepAdapter()).not.toBe(firstAdapter)
+      expect(runtime.canAutoSleep()).toBe(true)
+    }
+  )
 
   it('hides while a submitted chat remains in flight and usable', async () => {
     const service = instance()
