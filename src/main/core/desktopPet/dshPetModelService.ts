@@ -8,9 +8,14 @@ import {
   type AiTextContentPart,
   type AiImageContentPart
 } from '../aiChatTransport'
-import { normalizeAiModelCapabilities } from '../../../shared/aiProviderShared'
+import {
+  normalizeAiModelCapabilities,
+  type AiApiFormat,
+  type AiProvider,
+  type AiProviderModel
+} from '../../../shared/aiProviderShared'
 
-/** 上游独立 AI 门面；设置、密钥和余额仍由该门面独立持有。 */
+/** 上游独立 AI 门面；设置、密钥和余额仍由该门面独立持有，仅作只读回退。 */
 export interface DshPetFallbackAi {
   currentSelection(): { provider: string; model: string }
   listProviders(): Array<{ id: string; name: string }>
@@ -37,6 +42,87 @@ const CAI_PROVIDER = 'cai'
 const MAX_INPUT = 32_768
 const MAX_OUTPUT = 16_384
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+
+/** 旧设置页的兼容默认值；只稳定字段形状，不参与任何能力判断。 */
+const COMPAT_WHISPER_INTERVAL_SEC = 300
+const COMPAT_MAX_TOKENS = 1024
+const COMPAT_TIMEOUT_MS = 30_000
+
+/** 余额服务商映射；按供应商名称与地址中的已知标识归类，映射不到返回空串。 */
+const BALANCE_PROVIDER_HINTS: ReadonlyArray<readonly [string, string]> = [
+  ['deepseek', 'deepseek-official'],
+  ['opencode', 'opencode-go'],
+  ['commandcode', 'commandcode'],
+  ['command-code', 'commandcode']
+]
+
+/** 旧页只读错误的稳定错误码；页面与服务端据此区分“拒绝写入”而非普通失败。 */
+const SETTINGS_READONLY_CODE = 'settings-readonly'
+
+/**
+ * 构造旧设置页的只读拒绝错误，避免兼容页改写 CAI 全局模型顺序。
+ * @returns 带稳定错误码且不含任何凭据的错误。
+ */
+function settingsReadonlyError(): Error & { code: string } {
+  const error = new Error('本页为只读：模型与密钥在 CAI 设置中管理') as Error & { code: string }
+  error.code = SETTINGS_READONLY_CODE
+  return error
+}
+
+/**
+ * 把 CAI 供应商映射为引擎认识的余额服务商。
+ * @param provider 当前 CAI 供应商。
+ * @returns 余额服务商标识；映射不到时为空串，轮询直接跳过。
+ */
+function balanceProviderFor(provider: Pick<AiProvider, 'name' | 'apiUrl'>): string {
+  const hint = `${provider.name} ${provider.apiUrl}`.toLowerCase()
+  return BALANCE_PROVIDER_HINTS.find(([token]) => hint.includes(token))?.[1] ?? ''
+}
+
+/**
+ * 把 CAI 接口格式收敛为旧设置页认识的协议名。
+ * @param format 当前供应商接口格式。
+ * @returns `anthropic` 或 `openai-compatible`。
+ */
+function publicProtocol(format: AiApiFormat): 'anthropic' | 'openai-compatible' {
+  return format === 'anthropic-messages' ? 'anthropic' : 'openai-compatible'
+}
+
+/** 旧设置页公开视图；只含脱敏字段，不携带任何凭据。 */
+interface DshPetPublicSettings {
+  protocol: 'anthropic' | 'openai-compatible'
+  baseUrl: string
+  model: string
+  balanceProvider: string
+  automaticWhispers: boolean
+  whisperIntervalSec: number
+  maxTokens: number
+  timeoutMs: number
+  hasKey: boolean
+  enabled: boolean
+}
+
+/**
+ * 将 CAI 首选模型投影为旧设置页可读的脱敏设置。
+ * @param provider 当前 CAI 供应商。
+ * @param model 当前解析后的模型。
+ * @returns 不含密钥、不读取设备库明文值的公开设置。
+ */
+function caiPublicSettings(provider: AiProvider, model: AiProviderModel): DshPetPublicSettings {
+  return {
+    protocol: publicProtocol(provider.apiFormat),
+    baseUrl: provider.apiUrl,
+    model: model.modelId,
+    balanceProvider: balanceProviderFor(provider),
+    // 旧键只做兼容展示，永远不参与门禁。
+    automaticWhispers: false,
+    whisperIntervalSec: COMPAT_WHISPER_INTERVAL_SEC,
+    maxTokens: COMPAT_MAX_TOKENS,
+    timeoutMs: COMPAT_TIMEOUT_MS,
+    hasKey: provider.apiKey.trim().length > 0,
+    enabled: true
+  }
+}
 
 /**
  * 将未知输入收敛为普通对象，拒绝数组和原始值。
@@ -126,11 +212,11 @@ async function messagesFor(
 }
 
 /**
- * 包装独立模型服务，在未配置独立模型时复用 CAI 已开启的模型。
+ * 包装独立模型服务：CAI 已配置时优先 CAI，独立配置仅作只读回退。
  * @param options 独立模型服务及可信附件解析器。
  * @returns 与上游独立 AI 门面兼容的服务；CAI 凭据始终留在主进程。
  */
-export function createDshPetModelService(options: DshPetModelServiceOptions) {
+export function createDshPetModelService(options: DshPetModelServiceOptions): DshPetFallbackAi {
   const { fallback, imagePath } = options
   let disposed = false
   let active: AbortController | undefined
@@ -140,16 +226,42 @@ export function createDshPetModelService(options: DshPetModelServiceOptions) {
    * 读取具备本机密钥的 CAI 模型，不向外返回供应商对象。
    * @returns 可用模型选择。
    */
-  function choices() {
+  function choices(): ReturnType<typeof aiProviderService.getModelChoices> {
     if (disposed) return []
     return aiProviderService.getModelChoices().filter(
       /**
-       * 转换当前步骤的数据或确认处理条件。
-       * @param choice 当前步骤使用的参数。
-       * @returns 当前步骤的执行结果。
+       * 仅保留能在本进程解析出设备库密钥的选择。
+       * @param choice CAI 仓库给出的模型选择。
+       * @returns 该选择是否可用。
        */
-      (choice) => Boolean(aiProviderService.resolveModel(choice.value)?.provider.apiKey.trim())
+      (choice) => {
+        try {
+          // 旧数据可能存在重复 ref；解析歧义按不可用处理，不阻断整个列表。
+          return Boolean(aiProviderService.resolveModel(choice.value)?.provider.apiKey.trim())
+        } catch {
+          return false
+        }
+      }
     )
+  }
+
+  /**
+   * 读取 CAI 首选模型及其供应商，凭据只留在主进程内部。
+   * @returns 首选模型、供应商与模型元数据；未配置或已释放时为 null。
+   */
+  function caiSelection(): { ref: string; provider: AiProvider; model: AiProviderModel } | null {
+    if (disposed) return null
+    const choice = choices()[0]
+    if (!choice) return null
+    let resolved: ReturnType<typeof aiProviderService.resolveModel>
+    try {
+      resolved = aiProviderService.resolveModel(choice.value)
+    } catch {
+      // 选择值来自 CAI 仓库，解析失败说明数据异常，按不可用降级到只读回退。
+      return null
+    }
+    if (!resolved || !resolved.provider.apiKey.trim()) return null
+    return { ref: choice.value, provider: resolved.provider, model: resolved.model }
   }
 
   /**
@@ -331,13 +443,15 @@ export function createDshPetModelService(options: DshPetModelServiceOptions) {
 
   return {
     /**
-     * 优先选独立配置，否则选首个可用 CAI 模型。
+     * CAI 已配置时优先 CAI，否则只读回退到独立配置。
      * @returns 当前模型身份，不包含凭据。
      */
     currentSelection() {
+      const cai = caiSelection()
+      if (cai) return { provider: CAI_PROVIDER, model: cai.ref }
       return !disposed && fallback.isReady()
         ? fallback.currentSelection()
-        : { provider: CAI_PROVIDER, model: choices()[0]?.value ?? '' }
+        : { provider: CAI_PROVIDER, model: '' }
     },
     /**
      * 合并独立服务商与 CAI 虚拟服务商。
@@ -377,13 +491,17 @@ export function createDshPetModelService(options: DshPetModelServiceOptions) {
      */
     async resolveModelInfo(provider?: string, model?: string, signal?: AbortSignal) {
       if (disposed || signal?.aborted) return undefined
-      if (provider !== CAI_PROVIDER && (provider || fallback.isReady()))
+      // 显式独立供应商或 CAI 未配置时才读取回退元数据，避免回退信息掩盖 CAI 首选。
+      if (provider && provider !== CAI_PROVIDER)
         return fallback.resolveModelInfo(provider, model, signal)
+      const cai = caiSelection()
+      if (!provider && !cai) return fallback.resolveModelInfo(undefined, model, signal)
+      if (provider && !cai) return undefined
       const choice = choices().find(
         /**
-         * 转换当前步骤的数据或确认处理条件。
-         * @param candidate 当前步骤使用的参数。
-         * @returns 当前步骤的执行结果。
+         * 匹配调用方指定的模型，未指定时使用 CAI 首选。
+         * @param candidate CAI 仓库给出的模型选择。
+         * @returns 是否为本次查询目标。
          */
         (candidate) => candidate.value === (model || choices()[0]?.value)
       )
@@ -398,7 +516,10 @@ export function createDshPetModelService(options: DshPetModelServiceOptions) {
      */
     stream(input: unknown) {
       const provider = record(input).provider
-      if (provider === CAI_PROVIDER || (!provider && !fallback.isReady())) return caiStream(input)
+      const cai = caiSelection()
+      // 未显式指定供应商时遵循 CAI 优先；两条通道都不可用时交给 CAI 报明确错误。
+      if (provider === CAI_PROVIDER || (!provider && (cai || !fallback.isReady())))
+        return caiStream(input)
       const messages = record(input).messages
       if (
         Array.isArray(messages) &&
@@ -447,48 +568,58 @@ export function createDshPetModelService(options: DshPetModelServiceOptions) {
       return fallback.stream(input)
     },
     /**
-     * 读取独立服务已脱敏的设置，绝不复制 CAI 供应商密钥。
-     * @returns 独立服务设置。
+     * 以 CAI 首选模型投影为设置视图；CAI 未配置时只读回退独立设置。
+     * @returns 脱敏设置，不含任何密钥。
      */
     getSettings() {
+      const cai = caiSelection()
+      if (cai) return caiPublicSettings(cai.provider, cai.model)
+      // 回退分支只读取独立设置，密钥仍由独立门面留在设备库。
       return fallback.getSettings()
     },
     /**
-     * 保存独立服务设置，不改写 CAI 的全局模型配置。
-     * @param input 独立设置补丁。
-     * @returns 保存后的公开设置。
+     * 旧设置页在 CAI 下只读：保存一律拒绝，绝不改写 CAI 全局模型顺序。
+     * @param _input 旧设置页提交的设置补丁；不读取任何字段。
+     * @returns 永不完成，始终以只读错误拒绝的 Promise。
+     * @throws 稳定错误 `settings-readonly`，提示模型与密钥到 CAI 设置中管理。
      */
-    saveSettings(input: unknown) {
-      return fallback.saveSettings(input)
+    saveSettings(_input: unknown): Promise<unknown> {
+      return Promise.reject(settingsReadonlyError())
     },
     /**
-     * 执行用户主动要求的独立配置连接测试。
+     * 执行用户主动要求的连接测试；草稿不落库，也不改写任何供应商。
      * @param input 测试草稿。
-     * @returns 原服务的测试结果。
+     * @returns 原独立服务的测试结果。
      */
     testConnection(input: unknown) {
       return fallback.testConnection(input)
     },
     /**
-     * 按独立设置主动发现模型。
+     * 按当前草稿发现模型；发现结果不落库。
      * @param input 发现草稿。
-     * @returns 原服务的发现结果。
+     * @returns 原独立服务的发现结果。
      */
     discoverModels(input: unknown) {
       return fallback.discoverModels(input)
     },
     /**
-     * 查询显式配置的独立余额服务，不能猜测 CAI 密钥归属。
+     * 查询余额仍由旧独立服务执行，CAI 模型暂无等价余额端点。
      * @returns 原服务的余额结果。
      */
     queryBalance() {
       return fallback.queryBalance()
     },
     /**
-     * 仅为主进程余额轮询读取专用凭据。
-     * @returns 独立服务的余额凭据。
+     * 余额凭据跟随当前选中的 provider，避免 CAI 模型被误判为缺凭据。
+     * @returns 余额服务商及其凭据；映射不到时为空值，轮询直接跳过。
      */
     balanceAuth() {
+      const cai = caiSelection()
+      if (cai) {
+        const provider = balanceProviderFor(cai.provider)
+        if (!provider) return { provider: '', apiKey: '' }
+        return { provider, apiKey: cai.provider.apiKey }
+      }
       return fallback.balanceAuth()
     },
     /**

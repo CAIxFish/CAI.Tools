@@ -13,6 +13,8 @@ const mocks = vi.hoisted(
   () => ({
     choices: vi.fn(),
     resolve: vi.fn(),
+    addProvider: vi.fn(),
+    updateProvider: vi.fn(),
     adapter: vi.fn(),
     stream: vi.fn(),
     stat: vi.fn(),
@@ -25,7 +27,12 @@ vi.mock(
    * @returns 当前步骤的执行结果。
    */,
   () => ({
-    default: { getModelChoices: mocks.choices, resolveModel: mocks.resolve }
+    default: {
+      getModelChoices: mocks.choices,
+      resolveModel: mocks.resolve,
+      addProvider: mocks.addProvider,
+      updateProvider: mocks.updateProvider
+    }
   })
 )
 vi.mock(
@@ -184,51 +191,149 @@ describe('完整桌宠的 CAI 模型桥接' /**
       vi.resetAllMocks()
       mocks.choices.mockReturnValue([{ value: 'ref-main', label: '本机模型' }])
       mocks.resolve.mockReturnValue({
-        provider: { apiKey: 'secret-device-key' },
+        provider: {
+          id: 'provider-1',
+          name: 'DeepSeek',
+          apiUrl: 'https://api.deepseek.com/v1',
+          apiKey: 'secret-device-key',
+          apiFormat: 'openai-chat',
+          enabled: true,
+          selectedModels: [{ ref: 'ref-main', modelId: 'remote-main' }]
+        },
         model: { modelId: 'remote-main', ref: 'ref-main', inputModalities: ['text', 'image'] }
       })
       mocks.stream.mockResolvedValue({ content: '最终正文' })
     }
   )
 
-  it('独立配置优先，保留其设置、余额与流服务' /**
+  it('CAI 已配置时优先 CAI，独立配置仅作只读回退' /**
    * 提供隔离测试所需的行为或验证结果。
    * @returns 当前步骤的执行结果。
    */, async () => {
     const upstream = fallback()
     upstream.isReady.mockReturnValue(true)
-    const service = createDshPetModelService({ fallback: upstream })
-    expect(service.currentSelection()).toEqual({
-      provider: 'standalone',
-      model: 'independent-model'
+    upstream.getSettings.mockReturnValue({
+      hasKey: true,
+      model: 'independent-model',
+      baseUrl: 'https://independent.example'
     })
-    expect(await collect(service.stream({ provider: 'standalone' }))).toBe('independent')
-    expect(await service.saveSettings({ model: 'other' })).toEqual({ model: 'other' })
-    await service.queryBalance()
-    expect(upstream.queryBalance).toHaveBeenCalledOnce()
-    expect(mocks.stream).not.toHaveBeenCalled()
+    const service = createDshPetModelService({ fallback: upstream })
+    expect(service.currentSelection()).toEqual({ provider: 'cai', model: 'ref-main' })
+    // 未显式指定供应商时同样必须走 CAI，否则会静默忽略已配置的 CAI 模型。
+    expect(await collect(service.stream({ messages: [{ role: 'user', content: 'ping' }] }))).toBe(
+      '最终正文'
+    )
+    expect(upstream.stream).not.toHaveBeenCalled()
+    expect(service.getSettings()).toMatchObject({
+      protocol: 'openai-compatible',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'remote-main',
+      balanceProvider: 'deepseek-official',
+      hasKey: true
+    })
+    expect(service.getSettings()).not.toHaveProperty('apiKey')
+    expect(service.balanceAuth()).toEqual({
+      provider: 'deepseek-official',
+      apiKey: 'secret-device-key'
+    })
     service.dispose()
     service.dispose()
     expect(upstream.dispose).toHaveBeenCalledOnce()
   })
 
-  it('未配置独立模型时选择 CAI 模型，公开视图没有 CAI 凭据' /**
+  it('CAI 未配置时只读回退独立模型，不回写独立设置' /**
    * 提供隔离测试所需的行为或验证结果。
    * @returns 当前步骤的执行结果。
    */, async () => {
-    const service = createDshPetModelService({ fallback: fallback() })
-    expect(service.currentSelection()).toEqual({ provider: 'cai', model: 'ref-main' })
-    expect(service.isReady()).toBe(true)
-    const publicValues = [
-      service.getSettings(),
-      service.listProviders(),
-      await service.listModels('cai'),
-      await service.resolveModelInfo('cai', 'ref-main')
-    ]
-    expect(JSON.stringify(publicValues)).not.toContain('secret-device-key')
-    expect(await service.listModels('cai')).toEqual([{ id: 'ref-main', name: '本机模型' }])
+    mocks.choices.mockReturnValue([])
+    mocks.resolve.mockReturnValue(null)
+    const upstream = fallback()
+    upstream.isReady.mockReturnValue(true)
+    const settings = {
+      hasKey: true,
+      model: 'independent-model',
+      baseUrl: 'https://independent.example'
+    }
+    upstream.getSettings.mockReturnValue(settings)
+    upstream.balanceAuth.mockReturnValue({ provider: 'deepseek-official', apiKey: 'fallback-key' })
+    const service = createDshPetModelService({ fallback: upstream })
+    expect(service.currentSelection()).toEqual({
+      provider: 'standalone',
+      model: 'independent-model'
+    })
+    expect(await collect(service.stream({ messages: [] }))).toBe('independent')
+    expect(service.getSettings()).toBe(settings)
+    expect(service.balanceAuth()).toEqual({ provider: 'deepseek-official', apiKey: 'fallback-key' })
+    expect(upstream.saveSettings).not.toHaveBeenCalled()
     service.dispose()
     expect(service.isReady()).toBe(false)
+  })
+
+  it('CAI 已配置时旧页保存被拒绝，不改写全局首选顺序' /**
+   * 提供隔离测试所需的行为或验证结果。
+   * @returns 当前步骤的执行结果。
+   */, async () => {
+    const upstream = fallback()
+    const service = createDshPetModelService({ fallback: upstream })
+    const before = service.currentSelection()
+
+    // 旧页提交新模型也不得写入仓库；写入路径必须整条关闭。
+    await expect(
+      service.saveSettings({
+        protocol: 'anthropic',
+        baseUrl: 'https://api.deepseek.com/v1/',
+        model: 'remote-second',
+        apiKey: 'new-device-key'
+      })
+    ).rejects.toMatchObject({ code: 'settings-readonly' })
+    await expect(service.saveSettings({ model: 'remote-second' })).rejects.toThrow('CAI 设置')
+
+    expect(mocks.updateProvider).not.toHaveBeenCalled()
+    expect(mocks.addProvider).not.toHaveBeenCalled()
+    // 首选顺序与投影模型必须原样保持，拒绝写入不能留下任何副作用。
+    expect(service.currentSelection()).toEqual(before)
+    expect(service.getSettings()).toMatchObject({ model: 'remote-main', hasKey: true })
+    service.dispose()
+  })
+
+  it('CAI 未配置时旧页保存同样被拒绝，不新建供应商' /**
+   * 提供隔离测试所需的行为或验证结果。
+   * @returns 当前步骤的执行结果。
+   */, async () => {
+    mocks.choices.mockReturnValue([])
+    mocks.resolve.mockReturnValue(null)
+    const service = createDshPetModelService({ fallback: fallback() })
+    await expect(
+      service.saveSettings({
+        baseUrl: 'https://gateway.example/v1',
+        model: 'gateway-model',
+        apiKey: 'gateway-key'
+      })
+    ).rejects.toMatchObject({ code: 'settings-readonly' })
+    expect(mocks.addProvider).not.toHaveBeenCalled()
+    expect(mocks.updateProvider).not.toHaveBeenCalled()
+    service.dispose()
+  })
+
+  it('旧页视图只来自 CAI 脱敏投影，不回退读取独立明文密钥' /**
+   * 提供隔离测试所需的行为或验证结果。
+   * @returns 当前步骤的执行结果。
+   */, async () => {
+    const upstream = fallback()
+    // 模拟旧独立配置中仍留着明文凭据；CAI 已配置时绝不能再把它展示给页面。
+    upstream.getSettings.mockReturnValue({
+      hasKey: true,
+      model: 'legacy-model',
+      baseUrl: 'https://legacy.example',
+      apiKey: 'legacy-plain-secret'
+    })
+    const service = createDshPetModelService({ fallback: upstream })
+    const settings = service.getSettings()
+    expect(settings).toMatchObject({ model: 'remote-main', hasKey: true })
+    expect(JSON.stringify(settings)).not.toContain('legacy-plain-secret')
+    expect(settings).not.toHaveProperty('apiKey')
+    expect(upstream.getSettings).not.toHaveBeenCalled()
+    service.dispose()
   })
 
   it('转换消息且仅转交正文增量，不重复最终结果' /**
@@ -305,10 +410,12 @@ describe('完整桌宠的 CAI 模型桥接' /**
        */
       (_a: unknown, _m: string, _o: unknown, signal: AbortSignal) => {
         running = signal
-        return new Promise /**
-         * 提供隔离测试所需的行为或验证结果。
-         * @returns 当前步骤的执行结果。
-         */(() => {})
+        return new Promise(
+          /**
+           * 提供隔离测试所需的行为或验证结果。
+           * @returns 当前步骤的执行结果。
+           */ () => {}
+        )
       }
     )
     const service = createDshPetModelService({ fallback: fallback() })
