@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, screen, shell, type WebContents } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
+import { isDevelopmentRuntime } from '../core/runtimeMode'
 import createPlatformUpdater from '@platform-updater'
 import type { PlatformUpdateInfo, PlatformUpdaterService } from './platformUpdater/types'
 import databaseAPI from './shared/database.js'
@@ -156,7 +157,7 @@ export class UpdaterAPI {
       return
     }
     // 源码运行及 E2E 不启动后台联网；用户仍可主动检查，但不能安装。
-    if (!app.isPackaged || process.env.ZTOOLS_E2E === '1' || this.autoCheckTimer) return
+    if (isDevelopmentRuntime() || process.env.ZTOOLS_E2E === '1' || this.autoCheckTimer) return
     void this.checkAutomatically()
     this.autoCheckTimer = setInterval(() => {
       void this.checkAutomatically()
@@ -230,7 +231,7 @@ export class UpdaterAPI {
     // 先执行分发策略，旧下载状态和打包状态均不能绕过私有发布边界。
     if (GITHUB_RELEASES_PRIVATE) return this.rejectPrivateUpdate()
     // 任何安装入口都不得在未打包运行时替换开发中的应用。
-    if (!app.isPackaged) return this.rejectDevelopmentUpdate()
+    if (isDevelopmentRuntime()) return this.rejectDevelopmentUpdate()
 
     await this.initializationPromise
     if (this.initializationError) return { success: false, error: this.initializationError }
@@ -334,7 +335,7 @@ export class UpdaterAPI {
     }
 
     // 应用内下载安装必须依赖打包产物和已经初始化的平台更新器。
-    if (!app.isPackaged) return this.rejectDevelopmentUpdate()
+    if (isDevelopmentRuntime()) return this.rejectDevelopmentUpdate()
     await this.initializationPromise
     if (this.initializationError) return { success: false, error: this.initializationError }
     if (!this.platformUpdater) return { success: false, error: '更新器尚未初始化' }

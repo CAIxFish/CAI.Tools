@@ -1,5 +1,5 @@
-import { app } from 'electron'
 import path from 'path'
+import { isDevelopmentRuntime } from './runtimeMode'
 
 /**
  * 随包内置插件名称列表
@@ -75,7 +75,7 @@ export function canPluginUseInternalApi(
  * @returns 插件路径
  */
 export function getInternalPluginPath(pluginName: BundledInternalPluginName): string {
-  const isDev = !app.isPackaged
+  const isDev = isDevelopmentRuntime()
 
   if (isDev) {
     // 开发环境：使用源码目录

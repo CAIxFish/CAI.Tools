@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { tryCreateReadableDirLink } from '../helpers/portableDirLink'
 import {
   buildFromSnapshot,
   portablePath,
@@ -20,7 +21,8 @@ afterEach(async () => {
       !resolve(owner).startsWith(resolve('test-results') + '/')
     )
       throw new Error('Unsafe fixture cleanup')
-    await rm(owner, { recursive: true, force: true })
+    // junction 递归删除会偶发 ENOTEMPTY，用重试把该瞬时失败排除在夹具之外。
+    await rm(owner, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   }
 })
 
@@ -137,13 +139,17 @@ describe('replayable desktop pet source generations', () => {
       await expect(buildFromSnapshot(f.root, vi.fn())).rejects.toThrow(/Unsafe|outside snapshot/)
     }
   )
-  it('rejects output junctions before touching their outside target', async () => {
+  it('rejects output junctions before touching their outside target', async (context) => {
     const f = await fixture(),
       outside = join(f.root, 'outside')
     await mkdir(outside)
     await writeFile(join(outside, 'keep.txt'), 'keep')
     await rm(f.output, { recursive: true })
-    await symlink(outside, f.output, process.platform === 'win32' ? 'junction' : 'dir')
+    // 确认夹具的目录链接可被 lstat 识别；Windows 上创建瞬间可能短暂不可读。
+    if (!(await tryCreateReadableDirLink(outside, f.output))) {
+      if (process.platform !== 'win32') throw new Error('目录链接夹具在非 Windows 平台不可读')
+      context.skip('Windows 无法稳定创建可读 junction，缺少断言前置条件')
+    }
     await expect(buildFromSnapshot(f.root, vi.fn())).rejects.toThrow('Symbolic link')
     expect(await readFile(join(outside, 'keep.txt'), 'utf8')).toBe('keep')
   })

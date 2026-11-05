@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from 'vitest'
-import { mkdtemp, mkdir, writeFile, readFile, symlink, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { tryCreateReadableDirLink } from '../helpers/portableDirLink'
 import {
   canonicalJson,
   strictParseJson,
@@ -31,8 +32,9 @@ async function fixture(): Promise<string> {
 }
 
 afterEach(async () => {
-  // 只清理本文件创建且已释放句柄的临时目录。
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
+  // 只清理本文件创建且已释放句柄的临时目录；junction 递归删除偶发 ENOTEMPTY，需重试。
+  for (const root of roots.splice(0))
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 })
 
 test('稳定 JSON 按键排序，保留数组和正文，不受换行排版影响', () => {
@@ -132,11 +134,15 @@ test('拒绝 UNC 和相对同步根，以及过深路径', async () => {
   expect(() => assertRelativeMirrorPath(Array(65).fill('a').join('/'))).toThrow('PATH_TOO_DEEP')
 })
 
-test('逐级拒绝 junction，包括同步根或父级的跳转', async () => {
+test('逐级拒绝 junction，包括同步根或父级的跳转', async (context) => {
   const root = await fixture()
   await mkdir(path.join(root, 'repo'))
   await mkdir(path.join(root, 'outside'))
-  await symlink(path.join(root, 'outside'), path.join(root, 'repo/link'), 'junction')
+  // Windows 过滤驱动可能让刚创建的 junction 短暂不可读；确认夹具可读后才断言产品拒绝链接。
+  if (!(await tryCreateReadableDirLink(path.join(root, 'outside'), path.join(root, 'repo/link')))) {
+    if (process.platform !== 'win32') throw new Error('目录链接夹具在非 Windows 平台不可读')
+    context.skip('Windows 无法稳定创建可读 junction，缺少断言前置条件')
+  }
   await expect(resolveSafeMirrorPath(path.join(root, 'repo'), 'link/data.json')).rejects.toThrow(
     'SYMLINK'
   )

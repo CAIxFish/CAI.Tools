@@ -6,6 +6,7 @@ import {
   EXPECTED_ELECTRON_VERSION,
   LOCAL_RUNTIME_REBUILD_INSTRUCTIONS
 } from './runtimeCompatibility'
+import { isDevelopmentRuntime } from './core/runtimeMode'
 
 app.setName(LOCAL_PRODUCT_NAME)
 if (process.platform === 'win32') app.setAppUserModelId(LOCAL_APP_ID)
@@ -13,7 +14,7 @@ if (process.platform === 'win32') app.setAppUserModelId(LOCAL_APP_ID)
 const gotTheLock = app.requestSingleInstanceLock()
 const runtimeCompatibility = checkRuntimeCompatibility({
   platform: process.platform,
-  isPackaged: app.isPackaged,
+  isPackaged: !isDevelopmentRuntime(),
   runtimeElectronVersion: process.versions.electron
 })
 

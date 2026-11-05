@@ -1,9 +1,9 @@
-import { app } from 'electron'
 import fsSync from 'fs'
 import path from 'path'
 import { pathToFileURL } from 'url'
 import api from '../api/index'
 import { BUNDLED_INTERNAL_PLUGIN_NAMES, getInternalPluginPath } from './internalPlugins'
+import { isDevelopmentRuntime } from './runtimeMode'
 
 /**
  * 加载所有内置插件，并在应用启动时将插件信息写入数据库。
@@ -12,7 +12,7 @@ import { BUNDLED_INTERNAL_PLUGIN_NAMES, getInternalPluginPath } from './internal
 export function loadInternalPlugins(): void {
   console.log('[InternalPlugin] 开始加载内置插件...')
 
-  const isDev = !app.isPackaged
+  const isDev = isDevelopmentRuntime()
   const existingPlugins = api.dbGet('plugins') || []
 
   // 移除旧的内置插件记录（基于名称判断）

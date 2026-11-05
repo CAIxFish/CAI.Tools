@@ -1,6 +1,5 @@
 import {
   BrowserWindow,
-  app,
   ipcMain,
   powerMonitor,
   screen,
@@ -11,6 +10,7 @@ import { is } from '@electron-toolkit/utils'
 import databaseAPI from '../../api/shared/database'
 import { getPreloadPath, getRendererPath } from '../../utils/appBundlePath'
 import { HOST_STORAGE_KEYS } from '../../../shared/storageKeys'
+import { isDevelopmentRuntime } from '../runtimeMode'
 import {
   MAX_RUNNER_DISTANCE,
   readRunnerRecord,
@@ -80,7 +80,7 @@ export class RunnerGameManager {
         screen.getDisplayMatching(petBounds).workArea
       )
       const testClock =
-        !app.isPackaged &&
+        isDevelopmentRuntime() &&
         process.env.ZTOOLS_E2E === '1' &&
         process.env.ZTOOLS_E2E_RUNNER_CLOCK === '1'
       const win = new BrowserWindow({

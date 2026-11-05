@@ -1,7 +1,7 @@
 import path from 'path'
-import { app } from 'electron'
 import { CancellationToken } from 'builder-util-runtime'
 import log from 'electron-log'
+import { isDevelopmentRuntime } from '../core/runtimeMode'
 import { NsisUpdater, autoUpdater, type UpdateInfo } from 'electron-updater'
 import {
   GITHUB_UPDATE_OWNER,
@@ -104,7 +104,7 @@ export class ElectronUpdaterService {
     autoUpdater.disableDifferentialDownload = false
 
     // 允许源码运行时手动检查固定 GitHub 源；安装仍由宿主的打包检查拦截。
-    autoUpdater.forceDevUpdateConfig = !app.isPackaged
+    autoUpdater.forceDevUpdateConfig = isDevelopmentRuntime()
 
     // 将 electron-updater 状态映射到应用现有的更新状态机。
     this.listen('checking-for-update', () => {

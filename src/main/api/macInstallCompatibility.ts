@@ -4,6 +4,7 @@ import path from 'path'
 import yaml from 'yaml'
 import { getGitHubUpdateChannel, GITHUB_LATEST_RELEASE_URL } from '@shared/updateSource'
 import { EXPECTED_ELECTRON_VERSION } from '../runtimeCompatibility'
+import { isDevelopmentRuntime } from '../core/runtimeMode'
 import { LOCAL_APP_ID } from '../../shared/localEdition'
 
 export const MAC_APP_ID = LOCAL_APP_ID
@@ -81,7 +82,7 @@ export async function getMacInstallCompatibility(): Promise<MacInstallCompatibil
   }
 
   // 开发环境允许初始化更新器以检查远程版本，下载安装由操作入口统一拦截。
-  if (!app.isPackaged) {
+  if (isDevelopmentRuntime()) {
     return { compatible: true, migrationRequired: false, reasons: [] }
   }
 

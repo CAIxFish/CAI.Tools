@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => ({
   restore: vi.fn().mockResolvedValue({ success: true })
 }))
 vi.mock('electron', () => ({
-  app: { getPath: () => '/tmp/context-menu-ipc-test' },
+  // 单测模拟开发态 Electron：内置插件路径走源码目录，避免依赖打包后的 resourcesPath。
+  app: { getPath: () => '/tmp/context-menu-ipc-test', isPackaged: false },
   ipcMain: {
     handle: (channel: string, handler: (...args: unknown[]) => Promise<unknown>) =>
       mocks.handlers.set(channel, handler)

@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { PluginManager } from '../../managers/pluginManager'
 import { WindowsContextMenuManager } from '../../utils/windowsContextMenu'
 import { getInternalPluginPath } from '../../core/internalPlugins'
+import { isDevelopmentRuntime } from '../../core/runtimeMode'
 
 /**
  * 注册注册表管理接口，仅授权已识别的内置右键菜单插件主框架。
@@ -17,7 +18,7 @@ export function registerWindowsContextMenuIPC(
   )
   const pluginPath = path.join(
     getInternalPluginPath('windows-context-menu'),
-    app.isPackaged ? '' : 'public'
+    isDevelopmentRuntime() ? 'public' : ''
   )
 
   /**

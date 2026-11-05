@@ -8,6 +8,7 @@ import {
   GITHUB_LATEST_RELEASE_URL
 } from '@shared/updateSource'
 import { EXPECTED_ELECTRON_VERSION } from '../runtimeCompatibility'
+import { isDevelopmentRuntime } from '../core/runtimeMode'
 import { LOCAL_APP_ID } from '../../shared/localEdition'
 
 export const WINDOWS_APP_ID = LOCAL_APP_ID
@@ -104,7 +105,7 @@ export async function getWindowsInstallCompatibility(): Promise<WindowsInstallCo
   }
 
   // 开发环境只复用更新器的版本检查能力，不将本地运行目录识别为便携版。
-  if (!app.isPackaged) {
+  if (isDevelopmentRuntime()) {
     return {
       compatible: true,
       portable: false,
