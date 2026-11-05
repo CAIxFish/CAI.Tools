@@ -1,0 +1,218 @@
+diff --git a/runtime/electron-helper/preload.js b/runtime/electron-helper/preload.js
+index 8237cf65..b515f0e7 100644
+--- a/runtime/electron-helper/preload.js
++++ b/runtime/electron-helper/preload.js
+@@ -8,6 +8,20 @@
+  */
+ const { contextBridge, ipcRenderer } = require('electron');
+ 
++// CAI: 待办变更广播的订阅表；渲染端按 id 退订，避免重复注册 IPC 监听。
++const caiTodoListeners = new Map();
++let caiTodoSeq = 0;
++ipcRenderer.on('pet:todos-changed', (_event, change) => {
++  // 单个回调抛错不能影响同窗口其他订阅方，也不能把异常抛回主进程。
++  for (const callback of [...caiTodoListeners.values()]) {
++    try {
++      callback(change);
++    } catch (error) {
++      console.error('[cai-pet] todo change handler failed', error);
++    }
++  }
++});
++
+ contextBridge.exposeInMainWorld('petBridge', {
+   // 宠物窗口逐帧跟随：x/y/width/height 是窗口内容区坐标（用于移动窗口），
+   // boxX/boxY 是宠物包围盒左上角的工作区坐标——碰撞站场必须用包围盒，窗口坐标差半只宠物宽。
+@@ -81,6 +95,17 @@ contextBridge.exposeInMainWorld('petBridge', {
+   onDisplays(cb) {
+     ipcRenderer.on('pet:displays', (e, geo) => cb(geo));
+   },
++  // CAI: 订阅宿主在待办成功落盘后推送的完整快照；返回订阅 id，面板关闭时用它退订。
++  onTodosChanged(cb) {
++    if (typeof cb !== 'function') throw new TypeError('Todo change listener must be a function');
++    caiTodoSeq += 1;
++    caiTodoListeners.set(caiTodoSeq, cb);
++    return caiTodoSeq;
++  },
++  // CAI: 释放订阅；未知 id 视为已退订，重复调用安全。
++  offTodosChanged(id) {
++    caiTodoListeners.delete(id);
++  },
+ });
+ 
+ // CAI: retain launcher file delivery without exposing arbitrary filesystem paths.
+diff --git a/src/host/todo/store.ts b/src/host/todo/store.ts
+index fa8bd547..d4449fac 100644
+--- a/src/host/todo/store.ts
++++ b/src/host/todo/store.ts
+@@ -23,6 +23,16 @@ export interface TodoPatch {
+   done?: boolean;
+ }
+ 
++/** 一次已落盘变更的推送内容。 */
++export interface TodoChange {
++  /** 变更类型。 */
++  type: 'created' | 'updated' | 'removed';
++  /** 发生变化的记录标识。 */
++  id: string;
++  /** 最新完整清单（排序后的副本）：订阅方无需再次读盘即可与存储保持一致。 */
++  todos: TodoRecord[];
++}
++
+ /** 构造入参。 */
+ export interface TodoStoreOptions {
+   /** 待办文件绝对路径（父目录不存在时自动创建）。 */
+@@ -113,6 +123,8 @@ export class TodoStore {
+   declare private cached: TodoRecord[] | null;
+   /** 同一毫秒内建多条时的序号。 */
+   declare private seq: number;
++  /** 已订阅的变更回调；通知失败不回滚已完成的落盘。 */
++  declare private listeners: Set<(change: TodoChange) => void>;
+ 
+   constructor(options: TodoStoreOptions) {
+     this.file = options.file;
+@@ -122,6 +134,7 @@ export class TodoStore {
+     this.closed = false;
+     this.cached = null;
+     this.seq = 0;
++    this.listeners = new Set();
+   }
+ 
+   /** 全部待办（排序后的副本）。 */
+@@ -132,6 +145,23 @@ export class TodoStore {
+     });
+   }
+ 
++  /**
++   * 订阅已经成功落盘的待办变更。
++   *
++   * 通知只携带完整快照，订阅方不必再次读盘；回调抛错仅记录告警，不影响本次写入结果。
++   *
++   * @param listener 变更回调。
++   * @returns 取消订阅函数（幂等）。
++   * @throws 回调不是函数时抛错。
++   */
++  subscribe(listener: (change: TodoChange) => void): () => void {
++    if (typeof listener !== 'function') throw new Error('Todo change listener must be a function');
++    this.listeners.add(listener);
++    return () => {
++      this.listeners.delete(listener);
++    };
++  }
++
+   /**
+    * 新建一条。
+    *
+@@ -159,6 +189,8 @@ export class TodoStore {
+         lastRemindedAt: null,
+       };
+       await this.persist([...(this.cached ?? []), todo]);
++      // 只在 atomic rename 成功后通知；写入失败时调用方仍会收到异常。
++      this.publish({ type: 'created', id: todo.id, todos: sortTodos(this.cached ?? []) });
+       return cloneTodo(todo);
+     });
+   }
+@@ -192,6 +224,7 @@ export class TodoStore {
+       const updated = [...list];
+       updated[index] = next;
+       await this.persist(updated);
++      this.publish({ type: 'updated', id, todos: sortTodos(this.cached ?? []) });
+       return cloneTodo(next);
+     });
+   }
+@@ -208,6 +241,7 @@ export class TodoStore {
+       const next = list.filter((todo) => todo.id !== id);
+       if (next.length === list.length) return 0;
+       await this.persist(next);
++      this.publish({ type: 'removed', id, todos: sortTodos(this.cached ?? []) });
+       return 1;
+     });
+   }
+@@ -249,6 +283,26 @@ export class TodoStore {
+     return this.queue;
+   }
+ 
++  /**
++   * 向订阅方推送一次已成功落盘的变更。
++   *
++   * 每个订阅方拿到独立副本；单个回调失败只记录告警，不回滚写入、不影响其他订阅方。
++   *
++   * @param change 变更类型、目标标识与最新快照来源。
++   * @returns 无返回值。
++   */
++  private publish(change: { type: TodoChange['type']; id: string; todos: readonly TodoRecord[] }): void {
++    if (this.listeners.size === 0) return;
++    for (const listener of [...this.listeners]) {
++      try {
++        // 深拷贝避免订阅方修改缓存或影响其他订阅方。
++        listener({ type: change.type, id: change.id, todos: change.todos.map(cloneTodo) });
++      } catch (error) {
++        this.log.warn?.(`[dsh-pet] 待办变更通知失败：${messageOf(error)}`);
++      }
++    }
++  }
++
+   /**
+    * 每次事务先重读磁盘，避免缓存掩盖外部损坏或修改。
+    * @returns 读取与校验完成的 Promise。
+diff --git a/src/shared/todo/panel.ts b/src/shared/todo/panel.ts
+index ac3b899a..f36c4cd6 100644
+--- a/src/shared/todo/panel.ts
++++ b/src/shared/todo/panel.ts
+@@ -10,6 +10,12 @@ import { createTodoPanelParts, renderTodoList, setTodoBusy, setTodoError, type T
+ import { injectTodoCss } from './styles.ts';
+ import type { TodoItem } from './types.ts';
+ 
++/** 宿主广播的待办快照（CAI 运行时通过 preload 注入）。 */
++interface TodoChangePayload {
++  /** 最新完整清单。 */
++  todos: TodoItem[];
++}
++
+ /** 面板挂载参数。 */
+ export interface TodoPanelOptions {
+   /** 接口基址；桌面端可传绝对地址，缺省走同源前缀。 */
+@@ -28,6 +34,14 @@ export interface TodoPanel {
+   dispose: () => void;
+ }
+ 
++/** CAI 注入到宠物窗口的待办订阅桥；浏览器半边没有它，按可选处理。 */
++interface TodoChangeBridge {
++  /** 注册快照回调，返回订阅 id。 */
++  onTodosChanged?: (callback: (change: TodoChangePayload) => void) => number;
++  /** 按订阅 id 退订。 */
++  offTodosChanged?: (id: number) => void;
++}
++
+ /**
+  * 建一个待办面板并开始取数。
+  *
+@@ -132,11 +146,28 @@ export function createTodoPanel(options: TodoPanelOptions = {}): TodoPanel {
+   // 不自动聚焦输入框：面板挂在宠物头顶，抢走 DSH 输入框的焦点比少一次点击更烦。
+   void reload();
+ 
++  // CAI: 面板打开期间接收宿主广播；只重绘清单，保留输入框里尚未提交的草稿。
++  const todoBridge = (window as unknown as { petBridge?: TodoChangeBridge }).petBridge;
++  let todoListenerId: number | null = null;
++  if (todoBridge?.onTodosChanged) {
++    todoListenerId = todoBridge.onTodosChanged((change) => {
++      if (disposed || !Array.isArray(change?.todos)) return;
++      todos = change.todos;
++      setTodoError(parts, null);
++      renderTodoList(parts, todos, handlers, Date.now());
++    });
++  }
++
+   return {
+     el: parts.root,
+     dispose: () => {
+       if (disposed) return;
+       disposed = true;
++      // CAI: 必须先退订广播，否则面板关掉后仍会收到快照并操作已经摘掉的节点。
++      if (todoListenerId !== null) {
++        todoBridge?.offTodosChanged?.(todoListenerId);
++        todoListenerId = null;
++      }
+       // 监听必须摘：不摘的话面板关掉后它还会在每次点击时被判一次，等于永久挂着一个死回调。
+       document.removeEventListener('mousedown', onDocMouseDown, true);
+       parts.duePicker.dispose();

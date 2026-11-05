@@ -95,7 +95,7 @@ function createRow(item) {
   const checkbox = document.createElement('input')
   checkbox.type = 'checkbox'
   checkbox.checked = item.done
-  checkbox.disabled = state.busy
+  checkbox.disabled = state.busy || item.detached === true
   checkbox.setAttribute('aria-label', `${item.done ? '重新打开' : '完成'} ${item.text}`)
   checkbox.addEventListener('change', () => {
     void controller.update(item.id, checkbox.checked)
@@ -158,6 +158,15 @@ function render(next) {
   const visible = state.items.filter(
     (item) => filter.value === 'all' || (filter.value === 'done' ? item.done : !item.done)
   )
+  // 编辑中的待办被其他入口删除时仍保留编辑行：草稿不能随广播快照静默消失。
+  if (editDraft && state.loaded && !state.items.some((item) => item.id === editDraft.id))
+    visible.unshift({
+      id: editDraft.id,
+      text: editDraft.text,
+      done: false,
+      dueAt: null,
+      detached: true
+    })
   list.replaceChildren(...visible.map(createRow))
   if (state.loaded && !state.error && visible.length === 0 && !state.busy)
     status.textContent =
@@ -169,6 +178,14 @@ function render(next) {
 }
 
 const controller = createTodoController(window.ztools?.companionTodos, render)
+
+// 页面打开期间接收存储落盘广播；只更新清单，编辑草稿由 editDraft 独立保管。
+const stopTodoBroadcast = window.ztools?.companionTodos?.onChange?.((change) => {
+  if (!change || !Array.isArray(change.todos)) return
+  controller.applySnapshot(change.todos)
+})
+if (typeof stopTodoBroadcast === 'function')
+  window.addEventListener('unload', stopTodoBroadcast, { once: true })
 
 /**
  * 保存新增草稿；只有持久化成功才清空输入。

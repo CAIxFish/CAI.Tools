@@ -146,3 +146,40 @@ test('editing updates the shared record and leaves the saved value intact on fai
   assert.equal(controller.state.items[0].text, '只修改正文')
   assert.match(controller.state.error, /写入失败/)
 })
+
+test('broadcast snapshot applies immediately and reload stays consistent', async () => {
+  const api = fixture()
+  const controller = createTodoController(api, () => {})
+  assert.equal(await controller.load(), true)
+  // 兼容视图写入后由宿主推送完整快照，无需本地猜测或再次点击刷新。
+  api.items.push({ id: 'three', text: '兼容视图新增', dueAt: null, done: false })
+  assert.equal(controller.applySnapshot(api.items.map((item) => ({ ...item }))), true)
+  assert.equal(
+    controller.state.items.some((item) => item.id === 'three'),
+    true
+  )
+  assert.equal(controller.applySnapshot(null), false)
+  assert.equal(controller.state.items.length, 2)
+  // 重开页面仍从同一存储读取到相同内容。
+  await controller.load()
+  assert.deepEqual(
+    controller.state.items.map((item) => item.id),
+    ['one', 'three']
+  )
+})
+
+test('a broadcast arriving before the create response does not duplicate the row', async () => {
+  const api = fixture()
+  let controller
+  api.create = async (input) => {
+    const item = { ...input, id: 'two', done: false }
+    api.items.push(item)
+    // 模拟广播先于 IPC 响应到达。
+    controller.applySnapshot(api.items.map((value) => ({ ...value })))
+    return { ...item }
+  }
+  controller = createTodoController(api, () => {})
+  await controller.load()
+  assert.equal(await controller.create('新事项', ''), true)
+  assert.deepEqual(controller.state.items.map((item) => item.id).sort(), ['one', 'two'])
+})

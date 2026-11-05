@@ -15,7 +15,7 @@
 
 ## Ordered replay
 
-The source lock fixes eight standard unified diffs in order:
+The source lock fixes nine standard unified diffs in order:
 
 1. `0001-cai-defaults.patch`: built-in display name and initial desktop surface.
 2. `0002-isolated-home.patch`: host-owned isolated data directory.
@@ -28,5 +28,7 @@ The source lock fixes eight standard unified diffs in order:
 7. `0007-private-todo-read.patch`: require the existing session token for todo reads as well as writes; authenticated CAI and compatibility views retain access.
 
 8. `0008-safe-memory-read.patch`: use CAI's strict memory reader so malformed or unreadable history cannot be silently replaced by an empty conversation.
+
+9. `0009-todo-change-broadcast.patch`: after a todo transaction is atomically persisted, publish the sorted complete snapshot to subscribers; failed writes and reminder bookkeeping stay silent. The compatibility todo panel subscribes through the CAI preload bridge (`petBridge.onTodosChanged`) and refreshes without discarding its draft input, while browser halves without the bridge keep the original behavior.
 
 The optional host capabilities preserve original DSH behavior when absent. Raw vendor bytes remain unchanged. Both original and final patched digests are checked; applying a patch alone is not compatibility evidence. Tests are under `tests/scripts/desktopPetUpstream.test.ts`, `tests/main/desktopPetStorage*.test.ts` and source Electron E2E.

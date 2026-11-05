@@ -3,15 +3,22 @@ import path from 'node:path'
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => Promise<unknown>>(),
+  listeners: new Map<string, (...args: any[]) => unknown>(),
   list: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
-  remove: vi.fn()
+  remove: vi.fn(),
+  subscribe: vi.fn()
 }))
 vi.mock('electron', () => ({
   app: { isPackaged: false },
   ipcMain: {
-    handle: (name: string, fn: (...args: any[]) => Promise<unknown>) => mocks.handlers.set(name, fn)
+    handle: (name: string, fn: (...args: any[]) => Promise<unknown>) =>
+      mocks.handlers.set(name, fn),
+    // 单向通道（unsubscribe）注册，仅记录以便断言，不改变既有 handle 语义。
+    on: (name: string, fn: (...args: any[]) => unknown) => mocks.listeners.set(name, fn),
+    // Electron 侧真实存在的解绑接口，实现与对话框类 API 会用到；mock 保持同名可调用。
+    removeListener: (name: string) => mocks.listeners.delete(name)
   }
 }))
 vi.mock('../../src/main/core/floatingBallManager', () => ({
@@ -19,7 +26,8 @@ vi.mock('../../src/main/core/floatingBallManager', () => ({
     listCompanionTodos: mocks.list,
     createCompanionTodo: mocks.create,
     updateCompanionTodo: mocks.update,
-    removeCompanionTodo: mocks.remove
+    removeCompanionTodo: mocks.remove,
+    subscribeCompanionTodos: mocks.subscribe
   }
 }))
 import { registerCompanionTodosIPC } from '../../src/main/api/plugin/companionTodos'
@@ -46,6 +54,7 @@ describe('伙伴待办 IPC', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.handlers.clear()
+    mocks.listeners.clear()
   })
   it('插件管理器不可用时拒绝调用', async () => {
     registerCompanionTodosIPC(null)

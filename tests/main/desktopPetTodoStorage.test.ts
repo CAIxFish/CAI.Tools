@@ -115,8 +115,12 @@ describe('patched todo storage protects original data', () => {
     const store = make()
     let release!: () => void
     let started!: () => void
-    const gate = new Promise<void>((resolve) => { release = resolve })
-    const opened = new Promise<void>((resolve) => { started = resolve })
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const opened = new Promise<void>((resolve) => {
+      started = resolve
+    })
     const originalOpen = fs.open
     vi.spyOn(fs, 'open').mockImplementation(async (...args: any[]) => {
       started()
@@ -130,7 +134,9 @@ describe('patched todo storage protects original data', () => {
     const closing = store.close()
     expect(store.close()).toBe(closing)
     let drained = false
-    void closing.then(() => { drained = true })
+    void closing.then(() => {
+      drained = true
+    })
     try {
       await expect(store.list()).rejects.toThrow('Todo store is closed')
       expect(drained).toBe(false)
@@ -139,7 +145,9 @@ describe('patched todo storage protects original data', () => {
     }
     await Promise.all([first, second, closing])
     expect(JSON.parse(await readFile(file, 'utf8')).todos).toHaveLength(2)
-    await expect(store.create({ text: '不能接受', dueAt: null })).rejects.toThrow('Todo store is closed')
+    await expect(store.create({ text: '不能接受', dueAt: null })).rejects.toThrow(
+      'Todo store is closed'
+    )
   })
 
   it('propagates non-ENOENT read errors instead of treating them as empty', async () => {
@@ -218,6 +226,55 @@ describe('patched todo storage protects original data', () => {
       { rest: 'todos', method: 'POST', body: JSON.stringify({ text: '禁止覆盖' }) }
     )
     expect(result.obj).toMatchObject({ ok: false, reason: 'internal-error' })
+    expect(await readFile(file, 'utf8')).toBe(original)
+  })
+})
+
+describe('patched todo storage broadcasts committed changes', () => {
+  it('publishes committed snapshots and stays consistent after reopening', async () => {
+    const { make } = await createService()
+    const store = make()
+    const changes: any[] = []
+    const stop = store.subscribe((change: any) => changes.push(change))
+    const created = await store.create({ text: '广播记录', dueAt: null })
+    expect(changes).toHaveLength(1)
+    expect(changes[0]).toMatchObject({ type: 'created', id: created.id })
+    expect(changes[0].todos).toEqual([
+      expect.objectContaining({ id: created.id, text: '广播记录' })
+    ])
+    await store.update(created.id, { done: true })
+    expect(changes.at(-1)).toMatchObject({ type: 'updated', id: created.id })
+    expect(changes.at(-1).todos[0]).toMatchObject({ done: true })
+    await store.remove(created.id)
+    expect(changes.at(-1)).toMatchObject({ type: 'removed', id: created.id, todos: [] })
+    // 退订只停止推送，不影响存储本身；重开后仍读到同一份磁盘内容。
+    stop()
+    await store.create({ text: '退订后', dueAt: null })
+    expect(changes).toHaveLength(3)
+    expect((await make().list()).map((value: any) => value.text)).toEqual(['退订后'])
+  })
+
+  it('keeps writes successful when a subscriber throws and stays silent on failures', async () => {
+    const { file, make } = await createService()
+    const store = make()
+    const listener = vi.fn(() => {
+      throw new Error('injected listener')
+    })
+    store.subscribe(listener)
+    const created = await store.create({ text: '仍然成功', dueAt: null })
+    expect(created.text).toBe('仍然成功')
+    expect(listener).toHaveBeenCalledTimes(1)
+    // 提醒记账不是用户可见变更，不广播。
+    await store.markReminded(created.id, 5)
+    expect(listener).toHaveBeenCalledTimes(1)
+    // 原子替换失败时必须保持沉默，不能先报成功。
+    const original = await readFile(file, 'utf8')
+    vi.spyOn(fs, 'rename').mockRejectedValue(
+      Object.assign(new Error('injected rename'), { code: 'EIO' })
+    )
+    syncBuiltinESMExports()
+    await expect(store.update(created.id, { text: '不会写入' })).rejects.toThrow('injected rename')
+    expect(listener).toHaveBeenCalledTimes(1)
     expect(await readFile(file, 'utf8')).toBe(original)
   })
 })

@@ -4426,8 +4426,8 @@
     {
       "file": "patches/dsh-pet/PATCHES.md",
       "artifactName": "PATCHES.md",
-      "sha256": "0a32385828ba92264f98390e7799c2419e10b3e68b268cf4b52ffbb44b1cdb51",
-      "bytes": 2483
+      "sha256": "6a2e2bfd56338738e80df325c613a7fb2d9856cba4667718546420078e17f425",
+      "bytes": 2895
     },
     {
       "file": "patches/dsh-pet/provenance.json",
@@ -4467,6 +4467,10 @@
     {
       "file": "patches/dsh-pet/0008-safe-memory-read.patch",
       "sha256": "ed05b93789c1907b0f49eb6d20fa91784d06b97141e94794ac425208e9681cfc"
+    },
+    {
+      "file": "patches/dsh-pet/0009-todo-change-broadcast.patch",
+      "sha256": "6a029b3d08c13440caa74869f5f10aa495108da71afb94d351bc16a707409a00"
     }
   ],
   "patchedFiles": [
@@ -4477,8 +4481,8 @@
     },
     {
       "file": "runtime/electron-helper/preload.js",
-      "bytes": 4799,
-      "sha256": "b27ff2a3b7e5efc3e62294ffb3abf30bc43f85a29051f437e4f2d050f438bd4d"
+      "bytes": 5777,
+      "sha256": "2c7ee2e6cb2be22a740eb802c0a2a4cd83ff074814e4b1b8b94dc6c27826de70"
     },
     {
       "file": "src/host/helper/electron.ts",
@@ -4542,8 +4546,8 @@
     },
     {
       "file": "src/host/todo/store.ts",
-      "bytes": 11303,
-      "sha256": "e811a9f0d2e4ebd5051d262f88425c8c42e0e81469e3cdebdd170b96606f727d"
+      "bytes": 13568,
+      "sha256": "784afe0fae91d54aee9e97b2db1fb07b1c41b67a48af26fde49951cac1e6eaf0"
     },
     {
       "file": "src/host/index.ts",
@@ -4554,6 +4558,11 @@
       "file": "src/standalone/request-security.ts",
       "bytes": 7306,
       "sha256": "ad9a90bdb0d78c937a6e75e32578e61a8db3281f570b1bf7a773f8068cf4bb5f"
+    },
+    {
+      "file": "src/shared/todo/panel.ts",
+      "bytes": 7370,
+      "sha256": "b7893ae2da923296fd427b866fcd36810c3daf6f66f168fd57d7d6e868900cbb"
     }
   ]
 }

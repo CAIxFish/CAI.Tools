@@ -83,7 +83,8 @@ export function createTodoController(api, changed) {
           state.loaded = true
         }
         const item = await api.create(draft)
-        state.items = [item, ...state.items]
+        // 广播可能先于本次响应到达；按 id 去重，避免同一条记录出现两次。
+        state.items = [item, ...state.items.filter((current) => current.id !== item.id)]
         state.loaded = true
         state.notice = '已添加待办。'
       }),
@@ -126,6 +127,18 @@ export function createTodoController(api, changed) {
         if (!(await api.remove(id))) throw new Error('这条待办已不存在，请重新读取。')
         state.items = state.items.filter((current) => current.id !== id)
         state.notice = '已删除待办。'
-      })
+      }),
+    /**
+     * 应用宿主广播的完整快照，不触碰忙碌标记或页面编辑草稿。
+     * @param {Array<object>} items 宿主推送的最新清单。
+     * @returns {boolean} 清单有效并已应用时为 true。
+     */
+    applySnapshot: (items) => {
+      if (!Array.isArray(items)) return false
+      state.items = items
+      state.loaded = true
+      render()
+      return true
+    }
   }
 }

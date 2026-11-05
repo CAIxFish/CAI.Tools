@@ -1,10 +1,13 @@
-import { app, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import path from 'node:path'
 import type { PluginManager } from '../../managers/pluginManager'
 import { getInternalPluginPath } from '../../core/internalPlugins'
+import { isDevelopmentRuntime } from '../../core/runtimeMode'
 import floatingBallManager from '../../core/floatingBallManager'
+import type { CompanionTodoChange } from '../../../shared/desktopCompanionContracts'
 
 type TodoPatch = { text?: string; dueAt?: number | null; done?: boolean }
+type AuthorizedEvent = IpcMainInvokeEvent | IpcMainEvent
 
 /**
  * 校验待办 ID，避免路径注入及非字符串参数。
@@ -99,14 +102,17 @@ function unwrap(response: unknown, field: 'todos' | 'todo' | 'removed'): unknown
 export function registerCompanionTodosIPC(
   pluginManager: Pick<PluginManager, 'getPluginInfoByWebContents'> | null
 ): void {
-  const pluginPath = path.join(getInternalPluginPath('companion'), app.isPackaged ? '' : 'public')
+  const pluginPath = path.join(
+    getInternalPluginPath('companion'),
+    isDevelopmentRuntime() ? 'public' : ''
+  )
   /**
    * 检查插件身份、随包位置和主框架。
    * @param event 当前 IPC 请求。
    * @returns 无返回值。
    * @throws 请求不是伙伴插件主框架时抛错。
    */
-  function authorize(event: IpcMainInvokeEvent): void {
+  function authorize(event: AuthorizedEvent): void {
     const plugin = pluginManager?.getPluginInfoByWebContents(event.sender)
     if (
       !plugin?.isBundledInternal ||
@@ -117,6 +123,66 @@ export function registerCompanionTodosIPC(
     )
       throw new Error('待办接口仅限内置伙伴插件主框架调用。')
   }
+  /** 已授权的待办页面；销毁或主动退订后不再接收广播。 */
+  const subscribers = new Set<WebContents>()
+  /**
+   * 登记一个已授权页面；同一 WebContents 只登记一次，销毁时自动清理。
+   * @param contents 请求订阅的页面。
+   * @returns 无返回值。
+   */
+  function remember(contents: WebContents): void {
+    if (subscribers.has(contents)) return
+    subscribers.add(contents)
+    contents.once('destroyed', () => subscribers.delete(contents))
+  }
+  /**
+   * 把已成功落盘的变更推给仍存活的订阅页面。
+   * @param change 上游存储广播的变更与完整快照。
+   * @returns 无返回值。
+   */
+  function broadcast(change: CompanionTodoChange): void {
+    for (const contents of [...subscribers]) {
+      // 页面已销毁时先摘除，后续广播不再触碰失效 WebContents。
+      if (contents.isDestroyed()) {
+        subscribers.delete(contents)
+        continue
+      }
+      try {
+        contents.send('companion-todos:changed', change)
+      } catch {
+        // 发送失败视为页面已不可用，只影响该订阅方。
+        subscribers.delete(contents)
+      }
+    }
+  }
+  ipcMain.handle(
+    'companion-todos:subscribe',
+    /**
+     * 登记页面接收待办变更广播。
+     * @param event 当前 IPC 请求。
+     * @returns 固定为 true。
+     * @throws 来源未经授权时抛错。
+     */ async (event) => {
+      authorize(event)
+      remember(event.sender)
+      return true
+    }
+  )
+  ipcMain.on(
+    'companion-todos:unsubscribe',
+    /**
+     * 页面卸载时退订；未授权的请求静默忽略。
+     * @param event 当前单向 IPC 事件。
+     * @returns 无返回值。
+     */ (event) => {
+      try {
+        authorize(event)
+      } catch {
+        return
+      }
+      subscribers.delete(event.sender)
+    }
+  )
   ipcMain.handle(
     'companion-todos:list',
     /**
@@ -178,4 +244,6 @@ export function registerCompanionTodosIPC(
       return unwrap(await floatingBallManager.removeCompanionTodo(todoId(id)), 'removed')
     }
   )
+  // 单一来源：所有入口（原生页或兼容视图）的写入都由上游存储落盘后广播，这里只做转发。
+  floatingBallManager.subscribeCompanionTodos(broadcast)
 }
