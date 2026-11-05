@@ -293,21 +293,49 @@ describe('desktop pet persistence authority', () => {
     expect(await readFile(f.paths.userFile, 'utf8')).toBe(f.old)
   })
 
-  it('refuses junctions and does not touch their outside target', async (context) => {
+  it('refuses junctions and does not touch their outside target', async () => {
     const f = await fixture(),
       outside = join(f.owner, 'outside')
     await mkdir(outside)
     await writeFile(join(outside, 'fish-config.json'), 'keep')
-    // Windows 过滤驱动可能让刚创建的 junction 短暂不可读；确认夹具可读后再断言产品行为。
-    if (!(await tryCreateReadableDirLink(outside, f.paths.petDir))) {
-      if (process.platform !== 'win32') throw new Error('目录链接夹具在非 Windows 平台不可读')
-      context.skip('Windows 无法稳定创建可读 junction，缺少断言前置条件')
-    }
-    await expect(
-      f.store.writeTextAtomic(join(f.paths.petDir, 'fish-config.json'), '{}')
-    ).rejects.toThrow('link')
+    // 注入 Windows 过滤驱动下的真实故障状态：junction 目录项在列，lstat 却报 ENOENT。
+    const normalized = (value: string): string => resolve(value).toLowerCase()
+    const targetPath = join(f.paths.petDir, 'fish-config.json')
+    const realLstat = fs.lstat,
+      realReaddir = fs.readdir
+    vi.spyOn(fs, 'lstat').mockImplementation((async (value: string) => {
+      if (normalized(value) === normalized(f.paths.petDir))
+        throw Object.assign(new Error('simulated ENOENT'), { code: 'ENOENT' })
+      return realLstat(value as never)
+    }) as never)
+    vi.spyOn(fs, 'readdir').mockImplementation((async (value: string, options?: unknown) => {
+      if (normalized(value) === normalized(join(f.owner, 'data')))
+        return [{ name: 'pet', isSymbolicLink: () => true, isDirectory: () => false }]
+      return options ? realReaddir(value as never, options as never) : realReaddir(value as never)
+    }) as never)
+    await expect(f.store.writeTextAtomic(targetPath, '{}')).rejects.toThrow('link')
     expect(await readFile(join(outside, 'fish-config.json'), 'utf8')).toBe('keep')
     await expect(f.store.snapshot()).rejects.toThrow('link')
+    vi.restoreAllMocks()
+    // 无法独立证明缺失时按不可检查拒绝，错误必须指向根因而不是裸 ENOENT。
+    vi.spyOn(fs, 'lstat').mockImplementation((async (value: string) => {
+      if (normalized(value) === normalized(f.paths.petDir))
+        throw Object.assign(new Error('simulated ENOENT'), { code: 'ENOENT' })
+      return realLstat(value as never)
+    }) as never)
+    vi.spyOn(fs, 'readdir').mockImplementation((async (value: string, options?: unknown) => {
+      if (normalized(value) === normalized(join(f.owner, 'data')))
+        throw Object.assign(new Error('injected readdir failure'), { code: 'EACCES' })
+      return options ? realReaddir(value as never, options as never) : realReaddir(value as never)
+    }) as never)
+    await expect(f.store.writeTextAtomic(targetPath, '{}')).rejects.toThrow('not inspectable')
+    expect(await readFile(join(outside, 'fish-config.json'), 'utf8')).toBe('keep')
+    vi.restoreAllMocks()
+    // 真实目录链接：可读时按链接拒绝，不可读时按不可检查拒绝，但绝不能触碰外部目标。
+    await tryCreateReadableDirLink(outside, f.paths.petDir, 500)
+    await expect(f.store.writeTextAtomic(targetPath, '{}')).rejects.toThrow(/link|inspectable/)
+    expect(await readFile(join(outside, 'fish-config.json'), 'utf8')).toBe('keep')
+    await expect(f.store.snapshot()).rejects.toThrow(/link|inspectable/)
   })
 
   it('migrates legacy bytes once and never replaces an existing new file', async () => {
@@ -342,5 +370,43 @@ describe('desktop pet persistence authority', () => {
       'main-config.json',
       'main-config.jsonc'
     ])
+  })
+
+  it('keeps both files when Windows reports EISDIR for an existing migration target', async () => {
+    const f = await fixture()
+    await rm(f.paths.userFile)
+    await writeFile(f.paths.legacyUserFile, '{"name":"legacy"}')
+    // 真实迁移竞争在 Windows 上返回 EISDIR 而不是 EEXIST，同样按“保留两份”处理。
+    vi.spyOn(fs, 'link').mockImplementationOnce(async () => {
+      await writeFile(f.paths.userFile, 'new winner')
+      throw Object.assign(new Error('EISDIR: illegal operation on a directory'), { code: 'EISDIR' })
+    })
+    await expect(f.store.prepare()).resolves.toBeUndefined()
+    expect(await readFile(f.paths.userFile, 'utf8')).toBe('new winner')
+    expect(await readFile(f.paths.legacyUserFile, 'utf8')).toBe('{"name":"legacy"}')
+    expect((await readdir(join(f.owner, 'data'))).sort()).toEqual([
+      'main-config.json',
+      'main-config.jsonc'
+    ])
+  })
+
+  it('does not swallow hard-link failures outside the competition errno set', async () => {
+    const f = await fixture()
+    await rm(f.paths.userFile)
+    await writeFile(f.paths.legacyUserFile, '{"name":"legacy"}')
+    vi.spyOn(fs, 'link').mockImplementationOnce(async () => {
+      throw Object.assign(new Error('denied'), { code: 'EACCES' })
+    })
+    await expect(f.store.prepare()).rejects.toThrow('denied')
+    expect(await readFile(f.paths.legacyUserFile, 'utf8')).toBe('{"name":"legacy"}')
+    expect(await readdir(join(f.owner, 'data'))).toEqual(['main-config.json'])
+  })
+
+  it('creates a proven-missing kind directory instead of rejecting it', async () => {
+    const f = await fixture(),
+      target = join(f.paths.petDir, 'fish-config.json')
+    // 首次创建合法目标：pet 目录确实不存在，父目录枚举可独立证明。
+    await expect(f.store.writeTextAtomic(target, '{"name":"fish"}')).resolves.toBeUndefined()
+    expect(await readFile(target, 'utf8')).toBe('{"name":"fish"}')
   })
 })

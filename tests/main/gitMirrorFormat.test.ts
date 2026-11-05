@@ -14,9 +14,11 @@ import {
   assertDistinctMirrorPaths,
   recordRelativePath,
   resolveSafeMirrorPath,
-  assertSeparateMirrorRoot
+  assertSeparateMirrorRoot,
+  pathSafetyIo
 } from '../../src/main/core/gitMirror/pathSafety'
 import { initializeMirrorAttributes } from '../../src/main/core/gitMirror/attributes'
+import type { Dirent } from 'node:fs'
 
 const roots: string[] = []
 
@@ -32,6 +34,7 @@ async function fixture(): Promise<string> {
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   // 只清理本文件创建且已释放句柄的临时目录；junction 递归删除偶发 ENOTEMPTY，需重试。
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
@@ -134,20 +137,49 @@ test('拒绝 UNC 和相对同步根，以及过深路径', async () => {
   expect(() => assertRelativeMirrorPath(Array(65).fill('a').join('/'))).toThrow('PATH_TOO_DEEP')
 })
 
-test('逐级拒绝 junction，包括同步根或父级的跳转', async (context) => {
+test('lstat 不可信的目录项一律拒绝，包括同步根和父级跳转', async () => {
   const root = await fixture()
   await mkdir(path.join(root, 'repo'))
   await mkdir(path.join(root, 'outside'))
-  // Windows 过滤驱动可能让刚创建的 junction 短暂不可读；确认夹具可读后才断言产品拒绝链接。
-  if (!(await tryCreateReadableDirLink(path.join(root, 'outside'), path.join(root, 'repo/link')))) {
-    if (process.platform !== 'win32') throw new Error('目录链接夹具在非 Windows 平台不可读')
-    context.skip('Windows 无法稳定创建可读 junction，缺少断言前置条件')
-  }
+  const linkPath = path.join(root, 'repo/link')
+  const normalized = (value: string): string => path.resolve(value).toLowerCase()
+  const realLstat = pathSafetyIo.lstat,
+    realReaddir = pathSafetyIo.readdir
+  const fakeEntry = (name: string, link: boolean): Dirent =>
+    ({ name, isSymbolicLink: (): boolean => link }) as unknown as Dirent
+  // 注入 Windows 过滤驱动下的真实故障状态：目录枚举能看到 link，lstat 却报 ENOENT。
+  vi.spyOn(pathSafetyIo, 'lstat').mockImplementation(async (target) => {
+    if (normalized(target) === normalized(linkPath))
+      throw Object.assign(new Error('simulated ENOENT'), { code: 'ENOENT' })
+    return realLstat(target)
+  })
+  vi.spyOn(pathSafetyIo, 'readdir').mockImplementation(async (target, options) => {
+    if (normalized(target) !== normalized(path.join(root, 'repo')))
+      return realReaddir(target, options)
+    return [...(await realReaddir(target, options)), fakeEntry('link', true)]
+  })
+  // 父级跳转与同步根跳转都不得因为 lstat 报 ENOENT 而被当作“不存在”放行。
   await expect(resolveSafeMirrorPath(path.join(root, 'repo'), 'link/data.json')).rejects.toThrow(
-    'SYMLINK'
+    'SYMLINK_NOT_ALLOWED'
   )
-  await expect(resolveSafeMirrorPath(path.join(root, 'repo/link'), 'data.json')).rejects.toThrow(
-    'SYMLINK'
+  await expect(resolveSafeMirrorPath(linkPath, 'data.json')).rejects.toThrow('SYMLINK_NOT_ALLOWED')
+  // 目录项在列却被报告缺失时，即使无法确认是链接，也必须按不可检查拒绝。
+  vi.spyOn(pathSafetyIo, 'readdir').mockImplementation(async (target, options) => {
+    if (normalized(target) !== normalized(path.join(root, 'repo')))
+      return realReaddir(target, options)
+    return [...(await realReaddir(target, options)), fakeEntry('link', false)]
+  })
+  await expect(resolveSafeMirrorPath(path.join(root, 'repo'), 'link/data.json')).rejects.toThrow(
+    'PATH_NOT_INSPECTABLE'
+  )
+  vi.restoreAllMocks()
+  // 真实目录链接（若系统可创建）：可读时按链接拒绝，不可读时按不可检查拒绝，但绝不能放行。
+  await tryCreateReadableDirLink(path.join(root, 'outside'), linkPath, 500)
+  await expect(resolveSafeMirrorPath(path.join(root, 'repo'), 'link/data.json')).rejects.toThrow(
+    /SYMLINK_NOT_ALLOWED|PATH_NOT_INSPECTABLE/
+  )
+  await expect(resolveSafeMirrorPath(linkPath, 'data.json')).rejects.toThrow(
+    /SYMLINK_NOT_ALLOWED|PATH_NOT_INSPECTABLE/
   )
 })
 

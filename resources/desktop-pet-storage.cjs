@@ -125,8 +125,8 @@ function isRecord(value) {
 /**
  * 检查现有祖先，拒绝目录 junction 和符号链接。
  * @param {string} path 已校验的绝对路径。
- * @returns {Promise<object|undefined>} 目标 lstat 或不存在。
- * @throws 祖先链接、非目录或检查失败时抛错。
+ * @returns {Promise<object|undefined>} 目标 lstat 或经证明的不存在。
+ * @throws 祖先链接、非目录或检查失败时抛错；lstat 的 ENOENT 必须由父目录枚举独立证明。
  */
 async function inspectPath(path) {
   const root = parse(path).root,
@@ -134,12 +134,30 @@ async function inspectPath(path) {
   let current = root,
     result
   for (let index = 0; index < parts.length; index++) {
+    const parent = current
     current = join(current, parts[index])
     try {
       result = await fs.lstat(current)
     } catch (error) {
-      if (error.code === 'ENOENT') return undefined
-      throw error
+      if (error.code !== 'ENOENT') throw error
+      // 过滤驱动可能对真实链接返回假 ENOENT；只有父目录枚举能独立证明缺失时才可当作不存在。
+      let entries
+      try {
+        entries = await fs.readdir(parent, { withFileTypes: true })
+      } catch (readError) {
+        throw new Error(
+          `Storage path is not inspectable: ${current} (lstat ENOENT, parent ${parent} unreadable: ${
+            readError.code ?? 'unknown'
+          })`
+        )
+      }
+      const entry = entries.find((item) => item.name.toLowerCase() === parts[index].toLowerCase())
+      if (!entry) return undefined
+      // 目录枚举能看到该名字却无法 lstat，说明文件系统状态不稳定，不能放行写入。
+      if (entry.isSymbolicLink()) throw new Error(`Storage link rejected: ${current}`)
+      throw new Error(
+        `Storage path is not inspectable: ${current} (lstat ENOENT while its parent lists the entry)`
+      )
     }
     if (result.isSymbolicLink()) throw new Error(`Storage link rejected: ${current}`)
     if (index < parts.length - 1 && !result.isDirectory())
@@ -391,7 +409,8 @@ function createPetStorage({ paths, readConfig }) {
           fs.link(temporary, target)
         )
       } catch (error) {
-        if (error.code === 'EEXIST') return
+        // 并发写入者已建好目标时，Windows 返回 EISDIR、POSIX 返回 EEXIST，都按“保留两份”处理。
+        if (error.code === 'EEXIST' || error.code === 'EISDIR') return
         throw error
       }
       // 仅当源字节仍与迁移时相同才移除旧名称，手工编辑竞争留下两份供用户处理。

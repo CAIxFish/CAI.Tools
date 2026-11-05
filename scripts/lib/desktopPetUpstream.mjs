@@ -11,7 +11,18 @@ import {
   rename,
   rm
 } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+
+/**
+ * 路径边界检查使用的文件系统读取实现。
+ * 生产环境始终使用 Node 原生实现；测试可替换其中的单个方法，
+ * 以确定性覆盖 Windows 过滤驱动下无法在真机稳定复现的失败分支。
+ */
+export const pathProbe = {
+  lstat: (target) => lstat(target),
+  realpath: (target) => realpath(target),
+  readdir: (target, options) => readdir(target, options)
+}
 
 /**
  * 对原始字节计算摘要，不转换上游换行。
@@ -50,16 +61,50 @@ export function portablePath(value) {
 }
 
 /**
- * 只在明确目录内解析路径，并拒绝现有链接祖先。
- * @param {string} root 所属目录。
- * @param {string} value 相对路径。
- * @returns {Promise<string>} 所属目录内的绝对路径。
- * @throws 链接、越界或检查失败时抛错。
+ * 读取目录项；`lstat` 的 ENOENT 只有在父目录枚举独立证明缺失时才视为不存在。
+ * @param {string} parent 已由调用方确认存在的父目录。
+ * @param {string} name 目录项名称。
+ * @param {string} target 目标绝对路径，仅用于错误文案。
+ * @returns {Promise<import('node:fs').Stats|null>} 目标状态或经证明的缺失。
+ * @throws 父目录不可读、枚举结果自相矛盾或目录项是链接时抛错。
+ */
+async function inspectEntry(parent, name, target) {
+  try {
+    return await pathProbe.lstat(target)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    let entries
+    try {
+      entries = await pathProbe.readdir(parent, { withFileTypes: true })
+    } catch (readError) {
+      throw new Error(
+        `Path cannot be inspected: ${target} (lstat ENOENT, parent unreadable: ${
+          readError.code ?? 'unknown'
+        })`
+      )
+    }
+    const entry = entries.find((item) => item.name.toLowerCase() === name.toLowerCase())
+    if (!entry) return null
+    if (entry.isSymbolicLink()) throw new Error(`Symbolic link rejected: ${target}`)
+    throw new Error(
+      `Path cannot be inspected: ${target} (lstat ENOENT while directory lists the entry)`
+    )
+  }
+}
+
+/**
+ * 把相对值解析到根目录以内，并逐级拒绝链接和无法检查的目录项。
+ * @param {string} root 已存在的同步根。
+ * @param {string} value POSIX 分隔的相对路径。
+ * @returns {Promise<string>} 根目录内的绝对路径，允许尾部尚未创建。
+ * @throws 路径逃逸、链接或路径不可检查时抛错。
  */
 export async function containedPath(root, value) {
   portablePath(value)
-  if ((await lstat(root)).isSymbolicLink()) throw new Error('Symbolic link rejected')
-  const base = await realpath(root),
+  const rootInfo = await inspectEntry(dirname(root), basename(root), root)
+  if (!rootInfo) throw new Error(`Root does not exist: ${root}`)
+  if (rootInfo.isSymbolicLink()) throw new Error('Symbolic link rejected')
+  const base = await pathProbe.realpath(root),
     target = resolve(base, value),
     rel = relative(base, target)
   if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel))
@@ -67,12 +112,10 @@ export async function containedPath(root, value) {
   let current = base
   for (const part of value.split('/')) {
     current = join(current, part)
-    try {
-      if ((await lstat(current)).isSymbolicLink())
-        throw new Error(`Symbolic link rejected: ${current}`)
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error
-    }
+    const info = await inspectEntry(dirname(current), part, current)
+    // 已独立证明该层缺失时，更深的层级不可能存在，无需继续探测。
+    if (!info) break
+    if (info.isSymbolicLink()) throw new Error(`Symbolic link rejected: ${current}`)
   }
   return target
 }
@@ -263,13 +306,12 @@ export async function buildFromSnapshot(root, compile) {
     await mkdir(staging)
     await compile(source, staging, lock)
     await listFiles(staging)
-    try {
-      await lstat(output)
+    // 只有父目录枚举独立证明输出目录缺失时才按“首次构建”处理，否则拒绝而不是覆盖。
+    const outputInfo = await inspectEntry(dirname(output), basename(output), output)
+    if (outputInfo) {
       await listFiles(output)
       await rename(output, backup)
       previous = true
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error
     }
     try {
       await rename(staging, output)

@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import type { Dirent } from 'node:fs'
 import { tryCreateReadableDirLink } from '../helpers/portableDirLink'
 import {
   buildFromSnapshot,
+  containedPath,
+  pathProbe,
   portablePath,
   sha256,
   verifySnapshot
@@ -15,6 +18,7 @@ const patch =
   'diff --git a/config.txt b/config.txt\n--- a/config.txt\n+++ b/config.txt\n@@ -1,2 +1,2 @@\n-original\n+patched\n context\n'
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   for (const owner of owners.splice(0)) {
     if (
       !resolve(owner).startsWith(resolve('test-results') + '\\') &&
@@ -139,19 +143,48 @@ describe('replayable desktop pet source generations', () => {
       await expect(buildFromSnapshot(f.root, vi.fn())).rejects.toThrow(/Unsafe|outside snapshot/)
     }
   )
-  it('rejects output junctions before touching their outside target', async (context) => {
+  it('rejects links whose lstat cannot be trusted, before touching their outside target', async () => {
     const f = await fixture(),
       outside = join(f.root, 'outside')
     await mkdir(outside)
     await writeFile(join(outside, 'keep.txt'), 'keep')
     await rm(f.output, { recursive: true })
-    // 确认夹具的目录链接可被 lstat 识别；Windows 上创建瞬间可能短暂不可读。
-    if (!(await tryCreateReadableDirLink(outside, f.output))) {
-      if (process.platform !== 'win32') throw new Error('目录链接夹具在非 Windows 平台不可读')
-      context.skip('Windows 无法稳定创建可读 junction，缺少断言前置条件')
-    }
-    await expect(buildFromSnapshot(f.root, vi.fn())).rejects.toThrow('Symbolic link')
+    const normalized = (value: string): string => resolve(value).toLowerCase(),
+      realLstat = pathProbe.lstat,
+      realReaddir = pathProbe.readdir
+    // 注入 Windows 过滤驱动下的真实故障状态：输出目录项在列，lstat 却报 ENOENT。
+    vi.spyOn(pathProbe, 'lstat').mockImplementation(async (target: string) => {
+      if (normalized(target) === normalized(f.output))
+        throw Object.assign(new Error('simulated ENOENT'), { code: 'ENOENT' })
+      return realLstat(target)
+    })
+    vi.spyOn(pathProbe, 'readdir').mockImplementation(async (target: string, options?: unknown) => {
+      if (normalized(target) === normalized(join(f.root, 'resources')))
+        return [{ name: 'dsh-pet', isSymbolicLink: () => true }] as unknown as Dirent[]
+      return realReaddir(target, options as never)
+    })
+    await expect(buildFromSnapshot(f.root, vi.fn())).rejects.toThrow(/Symbolic link|inspectable/)
     expect(await readFile(join(outside, 'keep.txt'), 'utf8')).toBe('keep')
+    vi.restoreAllMocks()
+    // 合法缺失路径仍必须可用：父目录枚举能独立证明缺失时不做拒绝。
+    expect(await containedPath(f.root, 'resources/missing/nested.json')).toBe(
+      join(await realpath(f.root), 'resources/missing/nested.json')
+    )
+    // 真实目录链接：可读时按链接拒绝，不可读时按不可检查拒绝，但绝不能触碰外部目标。
+    await tryCreateReadableDirLink(outside, f.output, 500)
+    await expect(buildFromSnapshot(f.root, vi.fn())).rejects.toThrow(/Symbolic link|inspectable/)
+    expect(await readFile(join(outside, 'keep.txt'), 'utf8')).toBe('keep')
+  })
+  it('builds a fresh generation when the output directory is proven missing', async () => {
+    const f = await fixture()
+    await rm(f.output, { recursive: true })
+    // 首次构建属于合法缺失，不能因为 fail-closed 路径检查而误拒。
+    await expect(
+      buildFromSnapshot(f.root, async (_source: string, staging: string) => {
+        await writeFile(join(staging, 'built.txt'), 'built')
+      })
+    ).resolves.toBeTruthy()
+    expect(await readFile(join(f.output, 'built.txt'), 'utf8')).toBe('built')
   })
   it.each([
     '../escape',
