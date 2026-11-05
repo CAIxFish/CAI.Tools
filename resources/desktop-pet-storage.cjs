@@ -312,6 +312,43 @@ function createPetStorage({ paths, readConfig }) {
     return memoryQueue.run(operation)
   }
   /**
+   * 将完成回复追加到真实伙伴分组，复用兼容入口的唯一记忆事务。
+   * @param {string} petId 伙伴实例标识。
+   * @param {string} userText 用户正文。
+   * @param {string} assistantText 已完成的回复正文。
+   * @param {AbortSignal} [signal] 可选取消信号。
+   * @returns {Promise<void>} 原子保存完成的 Promise。
+   * @throws 伙伴不存在、取消、记忆损坏或写入失败时抛错。
+   */
+  function appendChatTurn(petId, userText, assistantText, signal) {
+    return runMemoryTransaction(async () => {
+      // 在事务执行时解析真实归属，避免把其他种类的伙伴写入 main。
+      const { config } = await snapshot()
+      const matches = Object.entries(config).filter(
+        ([, layer]) => Array.isArray(layer?.pets) && layer.pets.some((pet) => pet.id === petId)
+      )
+      if (matches.length !== 1) throw new Error('伙伴不存在或实例标识不唯一')
+      if (
+        typeof userText !== 'string' ||
+        !userText.trim() ||
+        typeof assistantText !== 'string' ||
+        !assistantText.trim()
+      )
+        throw new Error('对话正文无效')
+      const entry = matches[0][0]
+      // 严格读取和发布处于同一队列；损坏文件不能回落为空记忆。
+      const memory = await readMemoryStrict()
+      const bucket = memory[entry] ?? (memory[entry] = {})
+      const history = bucket[petId] ?? (bucket[petId] = { messages: [] })
+      const now = Date.now()
+      history.messages.push({ role: 'user', content: userText, ts: now })
+      history.messages.push({ role: 'assistant', content: assistantText, ts: now })
+      if (history.messages.length > 400) history.messages = history.messages.slice(-400)
+      if (signal?.aborted) throw new Error('桌宠模型请求已取消')
+      await writeTextAtomic(memoryFile, JSON.stringify(memory, null, 2))
+    })
+  }
+  /**
    * 严格读取记忆树；无法无损解析的源文件不得被后续对话覆盖。
    * @returns {Promise<object>} 原始记忆树，文件缺失时为空对象。
    * @throws 读取失败、无效 UTF-8、重复键或不兼容结构时抛错。
@@ -430,6 +467,7 @@ function createPetStorage({ paths, readConfig }) {
     snapshot,
     runConfigRoute,
     runMemoryTransaction,
+    appendChatTurn,
     readMemoryStrict,
     writeTextAtomic,
     idle

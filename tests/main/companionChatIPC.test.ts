@@ -172,4 +172,27 @@ describe('伙伴对话 IPC', () => {
     expect(res).toEqual({ success: true })
     expect(mocks.clearHistory).toHaveBeenCalledWith('pet_1')
   })
+  it('取消未结束时保留请求标识并拒绝迟到的成功结果', async () => {
+    const event = setup()
+    let finish!: (text: string) => void
+    mocks.streamChat.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve
+        })
+    )
+    const send = mocks.handlers.get('companion-chat:send')!
+    const abort = mocks.handlers.get('companion-chat:abort')!
+    const pending = send(event, 'same_id', 'first')
+    await abort(event, 'same_id')
+    await expect(send(event, 'same_id', 'retry')).resolves.toEqual({
+      success: false,
+      error: '该请求已在处理中'
+    })
+    finish('late reply')
+    await expect(pending).resolves.toMatchObject({ success: false, aborted: true })
+    expect(event.sentEvents.some((item) => (item.data as { type: string }).type === 'done')).toBe(
+      false
+    )
+  })
 })

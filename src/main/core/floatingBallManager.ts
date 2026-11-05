@@ -1015,8 +1015,10 @@ class FloatingBallManager {
       throw error
     }
 
+    // 最后一个增量之后发生的取消也不得落盘为完成回复。
+    if (signal.aborted) throw new Error('桌宠模型请求已取消')
     if (fullText) {
-      await this.fullPet.appendChatTurn(targetPet, options.text, fullText)
+      await this.fullPet.appendChatTurn(targetPet, options.text, fullText, signal)
     }
     return fullText
   }

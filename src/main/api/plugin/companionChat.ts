@@ -131,11 +131,12 @@ export function registerCompanionChatIPC(
           { requestId: reqId, text: chatText, petId: targetPet },
           controller.signal,
           (delta) => {
-            if (!event.sender.isDestroyed()) {
+            if (!controller.signal.aborted && !event.sender.isDestroyed()) {
               event.sender.send(channel, { type: 'delta', delta })
             }
           }
         )
+        if (controller.signal.aborted) throw new Error('桌宠模型请求已取消')
         if (!event.sender.isDestroyed()) {
           event.sender.send(channel, { type: 'done', text: fullText })
         }
@@ -148,7 +149,8 @@ export function registerCompanionChatIPC(
         }
         return { success: false, error: message, aborted }
       } finally {
-        activeControllers.delete(reqId)
+        // 完成后才释放标识，防止取消尚未完成时同标识重入。
+        if (activeControllers.get(reqId) === controller) activeControllers.delete(reqId)
       }
     }
   )
@@ -166,8 +168,8 @@ export function registerCompanionChatIPC(
       const reqId = validateRequestId(requestId)
       const controller = activeControllers.get(reqId)
       if (controller) {
+        // 此处仅发出取消信号，占用由 send 的 finally 释放。
         controller.abort()
-        activeControllers.delete(reqId)
         return { success: true, aborted: true }
       }
       return { success: true, aborted: false }

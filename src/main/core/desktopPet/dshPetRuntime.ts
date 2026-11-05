@@ -1,6 +1,5 @@
 import { app } from 'electron'
 import path from 'node:path'
-import fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { getZToolsRoot } from '../appData/appDataPaths'
 import { isDevelopmentRuntime } from '../runtimeMode'
@@ -20,6 +19,12 @@ import {
 } from '../../../shared/desktopCompanionEditable'
 
 export interface FullPetInstance {
+  appendChatTurn?(
+    petId: string,
+    userText: string,
+    assistantText: string,
+    signal?: AbortSignal
+  ): Promise<void>
   autoSleep?: CompanionIdleAdapter
   canAutoSleep?(): boolean
   stop(): Promise<void>
@@ -505,56 +510,19 @@ export class DshPetRuntime {
    * @param petId 伙伴标识。
    * @param userText 用户正文。
    * @param assistantText 助手回复正文。
+   * @param signal 可选取消信号。
    * @returns 追加写入完成的 Promise。
+   * @throws 服务未就绪、取消或存储失败时抛错。
    */
   public async appendChatTurn(
     petId: string,
     userText: string,
-    assistantText: string
+    assistantText: string,
+    signal?: AbortSignal
   ): Promise<void> {
-    const memoryPath = path.join(this.runtimeLayout().home, 'dsh-pet', 'memory.json')
-    // 确保父目录存在，防止写入阶段因目录缺失失败
-    await fs.mkdir(path.dirname(memoryPath), { recursive: true })
-    let mem: Record<
-      string,
-      Record<string, { messages: Array<{ role: string; content: string; ts: number }> }>
-    > = {}
-    try {
-      const raw = await fs.readFile(memoryPath, 'utf8')
-      const parsed = JSON.parse(raw)
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        mem = parsed as Record<
-          string,
-          Record<string, { messages: Array<{ role: string; content: string; ts: number }> }>
-        >
-      }
-    } catch {
-      mem = {}
-    }
-    const entry = 'main'
-    if (!mem[entry] || typeof mem[entry] !== 'object' || Array.isArray(mem[entry])) {
-      mem[entry] = {}
-    }
-    if (
-      !mem[entry][petId] ||
-      typeof mem[entry][petId] !== 'object' ||
-      Array.isArray(mem[entry][petId])
-    ) {
-      mem[entry][petId] = { messages: [] }
-    }
-    if (!Array.isArray(mem[entry][petId].messages)) {
-      mem[entry][petId].messages = []
-    }
-    const now = Date.now()
-    mem[entry][petId].messages.push({ role: 'user', content: userText, ts: now })
-    mem[entry][petId].messages.push({ role: 'assistant', content: assistantText, ts: now })
-    // 保留最多 200 轮（400 条），防止历史无限膨胀
-    if (mem[entry][petId].messages.length > 400) {
-      mem[entry][petId].messages = mem[entry][petId].messages.slice(-400)
-    }
-    const tempPath = `${memoryPath}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
-    await fs.writeFile(tempPath, JSON.stringify(mem, null, 2), 'utf8')
-    await fs.rename(tempPath, memoryPath)
+    // 仅由活跃宿主访问唯一记忆事务，能力缺失时明确失败。
+    if (!this.instance?.appendChatTurn) throw new Error('桌面伙伴记忆服务未就绪')
+    await this.instance.appendChatTurn(petId, userText, assistantText, signal)
   }
 
   /**
@@ -562,65 +530,34 @@ export class DshPetRuntime {
    * @param petId 伙伴标识。
    * @param rounds 读取轮数（默认 200）。
    * @returns 历史消息数组。
+   * @throws 宿主不可用、读取失败或返回结构无效时抛错。
+   * @throws 宿主未就绪、传输或存储读取失败时抛错。
    */
   public async readChatMessages(
     petId: string,
     rounds = 200
   ): Promise<Array<{ role: 'user' | 'assistant'; content: string; ts: number }>> {
-    if (this.instance) {
-      try {
-        const res = (await this.request(
-          `/chat?pet=${encodeURIComponent(petId)}&rounds=${rounds}`
-        )) as {
-          ok?: boolean
-          messages?: Array<{ role: 'user' | 'assistant'; content: string; ts: number }>
-        }
-        if (res && res.ok && Array.isArray(res.messages)) {
-          return res.messages
-        }
-      } catch {
-        // 请求失败回落到磁盘文件直读
-      }
+    // 业务或传输失败向上报告，禁止回落磁盘绕过宿主队列。
+    const res = (await this.request(`/chat?pet=${encodeURIComponent(petId)}&rounds=${rounds}`)) as {
+      ok?: boolean
+      messages?: Array<{ role: 'user' | 'assistant'; content: string; ts: number }>
     }
-    const memoryPath = path.join(this.runtimeLayout().home, 'dsh-pet', 'memory.json')
-    try {
-      const raw = await fs.readFile(memoryPath, 'utf8')
-      const mem = JSON.parse(raw)
-      const list = mem?.main?.[petId]?.messages
-      if (Array.isArray(list)) {
-        const sliceCount = rounds > 0 ? rounds * 2 : list.length
-        return list.slice(-sliceCount)
-      }
-    } catch {
-      // 记忆文件不存在或损坏返回空数组
-    }
-    return []
+    if (!res?.ok || !Array.isArray(res.messages)) throw new Error('读取伙伴对话历史失败')
+    return res.messages
   }
 
   /**
    * 清空指定伙伴的全部历史对话记录。
    * @param petId 伙伴标识。
    * @returns 清空完成的 Promise。
+   * @throws 宿主不可用或清空失败时抛错。
+   * @throws 宿主未就绪、传输或存储清理失败时抛错。
    */
   public async clearChatMessages(petId: string): Promise<void> {
-    if (this.instance) {
-      try {
-        await this.request(`/chat?pet=${encodeURIComponent(petId)}`, 'DELETE')
-        return
-      } catch {
-        // 请求失败回落到磁盘清空
-      }
+    // 与兼容入口共用清空事务，失败时保留源文件并上报。
+    const result = (await this.request(`/chat?pet=${encodeURIComponent(petId)}`, 'DELETE')) as {
+      ok?: boolean
     }
-    const memoryPath = path.join(this.runtimeLayout().home, 'dsh-pet', 'memory.json')
-    try {
-      const raw = await fs.readFile(memoryPath, 'utf8')
-      const mem = JSON.parse(raw)
-      if (mem?.main?.[petId]) {
-        mem.main[petId].messages = []
-        await fs.writeFile(memoryPath, JSON.stringify(mem, null, 2), 'utf8')
-      }
-    } catch {
-      // 记忆文件不存在时无需清理
-    }
+    if (!result?.ok) throw new Error('清空伙伴对话历史失败')
   }
 }

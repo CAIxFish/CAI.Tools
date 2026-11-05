@@ -410,3 +410,71 @@ describe('desktop pet persistence authority', () => {
     expect(await readFile(target, 'utf8')).toBe('{"name":"fish"}')
   })
 })
+
+describe('completed companion chat transactions', () => {
+  it('uses the real entry and serializes concurrent appends with compatibility clearing', async () => {
+    const f = await fixture()
+    const memoryPath = join(f.owner, 'data/memory.json')
+    const store = createPetStorage({
+      paths: f.paths,
+      readConfig: async () => ({
+        main: { pets: [{ id: 'default' }] },
+        fish: { pets: [{ id: 'blue' }] }
+      })
+    })
+    await Promise.all([
+      store.appendChatTurn('blue', 'first', 'answer1'),
+      store.appendChatTurn('blue', 'second', 'answer2')
+    ])
+    let memory = JSON.parse(await readFile(memoryPath, 'utf8'))
+    expect(memory.main).toBeUndefined()
+    expect(memory.fish.blue.messages.map((m: any) => m.content)).toEqual([
+      'first',
+      'answer1',
+      'second',
+      'answer2'
+    ])
+    // 模拟兼容入口同一事务队列的清空，随后追加必须保留顺序。
+    await Promise.all([
+      store.runMemoryTransaction(async () => {
+        const current = await store.readMemoryStrict()
+        current.fish.blue.messages = []
+        await store.writeTextAtomic(memoryPath, JSON.stringify(current))
+      }),
+      store.appendChatTurn('blue', 'after clear', 'fresh')
+    ])
+    memory = JSON.parse(await readFile(memoryPath, 'utf8'))
+    expect(memory.fish.blue.messages.map((m: any) => m.content)).toEqual(['after clear', 'fresh'])
+  })
+
+  it('keeps corrupt memory bytes and rejects unknown pets', async () => {
+    const f = await fixture()
+    const memoryPath = join(f.owner, 'data/memory.json')
+    const store = createPetStorage({
+      paths: f.paths,
+      readConfig: async () => ({ main: { pets: [{ id: 'blue' }] } })
+    })
+    const corrupt = '{broken history'
+    await writeFile(memoryPath, corrupt)
+    await expect(store.appendChatTurn('blue', 'hello', 'world')).rejects.toThrow()
+    await expect(store.appendChatTurn('missing', 'hello', 'world')).rejects.toThrow('伙伴不存在')
+    expect(await readFile(memoryPath, 'utf8')).toBe(corrupt)
+  })
+
+  it('does not persist a turn cancelled while waiting for the shared memory queue', async () => {
+    const f = await fixture()
+    const store = createPetStorage({
+      paths: f.paths,
+      readConfig: async () => ({ main: { pets: [{ id: 'blue' }] } })
+    })
+    const gate = barrier()
+    const hold = store.runMemoryTransaction(() => gate.promise)
+    const controller = new AbortController()
+    const append = store.appendChatTurn('blue', 'cancelled', 'reply', controller.signal)
+    controller.abort()
+    gate.release()
+    await hold
+    await expect(append).rejects.toThrow('已取消')
+    expect(await store.readMemoryStrict()).toEqual({})
+  })
+})

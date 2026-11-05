@@ -88,59 +88,56 @@ describe('desktop pet backend lifecycle', () => {
     expect(start).toHaveBeenCalledOnce()
   })
 
-  it(
-    'publishes only the active generation adapter and gates new sleep by live visibility',
-    /**
-     * 验证显示意图、暂停、抑制和后台服务代次对适配器的约束。
-     * @returns 用例完成后的 Promise。
-     */
-    async () => {
-      const firstAdapter: CompanionIdleAdapter = {
-        listEligibleIds: () => ['first'],
-        enter: () => true,
-        owns: () => true,
-        wake: () => true
-      }
-      const secondAdapter: CompanionIdleAdapter = {
-        listEligibleIds: () => ['second'],
-        enter: () => true,
-        owns: () => true,
-        wake: () => true
-      }
-      const first = instance(firstAdapter)
-      const second = instance(secondAdapter)
-      const start = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
-      const runtime = new DshPetRuntime(undefined, undefined, () => ({ start }))
-
-      expect(runtime.getAutoSleepAdapter()).toBeNull()
-      expect(runtime.canAutoSleep()).toBe(false)
-      await runtime.setSurfaceVisible(true)
-      await runtime.startService()
-      expect(runtime.getAutoSleepAdapter()).toBe(firstAdapter)
-      expect(runtime.canAutoSleep()).toBe(true)
-
-      first.canAutoSleep = vi.fn(() => false)
-      expect(runtime.canAutoSleep()).toBe(false)
-      await runtime.setPaused(true)
-      expect(runtime.canAutoSleep()).toBe(false)
-      await runtime.setPaused(false)
-      await runtime.setSuppressed(true)
-      expect(runtime.canAutoSleep()).toBe(false)
-      await runtime.setSuppressed(false)
-      await runtime.setSurfaceVisible(false)
-      expect(runtime.getAutoSleepAdapter()).toBe(firstAdapter)
-      expect(runtime.canAutoSleep()).toBe(false)
-
-      await runtime.shutdown()
-      expect(runtime.getAutoSleepAdapter()).toBeNull()
-      expect(first.stop).toHaveBeenCalledOnce()
-      await runtime.setSurfaceVisible(true)
-      await runtime.startService()
-      expect(runtime.getAutoSleepAdapter()).toBe(secondAdapter)
-      expect(runtime.getAutoSleepAdapter()).not.toBe(firstAdapter)
-      expect(runtime.canAutoSleep()).toBe(true)
+  it('publishes only the active generation adapter and gates new sleep by live visibility', /**
+   * 验证显示意图、暂停、抑制和后台服务代次对适配器的约束。
+   * @returns 用例完成后的 Promise。
+   */
+  async () => {
+    const firstAdapter: CompanionIdleAdapter = {
+      listEligibleIds: () => ['first'],
+      enter: () => true,
+      owns: () => true,
+      wake: () => true
     }
-  )
+    const secondAdapter: CompanionIdleAdapter = {
+      listEligibleIds: () => ['second'],
+      enter: () => true,
+      owns: () => true,
+      wake: () => true
+    }
+    const first = instance(firstAdapter)
+    const second = instance(secondAdapter)
+    const start = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    const runtime = new DshPetRuntime(undefined, undefined, () => ({ start }))
+
+    expect(runtime.getAutoSleepAdapter()).toBeNull()
+    expect(runtime.canAutoSleep()).toBe(false)
+    await runtime.setSurfaceVisible(true)
+    await runtime.startService()
+    expect(runtime.getAutoSleepAdapter()).toBe(firstAdapter)
+    expect(runtime.canAutoSleep()).toBe(true)
+
+    first.canAutoSleep = vi.fn(() => false)
+    expect(runtime.canAutoSleep()).toBe(false)
+    await runtime.setPaused(true)
+    expect(runtime.canAutoSleep()).toBe(false)
+    await runtime.setPaused(false)
+    await runtime.setSuppressed(true)
+    expect(runtime.canAutoSleep()).toBe(false)
+    await runtime.setSuppressed(false)
+    await runtime.setSurfaceVisible(false)
+    expect(runtime.getAutoSleepAdapter()).toBe(firstAdapter)
+    expect(runtime.canAutoSleep()).toBe(false)
+
+    await runtime.shutdown()
+    expect(runtime.getAutoSleepAdapter()).toBeNull()
+    expect(first.stop).toHaveBeenCalledOnce()
+    await runtime.setSurfaceVisible(true)
+    await runtime.startService()
+    expect(runtime.getAutoSleepAdapter()).toBe(secondAdapter)
+    expect(runtime.getAutoSleepAdapter()).not.toBe(firstAdapter)
+    expect(runtime.canAutoSleep()).toBe(true)
+  })
 
   it('hides while a submitted chat remains in flight and usable', async () => {
     const service = instance()
@@ -246,5 +243,25 @@ describe('desktop pet backend lifecycle', () => {
     expect(service.stop).not.toHaveBeenCalled()
     saving.resolve({ ok: false, code: 'conflict', error: 'refresh' })
     await expect(result).resolves.toMatchObject({ ok: false, code: 'conflict' })
+  })
+})
+
+describe('runtime chat memory delegation', () => {
+  it('delegates append to the active authority and preserves transport and business errors', async () => {
+    const service = instance()
+    service.appendChatTurn = vi.fn(async () => undefined)
+    const runtime = new DshPetRuntime(undefined, undefined, () => ({ start: async () => service }))
+    await runtime.startService()
+    const controller = new AbortController()
+    await runtime.appendChatTurn('fish', 'hello', 'reply', controller.signal)
+    expect(service.appendChatTurn).toHaveBeenCalledWith('fish', 'hello', 'reply', controller.signal)
+    vi.mocked(service.request).mockRejectedValueOnce(new Error('memory corrupt'))
+    await expect(runtime.readChatMessages('fish')).rejects.toThrow('memory corrupt')
+    vi.mocked(service.request).mockRejectedValueOnce(new Error('clear unavailable'))
+    await expect(runtime.clearChatMessages('fish')).rejects.toThrow('clear unavailable')
+    vi.mocked(service.request).mockResolvedValueOnce({ ok: false })
+    await expect(runtime.clearChatMessages('fish')).rejects.toThrow('清空伙伴对话历史失败')
+    await runtime.shutdown()
+    await expect(runtime.appendChatTurn('fish', 'hello', 'reply')).rejects.toThrow('未就绪')
   })
 })

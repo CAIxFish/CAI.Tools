@@ -162,3 +162,36 @@ test('clear empties chat messages and updates notice', async () => {
   assert.equal(controller.state.messages.length, 0)
   assert.equal(controller.state.notice, '已清空对话记录。')
 })
+
+test('late cancelled request cannot reset or publish into a newer request', async () => {
+  const resolvers = []
+  const listeners = []
+  const api = {
+    onDelta(_id, callback) {
+      listeners.push(callback)
+      return () => {}
+    },
+    sendMessage() {
+      return new Promise((resolve) => resolvers.push(resolve))
+    },
+    async abort() {
+      return { success: true, aborted: true }
+    }
+  }
+  const controller = createChatController(api, () => {})
+  const first = controller.send('first')
+  await controller.abort()
+  const second = controller.send('second')
+  const secondId = controller.state.currentRequestId
+  listeners[0]({ type: 'delta', delta: 'stale' })
+  resolvers[0]({ success: false, aborted: true })
+  await first
+  assert.equal(controller.state.busy, true)
+  assert.equal(controller.state.currentRequestId, secondId)
+  assert.equal(
+    controller.state.messages.some((message) => message.text === 'stale'),
+    false
+  )
+  resolvers[1]({ success: true, text: 'second reply' })
+  assert.equal(await second, true)
+})

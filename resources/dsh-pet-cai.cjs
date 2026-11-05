@@ -720,8 +720,13 @@ async function start(options) {
        * @returns {boolean} 当前显示端可见且自主活动未被抑制时为 true。
        */
       canAutoSleep() {
-        return !stopped && !suppressed && !paused && surface.isActive() &&
+        return (
+          !stopped &&
+          !suppressed &&
+          !paused &&
+          surface.isActive() &&
           [...windows.state.windows.values()].some((win) => !win.isDestroyed() && win.isVisible())
+        )
       },
       /**
        * 改变透明显示，不取消已提交聊天或后台服务。
@@ -743,6 +748,19 @@ async function start(options) {
         suppressed = !!value
         surface.setSuppressed(suppressed)
         if (suppressed && settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.destroy()
+      },
+      /**
+       * 将完成对话交给兼容入口共用的宿主记忆事务。
+       * @param {string} petId 伙伴标识。
+       * @param {string} userText 用户正文。
+       * @param {string} assistantText 完整回复。
+       * @param {AbortSignal} [signal] 可选取消信号。
+       * @returns {Promise<void>} 保存完成的 Promise。
+       * @throws 服务停止或存储失败时抛错。
+       */
+      appendChatTurn(petId, userText, assistantText, signal) {
+        if (stopped) throw new Error('Desktop pet service is stopped')
+        return storage.appendChatTurn(petId, userText, assistantText, signal)
       },
       /**
        * 读取同一配置队列中的原子快照。

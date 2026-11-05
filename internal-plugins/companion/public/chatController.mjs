@@ -121,7 +121,8 @@ export function createChatController(api, changed) {
       let unsubDelta = null
       if (typeof api.onDelta === 'function') {
         unsubDelta = api.onDelta(requestId, (event) => {
-          if (!event) return
+          // 只允许当前请求发布增量，避免取消后的延迟事件污染新会话。
+          if (state.currentRequestId !== requestId || !event) return
           if (event.type === 'delta' && typeof event.delta === 'string') {
             assistantMsg.text += event.delta
             assistantMsg.status = 'streaming'
@@ -145,6 +146,7 @@ export function createChatController(api, changed) {
 
       try {
         const response = await api.sendMessage(requestId, text, petId)
+        if (state.currentRequestId !== requestId) return false
         if (!response || response.success === false) {
           if (response?.aborted) {
             assistantMsg.status = 'aborted'
@@ -165,6 +167,7 @@ export function createChatController(api, changed) {
         assistantMsg.status = 'done'
         return true
       } catch (err) {
+        if (state.currentRequestId !== requestId) return false
         state.error = err instanceof Error ? err.message : '发送失败，请重试。'
         assistantMsg.status = 'error'
         if (!assistantMsg.text) {
@@ -179,9 +182,12 @@ export function createChatController(api, changed) {
             // 忽略解绑异常
           }
         }
-        state.busy = false
-        state.currentRequestId = null
-        render()
+        // 旧请求的清理不得释放后来请求的忙碌状态。
+        if (state.currentRequestId === requestId) {
+          state.busy = false
+          state.currentRequestId = null
+          render()
+        }
       }
     },
 
@@ -194,6 +200,7 @@ export function createChatController(api, changed) {
       const reqId = state.currentRequestId
       try {
         await api.abort(reqId)
+        if (state.currentRequestId !== reqId) return true
         state.notice = '已停止回复'
         state.busy = false
         state.currentRequestId = null
