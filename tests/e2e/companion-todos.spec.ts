@@ -209,6 +209,26 @@ test('隐藏伙伴时原生待办与兼容视图共享并跨重启保存', async
       .toEqual(
         expect.arrayContaining([expect.objectContaining({ text: '已编辑的原生待办', done: true })])
       )
+    // 兼容视图写入后，原生页在打开期间应收到广播，无需重开或手动刷新。
+    const liveId = await compatibility.evaluate(async () => {
+      const response = await fetch('/dsh-pet-7340/todos', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: '兼容视图实时新增', dueAt: null })
+      })
+      if (!response.ok) throw new Error(String(response.status))
+      return (await response.json()).todo.id as string
+    })
+    await expect
+      .poll(() => inView(app!, 'todo', "document.querySelector('#todos')?.innerText"))
+      .toContain('兼容视图实时新增')
+    await compatibility.evaluate(async (id) => {
+      const response = await fetch(`/dsh-pet-7340/todos/${id}`, { method: 'DELETE' })
+      if (!response.ok) throw new Error(String(response.status))
+    }, liveId)
+    await expect
+      .poll(() => inView(app!, 'todo', "document.querySelector('#todos')?.innerText"))
+      .not.toContain('兼容视图实时新增')
     await app.close()
     app = await launch(dataRoot)
     await search(app, '待办')

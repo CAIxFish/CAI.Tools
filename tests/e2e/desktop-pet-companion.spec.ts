@@ -27,7 +27,6 @@ async function launch(dataRoot: string): Promise<ElectronApplication> {
       ...(process.env as Record<string, string>),
       ZTOOLS_E2E: '1',
       ZTOOLS_E2E_DESKTOP_PET: '1',
-      ZTOOLS_E2E_RUNNER_CLOCK: '1',
       ZTOOLS_DATA_ROOT: dataRoot,
       ZTOOLS_LEGACY_USER_DATA_PATH: legacy,
       ZTOOLS_SETTING_DEV_SERVER_URL: settingUrl
@@ -87,7 +86,7 @@ async function pageFor(app: ElectronApplication, filename: string): Promise<Page
            * @param page 当前窗口页面。
            * @returns 是否匹配。
            */
-          (page) => page.url().includes(filename)
+          (page) => page.url().replaceAll('\\', '/').includes(filename)
         )
         return !!found
       }
@@ -97,9 +96,10 @@ async function pageFor(app: ElectronApplication, filename: string): Promise<Page
 }
 
 /**
- * 打开设置正文并启用桌宠。
+ * 打开设置正文并启用完整桌宠，等待当前视频桌宠真实解码。
  * @param app 隔离应用。
- * @returns 宠物页面。
+ * @returns 已开始播放的桌宠页面。
+ * @throws 桌宠窗口未出现或显示渲染错误时由断言抛错。
  */
 async function enablePet(app: ElectronApplication): Promise<Page> {
   const main = await pageFor(app, 'index.html')
@@ -115,73 +115,35 @@ async function enablePet(app: ElectronApplication): Promise<Page> {
        */
       () => settings(app, 'document.body.innerText')
     )
-    .toContain('桌面宠物')
+    .toContain('桌面伙伴')
   await settings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
-  const pet = await pageFor(app, 'desktop-pet.html')
-  await expect(pet.locator('#pet')).toHaveAttribute('data-ready', 'true')
+  // 当前桌宠窗口是 dsh-pet 视频运行时，旧 desktop-pet.html 入口已退役。
+  const pet = await pageFor(app, '/dsh-pet/runtime/electron-helper/index.html')
+  // 以正文视频的实际解码作为稳定就绪特征，不等待侧栏或标题。
+  await expect
+    .poll(
+      /**
+       * 检查至少一只宠物视频已解码并推进播放。
+       * @returns 是否已有真实画面。
+       */
+      () =>
+        pet.evaluate(() =>
+          [...document.querySelectorAll<HTMLVideoElement>('video.pet-video')].some(
+            (video) =>
+              video.readyState >= 2 &&
+              video.videoWidth > 0 &&
+              video.currentTime > 0.05 &&
+              !video.paused
+          )
+        )
+    )
+    .toBe(true)
+  await expect(pet.locator('#pet-error')).not.toHaveClass(/visible/)
   return pet
 }
 
-/**
- * 从真实右键菜单启动快跑，并检查聊天入口已移除。
- * @param app 隔离应用。
- * @param pet 宠物页面。
- * @returns 已加载的游戏页面。
- */
-async function openRunner(app: ElectronApplication, pet: Page): Promise<Page> {
-  await app.evaluate(
-    /**
-     * 截获下一次原生菜单，记录真实菜单标题并选择快跑。
-     * @param electronApi Electron 主进程模块。
-     * @returns 无返回值。
-     */
-    ({ Menu }) => {
-      const original = Menu.prototype.popup
-      /**
-       * 检查不存在文字聊天和按钮互动入口，再启动游戏。
-       * @param options 原生菜单选项。
-       * @returns 无返回值。
-       * @throws 菜单仍包含已移除入口或缺少快跑入口时抛错。
-       */
-      Menu.prototype.popup = function (options): void {
-        Menu.prototype.popup = original
-        // 通过实际菜单验证移除结果，不依赖系统菜单坐标。
-        for (const candidate of this.items) {
-          if (['和小屁豚聊聊', '摸摸头', '喂点心'].includes(candidate.label)) {
-            throw new Error('桌宠菜单仍包含已移除的聊天或按钮互动入口')
-          }
-        }
-        const item = this.items.find(
-          /**
-           * 获取快跑入口。
-           * @param candidate 当前菜单项。
-           * @returns 是否为快跑入口。
-           */
-          (candidate) => candidate.label === '开始桌面快跑'
-        )
-        if (!item?.enabled) throw new Error('快跑入口不可用')
-        item.click(undefined as any, undefined as any, undefined as any)
-        options?.callback?.()
-      }
-    }
-  )
-  await pet.evaluate(
-    /**
-     * 使用真实右键事件打开宿主菜单。
-     * @returns 是否完成分发。
-     */
-    () =>
-      document
-        .querySelector('#surface')!
-        .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-  )
-  const runner = await pageFor(app, 'desktop-pet-runner.html')
-  await expect(runner.locator('#game')).toHaveAttribute('data-ready', 'true')
-  return runner
-}
-
-test('移除文字聊天面板后，桌宠菜单和快跑结算仍正常', /**
- * 验证聊天入口和 IPC 已删除，快跑离线短评与重开不受影响。
+test('完整桌宠菜单保留日常入口且旧文字聊天面板已移除', /**
+ * 在当前视频桌宠上验证右键菜单仍可用，并确认旧聊天入口、IPC 与窗口均已移除。
  * @param fixtures Playwright 测试夹具。
  * @param testInfo 截图上下文。
  * @returns 验证完成的 Promise。
@@ -191,21 +153,17 @@ test('移除文字聊天面板后，桌宠菜单和快跑结算仍正常', /**
   try {
     app = await launch(dataRoot)
     const pet = await enablePet(app)
-    const runner = await openRunner(app, pet)
-    await runner.locator('#primary').click()
-    await runner.evaluate(
-      /**
-       * 推进测试时钟直到实际引擎碰撞结算。
-       * @returns 无返回值。
-       */
-      () => (window as any).runnerTest.advance(30)
-    )
-    await expect(runner.locator('#game')).toHaveAttribute('data-phase', 'gameOver')
-    await expect(runner.locator('#pet-review')).toContainText('小屁豚：')
-    await expect(runner.locator('#pet-review')).toHaveAttribute('data-source', 'local')
+    // 真实右键打开当前运行时自绘菜单，验证日常入口仍在。
+    await pet.locator('.pet-hit').dispatchEvent('contextmenu', { clientX: 240, clientY: 240 })
+    await expect(pet.getByText('待办事项', { exact: true })).toBeVisible()
+    const menuText = await pet.locator('body').innerText()
+    for (const label of ['和小屁豚聊聊', '摸摸头', '喂点心']) {
+      expect(menuText).not.toContain(label)
+    }
+    await pet.screenshot({ path: testInfo.outputPath('pet-menu-without-chat-panel.png') })
     const removed = await app.evaluate(
       /**
-       * 结算已初始化后台后，确认不存在聊天 IPC 与聊天窗口。
+       * 完整桌宠已启动后，确认不存在旧聊天 IPC 与聊天窗口。
        * @param electronApi Electron 主进程模块。
        * @returns 残留入口摘要。
        */
@@ -229,10 +187,93 @@ test('移除文字聊天面板后，桌宠菜单和快跑结算仍正常', /**
       }
     )
     expect(removed).toEqual({ channels: [], windows: [], closeListeners: 0 })
-    await runner.screenshot({ path: testInfo.outputPath('runner-without-chat-panel.png') })
-    await runner.locator('#primary').click()
-    await expect(runner.locator('#pet-review')).toBeEmpty()
-    await expect(runner.locator('#game')).toHaveAttribute('data-phase', 'countdown')
+  } finally {
+    // 先释放隔离实例，再删除本用例创建的临时数据目录。
+    await app?.close()
+    await fs.rm(dataRoot, { recursive: true, force: true })
+  }
+})
+
+test('旧兼容设置页在 CAI 下只读且不泄露旧密钥', /**
+ * 验证独立 AI 配置归档、只读引导与保存请求拒绝。
+ * @param fixtures Playwright 测试夹具。
+ * @returns 验证完成的 Promise。
+ */ async ({}, testInfo) => {
+  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-pet-readonly-'))
+  const legacyHome = path.join(dataRoot, 'desktop-pet', 'dsh-pet')
+  const legacyFile = path.join(legacyHome, 'standalone-ai.json')
+  let app: ElectronApplication | undefined
+  try {
+    // 先放一份带明文密钥的旧独立配置，迁移必须改名且页面不得展示该值。
+    await fs.mkdir(legacyHome, { recursive: true })
+    await fs.writeFile(
+      legacyFile,
+      JSON.stringify({
+        protocol: 'openai-compatible',
+        baseUrl: 'https://legacy.example/v1',
+        model: 'legacy-model',
+        apiKey: 'e2e-legacy-secret'
+      }),
+      'utf8'
+    )
+    app = await launch(dataRoot)
+    const main = await pageFor(app, 'index.html')
+    await main.locator('.search-input').fill('通用设置')
+    await main.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
+    await expect
+      .poll(
+        /**
+         * 等待设置正文实际加载。
+         * @returns 设置正文文本。
+         */
+        () => settings(app, 'document.body.innerText')
+      )
+      .toContain('桌面伙伴')
+    // 启动伙伴服务即触发归档；这里不需要宠物窗口，只验证数据与只读页。
+    await settings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
+    await expect
+      .poll(
+        /**
+         * 等待引擎启动时完成归档改名。
+         * @returns 原文件是否已消失。
+         */
+        async () => {
+          try {
+            await fs.stat(legacyFile)
+            return false
+          } catch {
+            return true
+          }
+        }
+      )
+      .toBe(true)
+    expect(await fs.readFile(legacyFile + '.migrated', 'utf8')).toContain('legacy-model')
+
+    await settings(app, 'window.ztools.internal.openFullPetSettings()')
+    const compatibility = await pageFor(app, '/standalone-ai/')
+    // 只读守卫必须在页面加载完成后注入，先等正文稳定再断言。
+    await expect(compatibility.locator('#cai-readonly-hint')).toContainText(
+      '模型与密钥在 CAI 设置中管理'
+    )
+    await expect(compatibility.locator('#save')).toBeDisabled()
+    await expect(compatibility.locator('#pet-save')).toBeDisabled()
+    const body = await compatibility.locator('body').innerText()
+    expect(body).not.toContain('e2e-legacy-secret')
+    // 即使绕过按钮直接发请求，也必须得到明确的只读拒绝。
+    const rejected = await compatibility.evaluate(async () => {
+      try {
+        await fetch('/standalone-ai/settings', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model: 'e2e-model', apiKey: 'e2e-new-secret' })
+        })
+        return 'allowed'
+      } catch (error) {
+        return String((error as Error).message)
+      }
+    })
+    expect(rejected).toContain('只读')
+    await compatibility.screenshot({ path: testInfo.outputPath('standalone-ai-readonly.png') })
   } finally {
     // 先释放隔离实例，再删除本用例创建的临时数据目录。
     await app?.close()

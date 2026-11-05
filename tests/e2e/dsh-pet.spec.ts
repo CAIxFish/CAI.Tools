@@ -9,6 +9,7 @@ import {
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { open as openLmdb } from 'lmdb'
 
 const projectRoot = path.resolve(__dirname, '../..')
 const settingUrl = 'http://127.0.0.1:15177'
@@ -279,6 +280,61 @@ async function capture(page: Page, testInfo: TestInfo, name: string): Promise<vo
 }
 
 /**
+ * 截取设置插件当前可见区域，不拼接宿主窗口。
+ * @param app 隔离实例。
+ * @param testInfo 当前测试输出。
+ * @param name 截图名称。
+ * @returns 截图保存并附加后的 Promise。
+ * @throws 设置插件视图不可用时抛错。
+ */
+async function captureSettingsView(
+  app: ElectronApplication,
+  testInfo: TestInfo,
+  name: string
+): Promise<void> {
+  const shot = await app.evaluate(async ({ webContents }, url) => {
+    const view = webContents.getAllWebContents().find((item) => item.getURL().startsWith(url))
+    if (!view) throw new Error('设置插件视图不可用')
+    return Array.from((await view.capturePage()).toPNG())
+  }, settingUrl)
+  const body = Buffer.from(shot)
+  await fs.writeFile(testInfo.outputPath(`${name}.png`), body)
+  await testInfo.attach(name, { body, contentType: 'image/png' })
+}
+
+/**
+ * 在应用启动前以旧数据形态预置设备库设置，验证真实首启迁移而不是删除迁移记录。
+ * @param dataRoot 隔离数据根目录。
+ * @param settings 旧版 settings-general 内容。
+ * @returns 预置写入并关闭数据库后的 Promise。
+ * @throws LMDB 目录创建、打开或写入失败时抛错。
+ */
+async function seedLegacySettings(
+  dataRoot: string,
+  settings: Record<string, unknown>
+): Promise<void> {
+  const deviceDir = path.join(dataRoot, 'lmdb', 'device')
+  await fs.mkdir(deviceDir, { recursive: true })
+  const env = openLmdb({
+    path: deviceDir,
+    mapSize: 64 * 1024 * 1024,
+    maxDbs: 6,
+    encoding: 'binary'
+  })
+  try {
+    const main = env.openDB({ name: 'main', encoding: 'string' })
+    const meta = env.openDB({ name: 'meta', encoding: 'string' })
+    const id = 'ZTOOLS/settings-general'
+    const rev = '1-seed'
+    // 写入与正式存储一致的文档结构，让首启迁移读到旧偏好而非空库。
+    await main.put(id, JSON.stringify({ _id: id, _rev: rev, data: settings }))
+    await meta.put(id, rev)
+  } finally {
+    await env.close()
+  }
+}
+
+/**
  * 用不属于宿主或桌宠集合的普通渲染器验证 IPC 拒绝。
  * @param app 隔离实例。
  * @returns 权限拒绝、截图拒绝以及窗口边界是否保持不变。
@@ -345,25 +401,69 @@ test('完整桌宠媒体、多宠物、待办、角色切换和访问控制', /*
     await setPaused(app, true)
     await waitForFrozenVideo(initialPet)
 
-    const fullSettings = await openFullSettings(app)
-    // 多宠物通过真实配置 UI 保存，禁用新宠物的自动联网类功能。
-    await fullSettings
-      .locator('#pet-cards')
-      .getByRole('button', { name: '新增', exact: true })
-      .click()
-    await fullSettings.locator('#pet-name').fill('第二只测试大肥鱼')
-    await fullSettings.locator('#pet-size').fill('280')
-    await fullSettings.locator('#pet-display button').click()
-    await fullSettings.getByRole('option', { name: '仅桌面', exact: true }).click()
-    await fullSettings.locator('#pet-whisper').uncheck()
-    await fullSettings.locator('#pet-balance').uncheck()
-    await fullSettings.locator('#pet-save').click()
-    await expect(fullSettings.locator('#pet-status')).toContainText('已保存到本机')
+    // 旧兼容页自 B5 起只读，多宠物改由 CAI 原生伙伴设置页保存。
+    await openCompanionSettings(app)
+    await inSettings(
+      app,
+      `(() => {
+      const add = [...document.querySelectorAll('.instance-row button')].find(
+        (button) => button.textContent.trim() === '添加同类'
+      )
+      if (!add) throw new Error('未找到添加同类入口')
+      add.click()
+    })()`
+    )
+    // 新增实例会被自动选中并显示草稿默认名，先确认编辑对象再改正式字段。
+    await expect
+      .poll(() =>
+        inSettings(
+          app!,
+          "document.querySelectorAll('[data-testid=companion-instance] option').length"
+        )
+      )
+      .toBe(2)
+    await expect
+      .poll(() => inSettings(app!, "document.querySelector('[data-testid=companion-name]')?.value"))
+      .toBe('新伙伴')
+    await inSettings(
+      app,
+      `(() => {
+      const name = document.querySelector('[data-testid=companion-name]')
+      name.value = '第二只测试大肥鱼'
+      name.dispatchEvent(new Event('input', { bubbles: true }))
+      const size = [...document.querySelectorAll('label.field')]
+        .find((field) => field.textContent.includes('画布宽度'))
+        ?.querySelector('input')
+      if (!size) throw new Error('未找到画布宽度输入')
+      size.value = '280'
+      size.dispatchEvent(new Event('input', { bubbles: true }))
+      const display = [...document.querySelectorAll('label.field')]
+        .find((field) => field.textContent.includes('显示位置'))
+        ?.querySelector('select')
+      if (!display) throw new Error('未找到显示位置选择')
+      display.value = 'desktop'
+      display.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`
+    )
+    await expect
+      .poll(() =>
+        inSettings(app!, "!document.querySelector('[data-testid=companion-save]')?.disabled")
+      )
+      .toBe(true)
+    await inSettings(app, "document.querySelector('[data-testid=companion-save]').click()")
+    await expect
+      .poll(async () => {
+        const current = await inSettings(app!, 'window.ztools.internal.getCompanionConfiguration()')
+        return current?.config?.main?.pets?.length
+      })
+      .toBe(2)
     await expect.poll(() => petPages(app!).length).toBe(2)
     for (const page of petPages(app)) await waitForFrozenVideo(page)
     await setPaused(app, false)
     const pets = await waitForPets(app, 2)
-    await capture(fullSettings, testInfo, 'full-pet-settings')
+    await captureSettingsView(app, testInfo, 'full-pet-settings')
+    // 兼容页只用于只读服务断言；进入多宠物后的写入已全部走原生设置。
+    const fullSettings = await openFullSettings(app)
 
     // 从宠物的真实菜单打开待办，新增后用相同授权服务读回。
     const pet = pets[0]
@@ -431,18 +531,29 @@ test('原生伙伴设置保存并在重启后恢复', /**
     app = await launch(dataRoot)
     await openGeneralSettings(app)
     // 通用设置的旧草稿不能覆盖另一入口刚保存的桌宠显示状态。
-    const protectedPreference = await inSettings(
+    const preferences = await inSettings(
       app,
       `(async () => {
       const stale = await window.ztools.internal.dbGet('settings-general') || {}
       await window.ztools.internal.setFloatingBallEnabled(true)
+      const enabled = await window.ztools.internal.getCompanionConfiguration()
       await window.ztools.internal.dbPut('settings-general', { ...stale, floatingBallEnabled: false })
       const saved = await window.ztools.internal.dbGet('settings-general')
       await window.ztools.internal.setFloatingBallEnabled(false)
-      return saved.floatingBallEnabled
+      const disabled = await window.ztools.internal.getCompanionConfiguration()
+      return {
+        protectedPreference: saved.floatingBallEnabled,
+        enabledDisplay: enabled.config.main.pets[0].display,
+        disabledDisplay: disabled.config.main.pets[0].display
+      }
     })()`
     )
-    expect(protectedPreference).toBe(true)
+    // CAI 开关是唯一真相：开→desktop，关→none，均经统一队列写回引擎层。
+    expect(preferences).toEqual({
+      protectedPreference: true,
+      enabledDisplay: 'desktop',
+      disabledDisplay: 'none'
+    })
     await openCompanionSettings(app)
     await inSettings(
       app,
@@ -488,41 +599,37 @@ test('原生伙伴设置保存并在重启后恢复', /**
 })
 
 test('旧桌宠偏好在真实数据目录中迁移并保留备份', /**
- * 在隔离 LMDB 中写入旧偏好，重启并验证迁移后的配置与原始备份。
+ * 启动前以旧数据形态预置设置，验证首次启动的真实迁移路径与原始备份。
  * @returns 迁移验证完成后的 Promise。
  */ async () => {
   test.setTimeout(180_000)
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-companion-migration-'))
   let app: ElectronApplication | undefined
   try {
-    app = await launch(dataRoot)
-    const main = app.windows().find((page) => page.url().includes('/index.html'))!
-    await main.evaluate(async () => {
-      const current = (await window.ztools.dbGet('settings-general')) || {}
-      await window.ztools.dbPut('settings-general', {
-        ...current,
-        floatingBallEnabled: false,
-        desktopPet: {
-          version: 1,
-          mode: 'pet',
-          petId: 'builtin-default',
-          size: 'small',
-          paused: true,
-          aiReactions: false,
-          lookEnabled: false
-        },
-        floatingBallPosition: { x: 100, y: 100 }
-      })
+    // 旧库升级时不存在迁移记录：直接预置旧 settings-general，不先启动再删记录。
+    await seedLegacySettings(dataRoot, {
+      floatingBallEnabled: false,
+      desktopPet: {
+        version: 1,
+        mode: 'pet',
+        petId: 'builtin-default',
+        size: 'small',
+        paused: true,
+        aiReactions: false,
+        lookEnabled: false
+      },
+      floatingBallPosition: { x: 100, y: 100 }
     })
-    await app.close()
     app = await launch(dataRoot)
     await openGeneralSettings(app)
     const migrated = await inSettings(app, "window.ztools.internal.dbGet('settings-general')")
     expect(migrated.desktopPet).toMatchObject({
       petId: 'dsh-pet',
-      paused: true,
-      aiReactions: false
+      paused: true
     })
+    // aiReactions 已退役：旧数据可读入，但迁移后的活跃配置不得保留该键。
+    expect(migrated.desktopPet).not.toHaveProperty('aiReactions')
+    expect(migrated.desktopCompanionMigration.previousDesktopPet.aiReactions).toBe(false)
     expect(migrated.floatingBallEnabled).toBe(false)
     expect(migrated.desktopCompanionMigration.previousDesktopPet.petId).toBe('builtin-default')
     await openCompanionSettings(app)
