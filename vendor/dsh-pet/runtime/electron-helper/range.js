@@ -5,7 +5,7 @@
  * protocol.handle），各自实现一份。
  * @module dsh-pet/runtime/electron-helper/range
  */
-'use strict';
+'use strict'
 
 /**
  * 解析单段 Range 头。
@@ -17,25 +17,25 @@
  * @returns 闭区间 `{ start, end }`、'unsatisfiable' 或 null。
  */
 function parseRange(header, totalBytes) {
-  if (!header || totalBytes <= 0) return null;
-  const match = /^bytes=(\d*)-(\d*)$/.exec(String(header).trim());
-  if (!match) return null;
-  const startText = match[1];
-  const endText = match[2];
-  if (startText === '' && endText === '') return null;
+  if (!header || totalBytes <= 0) return null
+  const match = /^bytes=(\d*)-(\d*)$/.exec(String(header).trim())
+  if (!match) return null
+  const startText = match[1]
+  const endText = match[2]
+  if (startText === '' && endText === '') return null
 
   if (startText === '') {
     // 后缀形式：bytes=-N，取末尾 N 字节
-    const suffixLength = Number(endText);
-    if (!Number.isFinite(suffixLength) || suffixLength <= 0) return null;
-    return { start: Math.max(0, totalBytes - suffixLength), end: totalBytes - 1 };
+    const suffixLength = Number(endText)
+    if (!Number.isFinite(suffixLength) || suffixLength <= 0) return null
+    return { start: Math.max(0, totalBytes - suffixLength), end: totalBytes - 1 }
   }
 
-  const start = Number(startText);
-  const end = endText === '' ? totalBytes - 1 : Number(endText);
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
-  if (start > end || start >= totalBytes) return 'unsatisfiable';
-  return { start, end: Math.min(end, totalBytes - 1) };
+  const start = Number(startText)
+  const end = endText === '' ? totalBytes - 1 : Number(endText)
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null
+  if (start > end || start >= totalBytes) return 'unsatisfiable'
+  return { start, end: Math.min(end, totalBytes - 1) }
 }
 
-module.exports = { parseRange };
+module.exports = { parseRange }

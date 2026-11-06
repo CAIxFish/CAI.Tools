@@ -7,38 +7,38 @@
  */
 
 /** 停止 helper 的等待上限（ms）：超过就升级 SIGKILL。 */
-export const HELPER_STOP_TIMEOUT_MS = 3000;
+export const HELPER_STOP_TIMEOUT_MS = 3000
 
 /** SIGKILL 之后还给进程多久退出（ms）；到点仍未退出就放弃等待，绝不无限挂住调用方。 */
-export const HELPER_STOP_GRACE_MS = 1000;
+export const HELPER_STOP_GRACE_MS = 1000
 
 /** 稳定运行判定阈值：Helper 连续无崩溃运行 ≥ 3 分钟后，重启失败计数清零。 */
-export const HELPER_STABLE_MS = 3 * 60 * 1000;
+export const HELPER_STABLE_MS = 3 * 60 * 1000
 
 /** Electron 沙箱初始化失败时的退出码 0x80000003（STATUS_BREAKPOINT）；Node 的两种报法靠 `>>> 0` 归一。 */
-const SANDBOX_INIT_FAILED_CODE = 0x80000003;
+const SANDBOX_INIT_FAILED_CODE = 0x80000003
 
 /** 只有在这个时间窗内秒退、且一行输出都没有时，才把退出当成「沙箱起不来」。 */
-const SANDBOX_FALLBACK_WINDOW_MS = 5000;
+const SANDBOX_FALLBACK_WINDOW_MS = 5000
 
 /**
  * 指数退避：第 n 次（0 起）失败后等待 base × 2ⁿ，封顶 30s。
  * 默认 base 750ms，序列 750 → 1500 → 3000 → … → 30000。
  */
 export function restartBackoffDelayMs(consecutiveFailures: number, baseMs = 750): number {
-  const MAX = 30_000;
-  const raw = baseMs * 2 ** Math.max(0, consecutiveFailures);
-  return Math.min(raw, MAX);
+  const MAX = 30_000
+  const raw = baseMs * 2 ** Math.max(0, consecutiveFailures)
+  return Math.min(raw, MAX)
 }
 
 /** 熔断判定：连续崩溃 ≥ limit（默认 12，按默认退避累计约 3 分钟）次后不再自动重启。 */
 export function shouldCircuitBreak(consecutiveFailures: number, limit = 12): boolean {
-  return consecutiveFailures >= limit;
+  return consecutiveFailures >= limit
 }
 
 /** 稳定运行判定：距上次拉起 ≥ HELPER_STABLE_MS 视为一次「成功运行」，可清零计数。 */
 export function helperRunIsStable(elapsedMs: number): boolean {
-  return elapsedMs >= HELPER_STABLE_MS;
+  return elapsedMs >= HELPER_STABLE_MS
 }
 
 /** Windows NTSTATUS 退出码 → 中文短语；只收「进程被系统当场终止」这一类，其余不收录。 */
@@ -46,8 +46,8 @@ const WINDOWS_EXIT_MEANINGS: Readonly<Record<number, string>> = {
   0xc0000005: '访问违例',
   [SANDBOX_INIT_FAILED_CODE]: '断点（沙箱初始化失败）',
   0xc0000135: '缺少 DLL',
-  0xc0000142: 'DLL 初始化失败',
-};
+  0xc0000142: 'DLL 初始化失败'
+}
 
 /**
  * 把子进程退出码翻成一句人话。
@@ -58,8 +58,8 @@ const WINDOWS_EXIT_MEANINGS: Readonly<Record<number, string>> = {
  * @returns 中文短语；未收录或 code 为 null 时返回 undefined。
  */
 function explainExitCode(code: number | null): string | undefined {
-  if (code === null) return undefined;
-  return WINDOWS_EXIT_MEANINGS[code >>> 0];
+  if (code === null) return undefined
+  return WINDOWS_EXIT_MEANINGS[code >>> 0]
 }
 
 /**
@@ -71,17 +71,17 @@ function explainExitCode(code: number | null): string | undefined {
  * @returns 可直接拼进日志的一行文本。
  */
 export function describeExit(code: number | null, signal: NodeJS.Signals | null): string {
-  return `code=${String(code)}${describeCodeDetail(code)}, signal=${String(signal)}`;
+  return `code=${String(code)}${describeCodeDetail(code)}, signal=${String(signal)}`
 }
 
 /** 退出码的括号说明：形态像 NTSTATUS 才补十六进制，含义未收录时只留十六进制。 */
 function describeCodeDetail(code: number | null): string {
-  if (code === null) return '';
-  const unsigned = code >>> 0;
-  if (unsigned < 0x80000000) return '';
-  const hex = `0x${unsigned.toString(16).toUpperCase()}`;
-  const meaning = explainExitCode(code);
-  return ` (${meaning ? `${hex} ${meaning}` : hex})`;
+  if (code === null) return ''
+  const unsigned = code >>> 0
+  if (unsigned < 0x80000000) return ''
+  const hex = `0x${unsigned.toString(16).toUpperCase()}`
+  const meaning = explainExitCode(code)
+  return ` (${meaning ? `${hex} ${meaning}` : hex})`
 }
 
 /**
@@ -93,17 +93,17 @@ function describeCodeDetail(code: number | null): string {
  * @returns 一句面向用户的建议文本（含可复制的环境变量名）。
  */
 export function crashLoopAdvice(platform: NodeJS.Platform): string {
-  const raise = '或设 DSH_PET_RESTART_MAX_FAILURES 提高重试上限后重启。';
+  const raise = '或设 DSH_PET_RESTART_MAX_FAILURES 提高重试上限后重启。'
   if (platform === 'win32') {
     return (
       '换一个 Electron 版本（删掉日志里 electron= 指向的目录，用 DSH_PET_ELECTRON_VERSION 指定可用版本后重启），' +
       `或用 DSH_PET_ELECTRON_PATH 指向本机能开窗的 electron.exe；${raise}`
-    );
+    )
   }
   if (platform === 'linux') {
-    return `确认有可用显示环境（DISPLAY / WAYLAND_DISPLAY，无显示时用 Xvfb 并设 DSH_PET_DESKTOP_FORCE=1）；${raise}`;
+    return `确认有可用显示环境（DISPLAY / WAYLAND_DISPLAY，无显示时用 Xvfb 并设 DSH_PET_DESKTOP_FORCE=1）；${raise}`
   }
-  return `用 DSH_PET_ELECTRON_PATH 指向本机能开窗的 Electron；${raise}`;
+  return `用 DSH_PET_ELECTRON_PATH 指向本机能开窗的 Electron；${raise}`
 }
 
 /**
@@ -117,29 +117,29 @@ export function crashLoopAdvice(platform: NodeJS.Platform): string {
  * @returns true 表示下一次 start() 应在参数最前面加 `--no-sandbox`。
  */
 export function shouldFallbackToNoSandbox(input: {
-  code: number | null;
-  sawOutput: boolean;
-  ranMs: number;
-  alreadyApplied: boolean;
-  customCommand: boolean;
-  sandboxOptOut: boolean;
+  code: number | null
+  sawOutput: boolean
+  ranMs: number
+  alreadyApplied: boolean
+  customCommand: boolean
+  sandboxOptOut: boolean
 }): boolean {
-  if (input.alreadyApplied || input.customCommand || input.sandboxOptOut) return false;
-  if (input.code === null || input.code >>> 0 !== SANDBOX_INIT_FAILED_CODE) return false;
-  if (input.sawOutput) return false;
-  return input.ranMs < SANDBOX_FALLBACK_WINDOW_MS;
+  if (input.alreadyApplied || input.customCommand || input.sandboxOptOut) return false
+  if (input.code === null || input.code >>> 0 !== SANDBOX_INIT_FAILED_CODE) return false
+  if (input.sawOutput) return false
+  return input.ranMs < SANDBOX_FALLBACK_WINDOW_MS
 }
 
 /** 退避基值（ms）：默认 750 与旧版首延一致，DSH_PET_RESTART_BASE_MS 可调。 */
-export const RESTART_BASE_MS_DEFAULT = 750;
+export const RESTART_BASE_MS_DEFAULT = 750
 
 /** 熔断阈值（连续崩溃次数）：默认 12，DSH_PET_RESTART_MAX_FAILURES 可调。 */
-export const RESTART_MAX_FAILURES_DEFAULT = 12;
+export const RESTART_MAX_FAILURES_DEFAULT = 12
 
 /** 非负整数 env 解析（非法/未设回落默认），供重启参数读取共用。 */
 export function envPositiveInt(value: string | undefined, fallback: number): number {
-  const parsed = Number.parseInt(String(value ?? ''), 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  const parsed = Number.parseInt(String(value ?? ''), 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
 /**
@@ -150,23 +150,23 @@ export function envPositiveInt(value: string | undefined, fallback: number): num
 export function waitForChildExit(
   child: import('node:child_process').ChildProcess,
   timeoutMs: number,
-  onTimeout: () => void,
+  onTimeout: () => void
 ): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
   return new Promise((resolve) => {
-    let giveUpTimer: NodeJS.Timeout | undefined;
+    let giveUpTimer: NodeJS.Timeout | undefined
     const done = (): void => {
-      clearTimeout(killTimer);
-      if (giveUpTimer) clearTimeout(giveUpTimer);
-      child.removeListener('exit', done);
-      resolve();
-    };
+      clearTimeout(killTimer)
+      if (giveUpTimer) clearTimeout(giveUpTimer)
+      child.removeListener('exit', done)
+      resolve()
+    }
     const killTimer = setTimeout(() => {
-      onTimeout();
-      giveUpTimer = setTimeout(done, HELPER_STOP_GRACE_MS);
-      giveUpTimer.unref?.();
-    }, timeoutMs);
-    killTimer.unref?.();
-    child.once('exit', done);
-  });
+      onTimeout()
+      giveUpTimer = setTimeout(done, HELPER_STOP_GRACE_MS)
+      giveUpTimer.unref?.()
+    }, timeoutMs)
+    killTimer.unref?.()
+    child.once('exit', done)
+  })
 }

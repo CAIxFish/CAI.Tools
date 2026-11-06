@@ -7,14 +7,14 @@
  * @module dsh-pet/src/app/desktop-auth
  */
 
-import { pathToFileURL } from 'node:url';
-import { ROUTE_SEGMENT } from '../shared/constants.ts';
+import { pathToFileURL } from 'node:url'
+import { ROUTE_SEGMENT } from '../shared/constants.ts'
 
 /** 一次出站请求的最小形态：只声明注入凭证需要读的字段。 */
 interface RequestDetails {
-  url: string;
-  requestHeaders: Record<string, string>;
-  frame?: { url: string; parent: unknown } | null;
+  url: string
+  requestHeaders: Record<string, string>
+  frame?: { url: string; parent: unknown } | null
 }
 
 /** 主进程默认 session 的最小形态（只用到请求头拦截）。 */
@@ -23,10 +23,10 @@ export interface DesktopSession {
     onBeforeSendHeaders(
       listener: (
         details: RequestDetails,
-        callback: (response: { requestHeaders: Record<string, string> }) => void,
-      ) => void,
-    ): void;
-  };
+        callback: (response: { requestHeaders: Record<string, string> }) => void
+      ) => void
+    ): void
+  }
 }
 
 /**
@@ -40,18 +40,23 @@ export interface DesktopSession {
  * @param rendererPath - 桌面 Helper 渲染页绝对路径。
  * @param token - 访问令牌。
  */
-export function installDesktopAuth(session: DesktopSession, origin: string, rendererPath: string, token: string): void {
-  const renderer = pathToFileURL(rendererPath).href;
+export function installDesktopAuth(
+  session: DesktopSession,
+  origin: string,
+  rendererPath: string,
+  token: string
+): void {
+  const renderer = pathToFileURL(rendererPath).href
   session.webRequest.onBeforeSendHeaders((details, callback) => {
-    const headers = { ...details.requestHeaders };
+    const headers = { ...details.requestHeaders }
     // 重定向后的请求不得把凭证带去别的目标。
     for (const name of Object.keys(headers)) {
-      if (name.toLowerCase() === 'x-dsh-pet-token') delete headers[name];
+      if (name.toLowerCase() === 'x-dsh-pet-token') delete headers[name]
     }
     try {
-      const target = new URL(details.url);
-      const frame = details.frame;
-      const page = frame ? new URL(frame.url) : undefined;
+      const target = new URL(details.url)
+      const frame = details.frame
+      const page = frame ? new URL(frame.url) : undefined
       if (
         target.origin === origin &&
         target.pathname.startsWith(ROUTE_SEGMENT + '/') &&
@@ -60,11 +65,11 @@ export function installDesktopAuth(session: DesktopSession, origin: string, rend
         page.origin === 'null' &&
         page.href.split(/[?#]/, 1)[0] === renderer
       ) {
-        headers['X-DSH-Pet-Token'] = token;
+        headers['X-DSH-Pet-Token'] = token
       }
     } catch {
       // frame 缺失/已销毁或地址非法时，一律不授予凭证。
     }
-    callback({ requestHeaders: headers });
-  });
+    callback({ requestHeaders: headers })
+  })
 }

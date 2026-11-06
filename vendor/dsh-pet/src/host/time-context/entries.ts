@@ -5,17 +5,17 @@
  * 必须始终成立：新条目必须带 ahead/after 范围，否则索引会漏掉它。
  * @module dsh-pet/src/host/time-context/entries
  */
-import { DEFAULT_AFTER, DEFAULT_AHEAD, DEFAULT_SPAN } from './constants.ts';
+import { DEFAULT_AFTER, DEFAULT_AHEAD, DEFAULT_SPAN } from './constants.ts'
 
 /** 节日/假期条目的公共字段。 */
 interface EntryBase {
   /** 正式名：节前/节中/节后措辞用它（「快要过春节了」「还在春节假期里」） */
-  name: string;
+  name: string
   /** 当天的口语名：用于「今天是…」；缺省 = 用 name */
-  spoken?: string;
-  ahead?: number;
-  span?: number;
-  after?: number;
+  spoken?: string
+  ahead?: number
+  span?: number
+  after?: number
 }
 
 /** 节日/假期条目（判别联合：公历日 / 农历日 / 除夕 / 假期区间）。 */
@@ -25,7 +25,7 @@ export type Entry = EntryBase &
     | { kind: 'lunar'; key: string }
     | { kind: 'lunarEve' }
     | { kind: 'season'; from: string; to: string }
-  );
+  )
 
 /**
  * 顺序 = 优先级（靠前的先说话）。一天只出一个从句，所以同一天被多个节日/假期覆盖时，谁在数组里
@@ -69,50 +69,50 @@ const PRIORITY: readonly Entry[] = [
   { kind: 'solar', key: '10-31', name: '万圣夜' },
   // 平安夜排在圣诞节之前（12/24 说平安夜），after:0 让它别用回味吃掉 12/25 的圣诞节当天
   { kind: 'solar', key: '12-24', name: '平安夜', after: 0 },
-  { kind: 'solar', key: '12-25', name: '圣诞节' },
-];
+  { kind: 'solar', key: '12-25', name: '圣诞节' }
+]
 
 /** 带优先级的条目（priority = 在 PRIORITY 里的下标，越小越优先）。 */
 export interface RankedEntry {
-  entry: Entry;
-  priority: number;
+  entry: Entry
+  priority: number
 }
 
 /** 公历 / 农历 / 除夕 / 假期区间的索引（模块加载时按 PRIORITY 建一次）。 */
-export const SOLAR_INDEX = new Map<string, RankedEntry>();
+export const SOLAR_INDEX = new Map<string, RankedEntry>()
 
-export const LUNAR_INDEX = new Map<string, RankedEntry>();
+export const LUNAR_INDEX = new Map<string, RankedEntry>()
 
-export const SEASON_ENTRIES: Array<RankedEntry & { from: string; to: string }> = [];
+export const SEASON_ENTRIES: Array<RankedEntry & { from: string; to: string }> = []
 
-export let LUNAR_EVE: RankedEntry | undefined;
+export let LUNAR_EVE: RankedEntry | undefined
 
 PRIORITY.forEach((entry, priority) => {
-  if (entry.kind === 'solar') SOLAR_INDEX.set(entry.key, { entry, priority });
-  else if (entry.kind === 'lunar') LUNAR_INDEX.set(entry.key, { entry, priority });
-  else if (entry.kind === 'lunarEve') LUNAR_EVE = { entry, priority };
-  else SEASON_ENTRIES.push({ entry, priority, from: entry.from, to: entry.to });
-});
+  if (entry.kind === 'solar') SOLAR_INDEX.set(entry.key, { entry, priority })
+  else if (entry.kind === 'lunar') LUNAR_INDEX.set(entry.key, { entry, priority })
+  else if (entry.kind === 'lunarEve') LUNAR_EVE = { entry, priority }
+  else SEASON_ENTRIES.push({ entry, priority, from: entry.from, to: entry.to })
+})
 
 /** 候选从句（连同优先级） */
 export interface Candidate {
-  clause: string;
-  priority: number;
+  clause: string
+  priority: number
 }
 
 /** 农历月日（ICU 换算结果） */
 export interface LunarParts {
   /** 农历月：1–12；闰月取负（闰六月 = -6），与平月区分开 */
-  month: number;
+  month: number
   /** 农历日：1–30 */
-  day: number;
+  day: number
 }
 
 /** 条目里最长的预热天数与回看距离（长假 15 天 + 回味 3 天），据此决定扫描窗口。 */
-const HOLIDAY_ENTRIES = PRIORITY.filter((e) => e.kind !== 'season');
+const HOLIDAY_ENTRIES = PRIORITY.filter((e) => e.kind !== 'season')
 
-export const MAX_AHEAD = Math.max(...HOLIDAY_ENTRIES.map((e) => e.ahead ?? DEFAULT_AHEAD));
+export const MAX_AHEAD = Math.max(...HOLIDAY_ENTRIES.map((e) => e.ahead ?? DEFAULT_AHEAD))
 
 export const MAX_LOOKBACK = Math.max(
-  ...HOLIDAY_ENTRIES.map((e) => (e.span ?? DEFAULT_SPAN) - 1 + (e.after ?? DEFAULT_AFTER)),
-);
+  ...HOLIDAY_ENTRIES.map((e) => (e.span ?? DEFAULT_SPAN) - 1 + (e.after ?? DEFAULT_AFTER))
+)

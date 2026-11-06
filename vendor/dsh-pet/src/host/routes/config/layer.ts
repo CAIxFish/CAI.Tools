@@ -6,18 +6,20 @@
  * 不读合并成品、不校验宠物字段：entry 是否合法、找不到文件该报什么 reason，都由调用方决定。
  * @module dsh-pet/src/host/routes/config/layer
  */
-import { readPetConfigEntry, readUserConfig } from '../../config.ts';
-import type { PetRouteDeps } from '../types.ts';
+import { readPetConfigEntry, readUserConfig } from '../../config.ts'
+import type { PetRouteDeps } from '../types.ts'
 
 /** 要写的那一层：文件路径、所在目录，以及该文件在磁盘上的原对象（透传递归用）。 */
 export interface ConfigLayer {
-  readonly path: string;
-  readonly dir: string;
-  readonly existing: Record<string, unknown> | undefined;
+  readonly path: string
+  readonly dir: string
+  readonly existing: Record<string, unknown> | undefined
 }
 
 /** 定位结果：命中给出该层；未命中只说明「文件不存在」，具体 reason 由调用方按端点语义决定。 */
-export type ConfigLayerLookup = { readonly ok: true; readonly layer: ConfigLayer } | { readonly ok: false };
+export type ConfigLayerLookup =
+  | { readonly ok: true; readonly layer: ConfigLayer }
+  | { readonly ok: false }
 
 /**
  * 定位目标层：`main` → 用户主配置，其余 → 文件宠物自己的配置。
@@ -30,10 +32,14 @@ export function resolveConfigLayer(deps: PetRouteDeps, entry: string): ConfigLay
   if (entry === 'main') {
     return {
       ok: true,
-      layer: { path: deps.userConfigPath, dir: deps.userRoot, existing: readUserConfig(deps.configPaths) },
-    };
+      layer: {
+        path: deps.userConfigPath,
+        dir: deps.userRoot,
+        existing: readUserConfig(deps.configPaths)
+      }
+    }
   }
-  const file = readPetConfigEntry(deps.configPaths, entry);
-  if (!file) return { ok: false };
-  return { ok: true, layer: { path: file.path, dir: deps.petConfigDir, existing: file.raw } };
+  const file = readPetConfigEntry(deps.configPaths, entry)
+  if (!file) return { ok: false }
+  return { ok: true, layer: { path: file.path, dir: deps.petConfigDir, existing: file.raw } }
 }

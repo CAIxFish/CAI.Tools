@@ -11,17 +11,19 @@
  */
 
 /** 调用方期望的显示端（`?surface=` 的四个取值）。 */
-export type Surface = 'web' | 'desktop' | 'both' | 'any';
+export type Surface = 'web' | 'desktop' | 'both' | 'any'
 
 /** 合法取值，校验与文案共用一份。 */
-export const SURFACES: readonly Surface[] = ['web', 'desktop', 'both', 'any'];
+export const SURFACES: readonly Surface[] = ['web', 'desktop', 'both', 'any']
 
 /** 缺省 / 非法时的提示文案。 */
-export const SURFACE_TEXT = 'surface 必填：web / desktop / both / any';
+export const SURFACE_TEXT = 'surface 必填：web / desktop / both / any'
 
 /** 取值收窄：只认四个字面量，大小写、空白、非字符串一律不算，不认识返回 null。 */
 export function normalizeSurface(v: unknown): Surface | null {
-  return typeof v === 'string' && (SURFACES as readonly string[]).includes(v) ? (v as Surface) : null;
+  return typeof v === 'string' && (SURFACES as readonly string[]).includes(v)
+    ? (v as Surface)
+    : null
 }
 
 /**
@@ -33,18 +35,18 @@ export function normalizeSurface(v: unknown): Surface | null {
 export function displayCovers(want: Surface, display: string): boolean {
   switch (want) {
     case 'any':
-      return display === 'web' || display === 'desktop' || display === 'both' || display === 'none';
+      return display === 'web' || display === 'desktop' || display === 'both' || display === 'none'
     case 'web':
-      return display === 'web' || display === 'both';
+      return display === 'web' || display === 'both'
     case 'desktop':
-      return display === 'desktop' || display === 'both';
+      return display === 'desktop' || display === 'both'
     case 'both':
-      return display === 'both';
+      return display === 'both'
   }
 }
 
 /** 一次说话该由哪一端念；与 src/shared/state 的同名联合体是两份（宿主不 import src/shared），改动时两边一起改。 */
-export type VoiceTarget = 'web' | 'desktop';
+export type VoiceTarget = 'web' | 'desktop'
 
 /**
  * 该宠物的 display 是否在任一端可见；`none` = 完全不显示。
@@ -53,7 +55,7 @@ export type VoiceTarget = 'web' | 'desktop';
  * @param display - 宠物实例的 display 取值。
  */
 export function isDisplayed(display: string): boolean {
-  return displayCovers('web', display) || displayCovers('desktop', display);
+  return displayCovers('web', display) || displayCovers('desktop', display)
 }
 
 /**
@@ -65,9 +67,9 @@ export function isDisplayed(display: string): boolean {
  * @returns 该念的一端；两端都不显示时 `null`（调用方应先用 {@link isDisplayed} 把它挡在生成之前）。
  */
 export function pickVoiceSurface(display: string): VoiceTarget | null {
-  if (displayCovers('desktop', display)) return 'desktop';
-  if (displayCovers('web', display)) return 'web';
-  return null;
+  if (displayCovers('desktop', display)) return 'desktop'
+  if (displayCovers('web', display)) return 'web'
+  return null
 }
 
 /**
@@ -79,5 +81,5 @@ export function pickVoiceSurface(display: string): VoiceTarget | null {
  * @returns 该念的一端；无法确定时为 `undefined`。
  */
 export function voiceTargetOfSurface(want: Surface): VoiceTarget | undefined {
-  return want === 'web' || want === 'desktop' ? want : undefined;
+  return want === 'web' || want === 'desktop' ? want : undefined
 }

@@ -9,5 +9,5 @@
 
 /** 原样返回引用：独立模式不解析凭证，只保证模块图能加载。 */
 export function credentialRef(ref: unknown): unknown {
-  return ref;
+  return ref
 }

@@ -9,20 +9,20 @@
 /** 一条待办（面板展示所需的最小字段）。 */
 export interface TodoItem {
   /** 宿主生成的实例内标识；PATCH / DELETE 的路径段。 */
-  id: string;
-  text: string;
+  id: string
+  text: string
   /** 到期时刻（epoch ms）；null = 无期限。 */
-  dueAt: number | null;
-  done: boolean;
-  createdAt: number;
-  updatedAt: number;
+  dueAt: number | null
+  done: boolean
+  createdAt: number
+  updatedAt: number
   /** 完成时刻；未完成为 null。 */
-  completedAt: number | null;
+  completedAt: number | null
 }
 
 /** 读一个数字，非法回落。 */
 function numberOr(raw: unknown, fallback: number): number {
-  return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback;
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback
 }
 
 /**
@@ -32,17 +32,17 @@ function numberOr(raw: unknown, fallback: number): number {
  * @returns 合法时返回记录；id / 正文缺失或 dueAt 类型不对时返回 null。
  */
 export function parseTodoItem(raw: unknown): TodoItem | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const record = raw as Record<string, unknown>;
-  if (typeof record.id !== 'string' || record.id === '') return null;
-  if (typeof record.text !== 'string') return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const record = raw as Record<string, unknown>
+  if (typeof record.id !== 'string' || record.id === '') return null
+  if (typeof record.text !== 'string') return null
   const dueAt =
     record.dueAt === null || record.dueAt === undefined
       ? null
       : typeof record.dueAt === 'number' && Number.isFinite(record.dueAt)
         ? record.dueAt
-        : undefined;
-  if (dueAt === undefined) return null;
+        : undefined
+  if (dueAt === undefined) return null
   return {
     id: record.id,
     text: record.text,
@@ -50,8 +50,8 @@ export function parseTodoItem(raw: unknown): TodoItem | null {
     done: record.done === true,
     createdAt: numberOr(record.createdAt, 0),
     updatedAt: numberOr(record.updatedAt, 0),
-    completedAt: typeof record.completedAt === 'number' ? record.completedAt : null,
-  };
+    completedAt: typeof record.completedAt === 'number' ? record.completedAt : null
+  }
 }
 
 /**
@@ -61,13 +61,13 @@ export function parseTodoItem(raw: unknown): TodoItem | null {
  * @returns 已校验的清单（保持原顺序）。
  */
 export function parseTodoList(raw: unknown): TodoItem[] {
-  if (!Array.isArray(raw)) return [];
-  const out: TodoItem[] = [];
+  if (!Array.isArray(raw)) return []
+  const out: TodoItem[] = []
   for (const item of raw) {
-    const todo = parseTodoItem(item);
-    if (todo !== null) out.push(todo);
+    const todo = parseTodoItem(item)
+    if (todo !== null) out.push(todo)
   }
-  return out;
+  return out
 }
 
 /**
@@ -80,11 +80,11 @@ export function parseTodoList(raw: unknown): TodoItem[] {
  */
 export function sortTodoItems(list: readonly TodoItem[]): TodoItem[] {
   return [...list].sort((a, b) => {
-    if (a.done !== b.done) return a.done ? 1 : -1;
-    if (a.done) return (b.completedAt ?? 0) - (a.completedAt ?? 0);
-    const aDue = a.dueAt ?? Number.POSITIVE_INFINITY;
-    const bDue = b.dueAt ?? Number.POSITIVE_INFINITY;
-    if (aDue !== bDue) return aDue - bDue;
-    return a.createdAt - b.createdAt;
-  });
+    if (a.done !== b.done) return a.done ? 1 : -1
+    if (a.done) return (b.completedAt ?? 0) - (a.completedAt ?? 0)
+    const aDue = a.dueAt ?? Number.POSITIVE_INFINITY
+    const bDue = b.dueAt ?? Number.POSITIVE_INFINITY
+    if (aDue !== bDue) return aDue - bDue
+    return a.createdAt - b.createdAt
+  })
 }

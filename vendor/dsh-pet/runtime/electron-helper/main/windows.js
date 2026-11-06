@@ -1,4 +1,4 @@
-'use strict';
+'use strict'
 /**
  * 桌面宠物窗口：建窗、整窗穿透镜像、宠物状态广播、任务栏保持、两条实时泵。
  *
@@ -6,13 +6,13 @@
  * 两条泵的生命周期跟着窗口：建窗起跑，`closed` 时停止并清句柄——泵自己不清，因为同一窗口上还有别的清理。
  * @module dsh-pet/runtime/electron-helper/main/windows
  */
-const path = require('node:path');
-const { pointerZone, decideWindowIgnore } = require('../pointer-target.js');
-const { TOPMOST_WATCHDOG_ENABLED, TOPMOST_WATCHDOG_TICK_MS } = require('../topmost-watchdog.js');
-const { TASKBAR_WATCHDOG_TICK_MS, shouldRunTaskbarWatchdog } = require('../taskbar-watchdog.js');
+const path = require('node:path')
+const { pointerZone, decideWindowIgnore } = require('../pointer-target.js')
+const { TOPMOST_WATCHDOG_ENABLED, TOPMOST_WATCHDOG_TICK_MS } = require('../topmost-watchdog.js')
+const { TASKBAR_WATCHDOG_TICK_MS, shouldRunTaskbarWatchdog } = require('../taskbar-watchdog.js')
 
 /** 兜底通道的光标轮询间隔（ms）。 */
-const POINTER_POLL_MS = 60;
+const POINTER_POLL_MS = 60
 
 /**
  * 造窗口能力。
@@ -40,151 +40,164 @@ function createWindows({
   platform,
   shouldReassertTopmost,
   topmostLevel,
-  taskbarWatchdogEnabled,
+  taskbarWatchdogEnabled
 }) {
   /** 窗口表：petId -> BrowserWindow */
-  const windows = new Map();
+  const windows = new Map()
   /** win.id -> 上一次请求的内容区矩形（"x,y,w,h"）：pet:set-bounds 的去重基准 */
-  const lastRequestedBounds = new Map();
+  const lastRequestedBounds = new Map()
   /** win.id -> 渲染端上报的窗口余量 `{ l, t }`：上边距按气泡加高后余量不再四边相等，命中区不能按宽反推 */
-  const winMargins = new Map();
+  const winMargins = new Map()
   /** 每窗口当前穿透状态的镜像（Electron 没有取值 API）：所有翻转都经 setWindowIgnore */
-  const windowIgnore = new Map();
+  const windowIgnore = new Map()
   /** 每窗口「渲染端正拿着鼠标输入」标记，由渲染端经 pet:input-busy 上报 */
-  const inputBusy = new Map();
+  const inputBusy = new Map()
   /** 新渲染端把菜单/聊天框局部矩形单独上报，避免忙碌态下整窗透明余量吞点击 */
-  const inputRegions = new Map();
+  const inputRegions = new Map()
   /** 每窗口「光标停在余量区且非 busy」的连续时长（ms）：到点由兜底通道强制恢复穿透 */
-  const offBodyMs = new Map();
+  const offBodyMs = new Map()
   /** 宠物间碰撞 broker 状态：petId -> { x, y, vx, vy, size, bottomPad } */
-  const petStates = new Map();
+  const petStates = new Map()
   /** 冒烟期间暂停兜底泵：它按真实光标翻转，会干扰冒烟对渲染端通道的断言 */
-  let pointerFallbackPaused = false;
+  let pointerFallbackPaused = false
 
   /** 把当前全量宠物状态广播给所有窗口（碰撞检测的共享站场）。 */
   function broadcastPetStates() {
-    const states = {};
+    const states = {}
     for (const [pid, s] of petStates) {
-      states[pid] = { x: s.x, y: s.y, vx: s.vx, vy: s.vy, size: s.size, bottomPad: s.bottomPad };
+      states[pid] = { x: s.x, y: s.y, vx: s.vx, vy: s.vy, size: s.size, bottomPad: s.bottomPad }
     }
     for (const win of windows.values()) {
-      if (!win.isDestroyed()) win.webContents.send('pet:flight-states', states);
+      if (!win.isDestroyed()) win.webContents.send('pet:flight-states', states)
     }
   }
 
   /** 记录/更新一只宠物的状态并广播。 */
   function updatePetState(petId, partial) {
-    const prev = petStates.get(petId) || { x: 0, y: 0, vx: 0, vy: 0, size: 0, bottomPad: 0 };
-    petStates.set(petId, Object.assign({}, prev, partial));
-    broadcastPetStates();
+    const prev = petStates.get(petId) || { x: 0, y: 0, vx: 0, vy: 0, size: 0, bottomPad: 0 }
+    petStates.set(petId, Object.assign({}, prev, partial))
+    broadcastPetStates()
   }
 
   /** 翻转整窗穿透的唯一出口：状态与镜像永远一起更新（穿透期间保留 forward）。 */
   function setWindowIgnore(win, ignore) {
-    win.setIgnoreMouseEvents(ignore, { forward: true });
-    windowIgnore.set(win.id, ignore);
+    win.setIgnoreMouseEvents(ignore, { forward: true })
+    windowIgnore.set(win.id, ignore)
   }
 
   /** 桌面几何：逐屏工作区、外接矩形、主屏下标；边界判定必须走 areas 的并集而不是 hull。 */
   function deskGeometry() {
-    return buildDeskGeometry(screen.getAllDisplays(), screen.getPrimaryDisplay().id, process.platform);
+    return buildDeskGeometry(
+      screen.getAllDisplays(),
+      screen.getPrimaryDisplay().id,
+      process.platform
+    )
   }
 
   /** 桌面宠物列表（[{id,size,index}]）：宿主经 DSH_PET_PETS 透传；空数组表示明确不建窗。 */
   function petsFromEnv() {
     try {
-      const arr = JSON.parse(process.env.DSH_PET_PETS || '');
+      const arr = JSON.parse(process.env.DSH_PET_PETS || '')
       if (Array.isArray(arr)) {
         return arr.map((pet, index) => ({
           id: String(pet?.id ?? `pet-${index}`),
           size: Number(pet?.size) > 0 ? Number(pet.size) : 462,
-          index,
-        }));
+          index
+        }))
       }
     } catch {
       /* fallthrough */
     }
-    return [{ id: 'main', size: 462, index: 0 }];
+    return [{ id: 'main', size: 462, index: 0 }]
   }
 
   /** 窗口初始尺寸 = 宠物包围盒 + 四周外扩余量；渲染端首帧会按真实配置精确覆盖。 */
   function petWindowSize(size) {
-    const height = (size * 9) / 16;
-    const bottomPad = (size * (9 / 16) * (360 - 330)) / 360;
-    const m = Math.round(size * 0.5);
-    return { width: Math.round(size) + m * 2, height: Math.round(height + bottomPad) + m * 2 };
+    const height = (size * 9) / 16
+    const bottomPad = (size * (9 / 16) * (360 - 330)) / 360
+    const m = Math.round(size * 0.5)
+    return { width: Math.round(size) + m * 2, height: Math.round(height + bottomPad) + m * 2 }
   }
 
   /** 单次重申（幂等）：show 的异步重建路径与看门狗共用。 */
   function reassertTaskbar(win) {
-    if (!win || win.isDestroyed()) return;
-    win.setSkipTaskbar(true);
+    if (!win || win.isDestroyed()) return
+    win.setSkipTaskbar(true)
   }
 
   /** 把窗口从任务栏摘掉：show 后 Shell 会异步重建按钮，紧跟一次 0ms 的第二次调用才算数。 */
   function keepOffTaskbar(win) {
-    reassertTaskbar(win);
-    setTimeout(() => reassertTaskbar(win), 0);
+    reassertTaskbar(win)
+    setTimeout(() => reassertTaskbar(win), 0)
   }
 
   /** 看门狗定时器句柄；null 表示未启动。 */
-  let taskbarWatchdogTimer = null;
+  let taskbarWatchdogTimer = null
 
   /** 启动任务栏看门狗：仅 Windows 且总开关开启；重复调用无副作用。 */
   function startTaskbarWatchdog() {
-    if (taskbarWatchdogTimer || !shouldRunTaskbarWatchdog(process.platform, taskbarWatchdogEnabled)) return;
+    if (taskbarWatchdogTimer || !shouldRunTaskbarWatchdog(process.platform, taskbarWatchdogEnabled))
+      return
     taskbarWatchdogTimer = setInterval(() => {
-      for (const win of windows.values()) reassertTaskbar(win);
-    }, TASKBAR_WATCHDOG_TICK_MS);
-    taskbarWatchdogTimer.unref?.();
+      for (const win of windows.values()) reassertTaskbar(win)
+    }, TASKBAR_WATCHDOG_TICK_MS)
+    taskbarWatchdogTimer.unref?.()
   }
 
   /** 停止看门狗：进程退出前调用，避免定时器拖住退出。 */
   function stopTaskbarWatchdog() {
-    if (!taskbarWatchdogTimer) return;
-    clearInterval(taskbarWatchdogTimer);
-    taskbarWatchdogTimer = null;
+    if (!taskbarWatchdogTimer) return
+    clearInterval(taskbarWatchdogTimer)
+    taskbarWatchdogTimer = null
   }
 
   /** 穿透兜底泵：正规翻转链路只有 forward 鼠标钩子，它在 Windows 上可能静默失效。 */
   function startPointerFallback(win) {
     const pointerTimer = setInterval(() => {
-      if (pointerFallbackPaused || win.isDestroyed()) return;
-      const bounds = win.getBounds();
-      if (bounds.width < 8 || bounds.height < 8) return; // 尺寸还没落定（首帧上报前）
-      const ignoring = windowIgnore.get(win.id) !== false;
-      const busy = inputBusy.get(win.id) === true;
-      const point = dpi.currentPointer();
-      const margin = winMargins.get(win.id);
-      const zone = pointerZone(bounds, point, margin);
-      const nextMs = !busy && zone === 'margin' ? (offBodyMs.get(win.id) ?? 0) + POINTER_POLL_MS : 0;
-      offBodyMs.set(win.id, nextMs);
-      const next = decideWindowIgnore(bounds, point, ignoring, busy, nextMs, inputRegions.get(win.id), margin);
-      if (next !== ignoring) setWindowIgnore(win, next);
-    }, POINTER_POLL_MS);
-    return () => clearInterval(pointerTimer);
+      if (pointerFallbackPaused || win.isDestroyed()) return
+      const bounds = win.getBounds()
+      if (bounds.width < 8 || bounds.height < 8) return // 尺寸还没落定（首帧上报前）
+      const ignoring = windowIgnore.get(win.id) !== false
+      const busy = inputBusy.get(win.id) === true
+      const point = dpi.currentPointer()
+      const margin = winMargins.get(win.id)
+      const zone = pointerZone(bounds, point, margin)
+      const nextMs = !busy && zone === 'margin' ? (offBodyMs.get(win.id) ?? 0) + POINTER_POLL_MS : 0
+      offBodyMs.set(win.id, nextMs)
+      const next = decideWindowIgnore(
+        bounds,
+        point,
+        ignoring,
+        busy,
+        nextMs,
+        inputRegions.get(win.id),
+        margin
+      )
+      if (next !== ignoring) setWindowIgnore(win, next)
+    }, POINTER_POLL_MS)
+    return () => clearInterval(pointerTimer)
   }
 
   /** 置顶看门狗：WS_EX_TOPMOST 位还在不代表真的在置顶带，低频重钉一次（总开关见 TOPMOST_WATCHDOG_ENABLED）。 */
   function startTopmostWatchdog(win) {
-    let lastTopmostAssertMs = Date.now();
+    let lastTopmostAssertMs = Date.now()
     const topmostTimer = setInterval(() => {
-      const nowMs = Date.now();
+      const nowMs = Date.now()
       const due = shouldReassertTopmost(
         {
           nowMs,
           lastAssertMs: lastTopmostAssertMs,
           destroyed: win.isDestroyed(),
           visible: win.isVisible(),
-          paused: pointerFallbackPaused,
+          paused: pointerFallbackPaused
         },
-        TOPMOST_WATCHDOG_ENABLED,
-      );
-      if (!due) return;
-      lastTopmostAssertMs = nowMs;
-      win.setAlwaysOnTop(true, topmostLevel(process.platform));
-    }, TOPMOST_WATCHDOG_TICK_MS);
-    return () => clearInterval(topmostTimer);
+        TOPMOST_WATCHDOG_ENABLED
+      )
+      if (!due) return
+      lastTopmostAssertMs = nowMs
+      win.setAlwaysOnTop(true, topmostLevel(process.platform))
+    }, TOPMOST_WATCHDOG_TICK_MS)
+    return () => clearInterval(topmostTimer)
   }
 
   /** 建窗口时的固定参数（与渲染端约定的透明置顶小窗）。 */
@@ -213,52 +226,54 @@ function createWindows({
         nodeIntegration: false,
         sandbox: false,
         paintWhenInitiallyHidden: false,
-        spellcheck: false,
-      },
-    };
+        spellcheck: false
+      }
+    }
   }
 
   /** 一只宠物一个窗口；返回窗口，泵与清理都在这里装好。 */
   function createPetWindow(pet, geo, scale) {
-    const win = new BrowserWindow(windowOptions(petWindowSize(pet.size * scale), geo.hull));
-    win.setAlwaysOnTop(true, topmostLevel(process.platform));
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    const win = new BrowserWindow(windowOptions(petWindowSize(pet.size * scale), geo.hull))
+    win.setAlwaysOnTop(true, topmostLevel(process.platform))
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     // 被遮挡的窗口默认暂停渲染，表现成「消失」；关掉后台节流让它持续渲染
-    win.webContents.setBackgroundThrottling(false);
+    win.webContents.setBackgroundThrottling(false)
     // 屏蔽 Electron 默认右键菜单：右键菜单由渲染端统一自绘，绝无双菜单
-    win.webContents.on('context-menu', (event) => event.preventDefault());
+    win.webContents.on('context-menu', (event) => event.preventDefault())
     // 页面级缩放与渲染端 CONFIG.scale 同源；show:false 的窗口 zoomFactor 不生效，须加载后设置
-    win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(scale));
-    setWindowIgnore(win, true);
-    win.on('show', () => keepOffTaskbar(win));
+    win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(scale))
+    setWindowIgnore(win, true)
+    win.on('show', () => keepOffTaskbar(win))
     win.once('ready-to-show', () => {
-      keepOffTaskbar(win);
-      win.showInactive();
-    });
+      keepOffTaskbar(win)
+      win.showInactive()
+    })
     // 兜底显示：paintWhenInitiallyHidden:false 时可能不产出首帧，ready-to-show 永不触发
     win.webContents.once('did-finish-load', () => {
       setTimeout(() => {
-        if (!win.isDestroyed() && !win.isVisible()) win.showInactive();
-      }, 400);
-    });
-    const stopPointerFallback = startPointerFallback(win);
-    const stopTopmostWatchdog = startTopmostWatchdog(win);
+        if (!win.isDestroyed() && !win.isVisible()) win.showInactive()
+      }, 400)
+    })
+    const stopPointerFallback = startPointerFallback(win)
+    const stopTopmostWatchdog = startTopmostWatchdog(win)
     win.on('closed', () => {
-      stopPointerFallback();
-      stopTopmostWatchdog();
-      windows.delete(pet.id);
-      lastRequestedBounds.delete(win.id);
-      winMargins.delete(win.id);
-      windowIgnore.delete(win.id);
-      inputBusy.delete(win.id);
-      inputRegions.delete(win.id);
-      offBodyMs.delete(win.id);
-    });
-    win.loadFile(path.join(helperDir, 'index.html'), { query: windowQuery(pet, geo, scale) }).catch((error) => {
-      console.error(`[dsh-pet-desktop-helper] page load failed (${pet.id}):`, error);
-      win.destroy();
-    });
-    return win;
+      stopPointerFallback()
+      stopTopmostWatchdog()
+      windows.delete(pet.id)
+      lastRequestedBounds.delete(win.id)
+      winMargins.delete(win.id)
+      windowIgnore.delete(win.id)
+      inputBusy.delete(win.id)
+      inputRegions.delete(win.id)
+      offBodyMs.delete(win.id)
+    })
+    win
+      .loadFile(path.join(helperDir, 'index.html'), { query: windowQuery(pet, geo, scale) })
+      .catch((error) => {
+        console.error(`[dsh-pet-desktop-helper] page load failed (${pet.id}):`, error)
+        win.destroy()
+      })
+    return win
   }
 
   /** 渲染端首帧需要的全部参数：几何逐屏注入，运行期变化再经 pet:displays 推送。 */
@@ -277,16 +292,16 @@ function createWindows({
       workAreas: JSON.stringify(geo.workAreas),
       topInsetRatio: String(geo.topInsetRatio),
       panels: JSON.stringify(geo.panels),
-      primaryIndex: String(geo.primaryIndex),
-    };
+      primaryIndex: String(geo.primaryIndex)
+    }
   }
 
   /** 按 DSH_PET_PETS 建齐所有窗口。 */
   function createPetWindows() {
-    const geo = deskGeometry();
-    const scale = dpi.petScale();
-    for (const pet of petsFromEnv()) windows.set(pet.id, createPetWindow(pet, geo, scale));
-    startTaskbarWatchdog();
+    const geo = deskGeometry()
+    const scale = dpi.petScale()
+    for (const pet of petsFromEnv()) windows.set(pet.id, createPetWindow(pet, geo, scale))
+    startTaskbarWatchdog()
   }
 
   /**
@@ -299,16 +314,28 @@ function createWindows({
   function closeAllPetWindows() {
     for (const win of windows.values()) {
       try {
-        win.destroy();
+        win.destroy()
       } catch (e) {
-        console.error('[dsh-pet-desktop-helper] window destroy failed:', String(e && e.message ? e.message : e));
+        console.error(
+          '[dsh-pet-desktop-helper] window destroy failed:',
+          String(e && e.message ? e.message : e)
+        )
       }
     }
-    windows.clear();
+    windows.clear()
   }
 
   return {
-    state: { windows, lastRequestedBounds, winMargins, windowIgnore, inputBusy, inputRegions, offBodyMs, petStates },
+    state: {
+      windows,
+      lastRequestedBounds,
+      winMargins,
+      windowIgnore,
+      inputBusy,
+      inputRegions,
+      offBodyMs,
+      petStates
+    },
     create: createPetWindows,
     closeAll: closeAllPetWindows,
     geometry: deskGeometry,
@@ -318,9 +345,9 @@ function createWindows({
     keepOffTaskbar,
     stopTaskbarWatchdog,
     setPointerFallbackPaused: (paused) => {
-      pointerFallbackPaused = paused;
-    },
-  };
+      pointerFallbackPaused = paused
+    }
+  }
 }
 
-module.exports = { createWindows };
+module.exports = { createWindows }

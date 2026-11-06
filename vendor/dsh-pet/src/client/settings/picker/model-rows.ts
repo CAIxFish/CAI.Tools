@@ -7,9 +7,9 @@
 
 /** 候选清单里的一组：一个服务商及它名下的模型（`GET /models` 的响应形态）。 */
 export interface ModelCatalogGroup {
-  id: string;
-  name: string;
-  models: Array<{ id: string; name: string }>;
+  id: string
+  name: string
+  models: Array<{ id: string; name: string }>
 }
 
 /** 选择器浮层里的一行：跟随当前对话、服务商分组头、模型或「该服务商没有可用模型」。 */
@@ -17,7 +17,7 @@ export type ModelRow =
   | { kind: 'follow'; key: string }
   | { kind: 'group'; key: string; name: string }
   | { kind: 'none'; key: string }
-  | { kind: 'model'; key: string; provider: string; model: { id: string; name: string } };
+  | { kind: 'model'; key: string; provider: string; model: { id: string; name: string } }
 
 /**
  * 搜索词是否命中：大小写不敏感的有序子序列匹配，空搜索词命中一切。
@@ -26,14 +26,14 @@ export type ModelRow =
  * @returns 命中返回 true；字符顺序不对或字符不全返回 false。
  */
 export function matchModelQuery(text: string, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === '') return true;
-  let at = 0;
+  const needle = query.trim().toLowerCase()
+  if (needle === '') return true
+  let at = 0
   for (const char of text.toLowerCase()) {
-    if (char === needle[at]) at += 1;
-    if (at >= needle.length) return true;
+    if (char === needle[at]) at += 1
+    if (at >= needle.length) return true
   }
-  return false;
+  return false
 }
 
 /**
@@ -44,24 +44,26 @@ export function matchModelQuery(text: string, query: string): boolean {
  * @returns 行清单；分组头与「没有可用模型」行不可选，见 {@link selectableIndexes}。
  */
 export function buildModelRows(groups: readonly ModelCatalogGroup[], query: string): ModelRow[] {
-  const needle = query.trim().toLowerCase();
-  const rows: ModelRow[] = [];
+  const needle = query.trim().toLowerCase()
+  const rows: ModelRow[] = []
   // 「跟随当前对话」不是一个模型，只在没搜索词时出现。
-  if (needle === '') rows.push({ kind: 'follow', key: '__follow' });
+  if (needle === '') rows.push({ kind: 'follow', key: '__follow' })
   for (const group of groups) {
-    const models = group.models.filter((model) => matchModelQuery(model.name + ' ' + model.id, needle));
+    const models = group.models.filter((model) =>
+      matchModelQuery(model.name + ' ' + model.id, needle)
+    )
     // 有搜索词时，整组没命中就整组不显示；无搜索词时，空组要留下分组头去挂「没有可用模型」。
-    if (models.length === 0 && !(needle === '' && group.models.length === 0)) continue;
-    rows.push({ kind: 'group', key: group.id, name: group.name });
+    if (models.length === 0 && !(needle === '' && group.models.length === 0)) continue
+    rows.push({ kind: 'group', key: group.id, name: group.name })
     if (models.length === 0) {
-      rows.push({ kind: 'none', key: group.id + '/__none' });
-      continue;
+      rows.push({ kind: 'none', key: group.id + '/__none' })
+      continue
     }
     for (const model of models) {
-      rows.push({ kind: 'model', key: group.id + '/' + model.id, provider: group.id, model });
+      rows.push({ kind: 'model', key: group.id + '/' + model.id, provider: group.id, model })
     }
   }
-  return rows;
+  return rows
 }
 
 /**
@@ -71,5 +73,7 @@ export function buildModelRows(groups: readonly ModelCatalogGroup[], query: stri
  * @returns 可选行的下标，递增排列。
  */
 export function selectableIndexes(rows: readonly ModelRow[]): number[] {
-  return rows.map((row, index) => (row.kind === 'group' || row.kind === 'none' ? -1 : index)).filter((i) => i >= 0);
+  return rows
+    .map((row, index) => (row.kind === 'group' || row.kind === 'none' ? -1 : index))
+    .filter((i) => i >= 0)
 }

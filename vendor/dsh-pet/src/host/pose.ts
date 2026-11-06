@@ -12,22 +12,22 @@
  */
 
 /** 朝向（与 POST /anim 的 facing、shared/state.ts 的 PetFacing 同词）。 */
-export type PoseFacing = 'left' | 'right';
+export type PoseFacing = 'left' | 'right'
 
 /** 一份实况快照（GET /pose 的响应体即它的浅拷贝 + ok / petId）。 */
 export interface PoseSnapshot {
   /** 宠物中心的归一化横坐标（与 POST /position 同口径，贴边时可能略出界）。 */
-  x: number;
+  x: number
   /** 宠物中心的归一化纵坐标，口径同 x。 */
-  y: number;
+  y: number
   /** 朝向。 */
-  facing: PoseFacing;
+  facing: PoseFacing
   /** 渲染端上报的时刻（epoch 毫秒），调用方据此判断这份实况有多新。 */
-  updatedAt: number;
+  updatedAt: number
 }
 
 /** 可写入快照的三元组（收窄之后）。 */
-export type PoseInput = { x: number; y: number; facing: PoseFacing };
+export type PoseInput = { x: number; y: number; facing: PoseFacing }
 
 /**
  * 收窄渲染端上报的 { x, y, facing }。
@@ -37,20 +37,20 @@ export type PoseInput = { x: number; y: number; facing: PoseFacing };
  * 的位置算坏。
  */
 export function normalizePoseInput(
-  raw: unknown,
+  raw: unknown
 ): { ok: true; pose: PoseInput } | { ok: false; reason: 'bad-request'; message: string } {
-  const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
-  if (!o) return { ok: false, reason: 'bad-request', message: '请求体必须是对象：{ x, y, facing }' };
+  const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
+  if (!o) return { ok: false, reason: 'bad-request', message: '请求体必须是对象：{ x, y, facing }' }
   if (typeof o.x !== 'number' || !Number.isFinite(o.x)) {
-    return { ok: false, reason: 'bad-request', message: 'x 必须是有限数字（归一化横坐标）' };
+    return { ok: false, reason: 'bad-request', message: 'x 必须是有限数字（归一化横坐标）' }
   }
   if (typeof o.y !== 'number' || !Number.isFinite(o.y)) {
-    return { ok: false, reason: 'bad-request', message: 'y 必须是有限数字（归一化纵坐标）' };
+    return { ok: false, reason: 'bad-request', message: 'y 必须是有限数字（归一化纵坐标）' }
   }
   if (o.facing !== 'left' && o.facing !== 'right') {
-    return { ok: false, reason: 'bad-request', message: 'facing 必须是 left / right' };
+    return { ok: false, reason: 'bad-request', message: 'facing 必须是 left / right' }
   }
-  return { ok: true, pose: { x: o.x, y: o.y, facing: o.facing } };
+  return { ok: true, pose: { x: o.x, y: o.y, facing: o.facing } }
 }
 
 /** 实况快照表（一个插件实例一个；进程内内存态，宿主重启即空）。 */
@@ -58,29 +58,29 @@ export class PoseStore {
   // 用 declare + 构造器赋值：类字段初始化器会降级出 @oxc-project/runtime 外部 helper，
   // 而它是未声明的依赖，会被 prepack 门禁拦下（同 ./state、./playback、./lock）。
   /** petId → 最近一次实况。 */
-  declare private readonly byPet: Map<string, PoseSnapshot>;
+  declare private readonly byPet: Map<string, PoseSnapshot>
   /** 取当前时刻（可注入：单测不用真等时间）。 */
-  declare private readonly now: () => number;
+  declare private readonly now: () => number
 
   constructor(opts?: { now?: () => number }) {
-    this.byPet = new Map();
-    this.now = opts?.now ?? Date.now;
+    this.byPet = new Map()
+    this.now = opts?.now ?? Date.now
   }
 
   /** 覆盖一只宠物的实况，返回落定的快照。 */
   set(petId: string, pose: PoseInput): PoseSnapshot {
-    const snap: PoseSnapshot = { x: pose.x, y: pose.y, facing: pose.facing, updatedAt: this.now() };
-    this.byPet.set(petId, snap);
-    return snap;
+    const snap: PoseSnapshot = { x: pose.x, y: pose.y, facing: pose.facing, updatedAt: this.now() }
+    this.byPet.set(petId, snap)
+    return snap
   }
 
   /** 读最近一次实况；从没上报过返回 undefined（路由回 pose-unavailable）。 */
   get(petId: string): PoseSnapshot | undefined {
-    return this.byPet.get(petId);
+    return this.byPet.get(petId)
   }
 
   /** 当前快照数（测试 / 观测用）。 */
   count(): number {
-    return this.byPet.size;
+    return this.byPet.size
   }
 }

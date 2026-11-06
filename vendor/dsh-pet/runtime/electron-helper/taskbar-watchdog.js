@@ -6,13 +6,13 @@
  * @module dsh-pet/runtime/electron-helper/taskbar-watchdog
  */
 
-'use strict';
+'use strict'
 
 /** 看门狗节拍（ms）：shell 重建任务栏后，最迟这么久把按钮摘回去 */
-const TASKBAR_WATCHDOG_TICK_MS = 3000;
+const TASKBAR_WATCHDOG_TICK_MS = 3000
 
 /** 看门狗默认开关；生产由 main.js 按 DSH_PET_TASKBAR_WATCHDOG 环境变量覆盖 */
-const TASKBAR_WATCHDOG_ENABLED = true;
+const TASKBAR_WATCHDOG_ENABLED = true
 
 /**
  * 这一拍要不要重申 skipTaskbar。
@@ -22,7 +22,7 @@ const TASKBAR_WATCHDOG_ENABLED = true;
  * @returns 仅 Windows 且开启时为 true。
  */
 function shouldRunTaskbarWatchdog(platform, enabled = TASKBAR_WATCHDOG_ENABLED) {
-  return enabled && platform === 'win32';
+  return enabled && platform === 'win32'
 }
 
 /**
@@ -32,12 +32,12 @@ function shouldRunTaskbarWatchdog(platform, enabled = TASKBAR_WATCHDOG_ENABLED) 
  * @returns 是否启用看门狗。
  */
 function taskbarWatchdogEnabledFromEnv(raw) {
-  return raw !== '0' && raw !== 'false';
+  return raw !== '0' && raw !== 'false'
 }
 
 module.exports = {
   TASKBAR_WATCHDOG_ENABLED,
   TASKBAR_WATCHDOG_TICK_MS,
   shouldRunTaskbarWatchdog,
-  taskbarWatchdogEnabledFromEnv,
-};
+  taskbarWatchdogEnabledFromEnv
+}

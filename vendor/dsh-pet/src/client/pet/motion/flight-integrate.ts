@@ -4,14 +4,20 @@
  * 不碰 DOM、rAF 与宠物互撞，只把状态往前积一帧；子步数由 {@link throwSubsteps} 决定。
  * @module dsh-pet/src/client/pet/motion/flight-integrate
  */
-import { throwBounds, throwStep, throwSubsteps, type GravityVector, type ThrowState } from '../../../shared/physics.ts';
-import type { PhysicsParams } from '../../../shared/types.ts';
+import {
+  throwBounds,
+  throwStep,
+  throwSubsteps,
+  type GravityVector,
+  type ThrowState
+} from '../../../shared/physics.ts'
+import type { PhysicsParams } from '../../../shared/types.ts'
 
 /** 一帧积分的产出：状态加两个标志。 */
-export type FlightStep = ReturnType<typeof throwStep>;
+export type FlightStep = ReturnType<typeof throwStep>
 
 /** 抛掷边界：由视口与宠物尺寸算出。 */
-export type FlightBounds = ReturnType<typeof throwBounds>;
+export type FlightBounds = ReturnType<typeof throwBounds>
 
 /**
  * 一帧的细分积分。
@@ -30,15 +36,15 @@ export function integrateFlight(
   dt: number,
   bounds: FlightBounds,
   physics: PhysicsParams,
-  gravity?: GravityVector,
+  gravity?: GravityVector
 ): FlightStep {
-  const substeps = throwSubsteps(state.vx, state.vy, dt);
-  let res = throwStep(state, dt / substeps, bounds, physics, gravity);
+  const substeps = throwSubsteps(state.vx, state.vy, dt)
+  let res = throwStep(state, dt / substeps, bounds, physics, gravity)
   /** 子步里只保留最重的一次撞击：一帧震一下就够了。 */
-  let hit = res.hit;
+  let hit = res.hit
   for (let i = 1; i < substeps && !res.atRest; i++) {
-    res = throwStep(res, dt / substeps, bounds, physics, gravity);
-    if (res.hit !== null && (hit === null || res.hit.speed > hit.speed)) hit = res.hit;
+    res = throwStep(res, dt / substeps, bounds, physics, gravity)
+    if (res.hit !== null && (hit === null || res.hit.speed > hit.speed)) hit = res.hit
   }
-  return { ...res, hit };
+  return { ...res, hit }
 }

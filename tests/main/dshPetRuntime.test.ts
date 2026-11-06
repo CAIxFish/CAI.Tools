@@ -88,11 +88,10 @@ describe('desktop pet backend lifecycle', () => {
     expect(start).toHaveBeenCalledOnce()
   })
 
-  it('publishes only the active generation adapter and gates new sleep by live visibility', /**
+  it('publishes only the active generation adapter and gates new sleep by live visibility' /**
    * 验证显示意图、暂停、抑制和后台服务代次对适配器的约束。
    * @returns 用例完成后的 Promise。
-   */
-  async () => {
+   */, async () => {
     const firstAdapter: CompanionIdleAdapter = {
       listEligibleIds: () => ['first'],
       enter: () => true,

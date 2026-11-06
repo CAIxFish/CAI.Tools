@@ -129,5 +129,5 @@ function boot() {
   loadPets();
   loadAi();
 }
-`;
+`
 }

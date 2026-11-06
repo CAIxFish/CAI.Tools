@@ -6,7 +6,7 @@
  * @module dsh-pet/runtime/electron-helper/dpi-linearization
  */
 
-'use strict';
+'use strict'
 
 /**
  * 是否启用全局 DPI 线性化（并强制 device scale factor）。
@@ -17,10 +17,10 @@
  * @returns 是否启用。
  */
 function shouldLinearize(o = {}) {
-  if (o.dpiProbe) return false; // 探测子进程自己不做
-  if (String(o.forceDsf ?? '') === '0') return false; // 排障开关：整个机制关掉
-  if (o.platform === 'darwin') return false; // macOS：DIP 已是「点」，没有可补偿的东西
-  return true;
+  if (o.dpiProbe) return false // 探测子进程自己不做
+  if (String(o.forceDsf ?? '') === '0') return false // 排障开关：整个机制关掉
+  if (o.platform === 'darwin') return false // macOS：DIP 已是「点」，没有可补偿的东西
+  return true
 }
 
 /**
@@ -34,9 +34,9 @@ function shouldLinearize(o = {}) {
  * @returns 强制值。
  */
 function resolveForcedScale(o = {}) {
-  const override = Number(o.forceDsf);
-  if (Number.isFinite(override) && override > 0) return override;
-  return Number(o.primaryScale) > 0 ? 1 : 0;
+  const override = Number(o.forceDsf)
+  if (Number.isFinite(override) && override > 0) return override
+  return Number(o.primaryScale) > 0 ? 1 : 0
 }
 
 /**
@@ -45,14 +45,14 @@ function resolveForcedScale(o = {}) {
  * 只有线性化确实生效且探测到真实主屏缩放时才补偿，否则等于基准（base 缺省/非法回落 1）。
  */
 function resolvePetScale(o = {}) {
-  const base = Number(o.baseScale ?? '1') || 1;
-  const forced = Number(o.forcedScale) || 0;
-  const primary = Number(o.primaryScale) || 0;
-  return forced > 0 && primary > 0 ? base * (primary / forced) : base;
+  const base = Number(o.baseScale ?? '1') || 1
+  const forced = Number(o.forcedScale) || 0
+  const primary = Number(o.primaryScale) || 0
+  return forced > 0 && primary > 0 ? base * (primary / forced) : base
 }
 
 module.exports = {
   shouldLinearize,
   resolveForcedScale,
-  resolvePetScale,
-};
+  resolvePetScale
+}

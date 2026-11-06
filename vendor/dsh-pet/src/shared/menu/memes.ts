@@ -3,22 +3,22 @@
  * 不读磁盘、不判断文件是否仍在——那是宿主的池判定；这里只按配置分组，客户端因此不必联网取清单。
  * @module dsh-pet/src/shared/menu/memes
  */
-import type { MenuBranch, MenuLeaf, MenuNode } from './types.ts';
+import type { MenuBranch, MenuLeaf, MenuNode } from './types.ts'
 
 /** 分组依据：条目级的三项配置，合并器已吹进每只宠物。 */
 export interface MemeGroupSource {
   /** 表情包清单（名称 → 描述）；缺省按空池处理。 */
-  readonly memes?: Record<string, string> | undefined;
+  readonly memes?: Record<string, string> | undefined
   /** 对话配图开关：关闭时没有「纳入对话」组。 */
-  readonly chatImageEnabled?: boolean | undefined;
+  readonly chatImageEnabled?: boolean | undefined
   /** 对话配图张数上限；0 或非有限数 = 不限制。 */
-  readonly chatImageLimit?: number | undefined;
+  readonly chatImageLimit?: number | undefined
 }
 
 /** 两组名称：对话可用的与其余的，两者之和即全部可用图。 */
 export interface MemeGroups {
-  readonly chat: readonly string[];
-  readonly other: readonly string[];
+  readonly chat: readonly string[]
+  readonly other: readonly string[]
 }
 
 /**
@@ -28,14 +28,14 @@ export interface MemeGroups {
  * 没描述的条目即使文件存在也进不了对话与碎碎念。顺序保留配置里的书写顺序。
  */
 function usableNames(memes: MemeGroupSource['memes']): string[] {
-  if (!memes || typeof memes !== 'object' || Array.isArray(memes)) return [];
-  const out: string[] = [];
+  if (!memes || typeof memes !== 'object' || Array.isArray(memes)) return []
+  const out: string[] = []
   for (const [name, desc] of Object.entries(memes)) {
-    if (!name.trim()) continue;
-    if (typeof desc !== 'string' || desc.trim() === '') continue;
-    out.push(name);
+    if (!name.trim()) continue
+    if (typeof desc !== 'string' || desc.trim() === '') continue
+    out.push(name)
   }
-  return out;
+  return out
 }
 
 /**
@@ -45,19 +45,20 @@ function usableNames(memes: MemeGroupSource['memes']): string[] {
  * @returns 对话组（开关关闭时为空）与其余组。
  */
 export function groupMemes(source: MemeGroupSource): MemeGroups {
-  const names = usableNames(source.memes);
-  const limit = Math.floor(Number(source.chatImageLimit));
+  const names = usableNames(source.memes)
+  const limit = Math.floor(Number(source.chatImageLimit))
   // 与宿主 limitPool 同口径：0 / 负数 / 非有限数 = 不限制，取全量。
-  const unlimited = !Number.isFinite(limit) || limit <= 0;
-  const take = source.chatImageEnabled !== true ? 0 : unlimited ? names.length : Math.min(limit, names.length);
-  return { chat: names.slice(0, take), other: names.slice(take) };
+  const unlimited = !Number.isFinite(limit) || limit <= 0
+  const take =
+    source.chatImageEnabled !== true ? 0 : unlimited ? names.length : Math.min(limit, names.length)
+  return { chat: names.slice(0, take), other: names.slice(take) }
 }
 
 /** 单张图 → 菜单叶子：点它就是「用这张图说一句」；给了缩略图地址就带上，菜单据此画小图。 */
 function memeLeaf(name: string, thumbOf?: (name: string) => string): MenuLeaf {
-  const leaf: MenuLeaf = { label: name, action: 'whisper', image: name };
-  if (thumbOf) leaf.thumb = thumbOf(name);
-  return leaf;
+  const leaf: MenuLeaf = { label: name, action: 'whisper', image: name }
+  if (thumbOf) leaf.thumb = thumbOf(name)
+  return leaf
 }
 
 /**
@@ -72,8 +73,10 @@ function memeLeaf(name: string, thumbOf?: (name: string) => string): MenuLeaf {
  * @returns 可直接用作 img src 的完整地址。
  */
 export function memeThumbUrl(baseUrl: string, assetRoot: string | undefined, name: string): string {
-  const root = assetRoot && assetRoot.trim() !== '' ? assetRoot : 'main';
-  return baseUrl + '/pic/memes/' + encodeURIComponent(root) + '/' + encodeURIComponent(name) + '.png';
+  const root = assetRoot && assetRoot.trim() !== '' ? assetRoot : 'main'
+  return (
+    baseUrl + '/pic/memes/' + encodeURIComponent(root) + '/' + encodeURIComponent(name) + '.png'
+  )
 }
 
 /**
@@ -86,12 +89,15 @@ export function memeThumbUrl(baseUrl: string, assetRoot: string | undefined, nam
  * @param thumbOf - 可选：名称 → 缩略图地址。给了菜单每项就带小图，缺省只有文字。
  * @returns 「配图 →（纳入对话的配图 / 其他）」两级分支。
  */
-export function buildMemeBranch(source: MemeGroupSource, thumbOf?: (name: string) => string): MenuBranch | null {
-  const { chat, other } = groupMemes(source);
-  const leaf = (name: string): MenuLeaf => memeLeaf(name, thumbOf);
-  const groups: MenuNode[] = [];
-  if (chat.length > 0) groups.push({ label: '纳入对话的配图', children: chat.map(leaf) });
-  if (other.length > 0) groups.push({ label: '其他', children: other.map(leaf) });
-  if (groups.length === 0) return null;
-  return { label: '配图', children: groups };
+export function buildMemeBranch(
+  source: MemeGroupSource,
+  thumbOf?: (name: string) => string
+): MenuBranch | null {
+  const { chat, other } = groupMemes(source)
+  const leaf = (name: string): MenuLeaf => memeLeaf(name, thumbOf)
+  const groups: MenuNode[] = []
+  if (chat.length > 0) groups.push({ label: '纳入对话的配图', children: chat.map(leaf) })
+  if (other.length > 0) groups.push({ label: '其他', children: other.map(leaf) })
+  if (groups.length === 0) return null
+  return { label: '配图', children: groups }
 }

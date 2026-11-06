@@ -7,7 +7,7 @@
  * @module dsh-pet/src/shared/balance/notice
  */
 
-import type { BalanceNoticeDecision, BalanceState } from './types.ts';
+import type { BalanceNoticeDecision, BalanceState } from './types.ts'
 
 /**
  * 判定本次是否弹气泡，并给出供下次比较的原因 key。
@@ -23,9 +23,9 @@ import type { BalanceNoticeDecision, BalanceState } from './types.ts';
 export function decideBalanceNotice(
   state: BalanceState,
   lastKey: string | null,
-  explicit: boolean,
+  explicit: boolean
 ): BalanceNoticeDecision {
-  if (state.ok) return { show: false, key: null };
-  const key = state.reason + ':' + state.provider;
-  return { show: explicit || key !== lastKey, key };
+  if (state.ok) return { show: false, key: null }
+  const key = state.reason + ':' + state.provider
+  return { show: explicit || key !== lastKey, key }
 }

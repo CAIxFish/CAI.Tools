@@ -77,7 +77,10 @@ export class CompanionIdleController {
       this.wakeOwned()
     } else if (previous && this.active) {
       // 系统休眠或时钟倒退不能制造额外空闲时间。
-      this.idleMs += Math.max(0, Math.min(reading.at - previous.at, (reading.seconds - previous.seconds) * 1000))
+      this.idleMs += Math.max(
+        0,
+        Math.min(reading.at - previous.at, (reading.seconds - previous.seconds) * 1000)
+      )
     }
     this.previous = reading
     this.active = true
@@ -96,7 +99,8 @@ export class CompanionIdleController {
         const current = this.read()
         return !!current && !this.hasInput(reading, current)
       }
-      if (allowed() && this.options.adapter.enter(petId, token, allowed)) this.owned.set(petId, token)
+      if (allowed() && this.options.adapter.enter(petId, token, allowed))
+        this.owned.set(petId, token)
     }
   }
 

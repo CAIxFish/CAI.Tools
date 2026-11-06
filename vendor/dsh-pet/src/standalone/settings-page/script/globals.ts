@@ -126,5 +126,5 @@ async function syncFromDefault() {
     setStatus(status, error && error.message ? error.message : String(error), 'error');
   }
 }
-`;
+`
 }

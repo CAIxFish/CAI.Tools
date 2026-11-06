@@ -1,11 +1,12 @@
 /**
  * 设置页葡萄牙语文案；键集与 zh 完全一致。
  */
-import type { Key } from './zh.ts';
+import type { Key } from './zh.ts'
 
 export const pt: Record<Key, string> = {
   nav: 'Configuração do pet',
-  intro: 'Gerencie vários pets: cada um tem tamanho e posição próprios (aplicado na hora após salvar).',
+  intro:
+    'Gerencie vários pets: cada um tem tamanho e posição próprios (aplicado na hora após salvar).',
   // 卡片标题与卡片级说明；说明统一进问号气泡。
   petCardTitle: 'Pet',
   avatarLabel: 'Avatar',
@@ -20,7 +21,8 @@ export const pt: Record<Key, string> = {
   globalTitle: 'Interruptores globais',
   globalHint:
     'Compartilhados por todos os pets (um pet pack pode sobrescrevê-los no arquivo do próprio tipo). Estes interruptores só mudam o estado local e são gravados na configuração do usuário ao "Salvar" (nunca na hora); as notificações do sistema são relidas logo após salvar, sem recarregar a página.',
-  cornerHint: 'Em qual canto da tela o pet fica (no desktop, conforme a área de trabalho de cada monitor).',
+  cornerHint:
+    'Em qual canto da tela o pet fica (no desktop, conforme a área de trabalho de cada monitor).',
   marginXHint: 'Distância horizontal até o canto escolhido (px); qualquer número.',
   marginYHint: 'Distância vertical até o canto escolhido (px); qualquer número.',
   // 「/」命令菜单的行标题（图标由 app.ts 经 command-faces.ts 补上）。
@@ -70,7 +72,8 @@ export const pt: Record<Key, string> = {
     'Vale só para este pet. Vazio = segue a persona da entrada — o texto cinza na caixa é exatamente isso. O system enviado ao modelo = este texto + uma linha "seu nome é <nome>" anexada automaticamente + o contexto de hora atual, então não repita o nome nem a data aqui.',
   personaCount: '{n} caracteres',
   balanceEnabled: 'Saldo',
-  balanceEnabledHint: 'Quando ativado, este pet toca as animações de saldo e mostra o balão de saldo.',
+  balanceEnabledHint:
+    'Quando ativado, este pet toca as animações de saldo e mostra o balão de saldo.',
   whisperEnabled: 'Sussurro',
   whisperEnabledHint:
     'Quando ativado, este pet gera uma frase com IA periodicamente e toca a animação de sussurro (persona = o campo abaixo; vazio segue a entrada).',
@@ -81,7 +84,8 @@ export const pt: Record<Key, string> = {
   fixedEnabledHint:
     'Quando ativado, a cadeia aleatória não gira nem afasta mais este pet — só tocam as ações de espera no lugar. Escolhas pelo menu de contexto, gatilhos da API e animações de saldo / sussurro / status de trabalho não são afetadas.',
   displayLabel: 'Exibição',
-  displayHint: 'web = só no navegador / desktop = só no desktop / both = nos dois / none = em nenhum',
+  displayHint:
+    'web = só no navegador / desktop = só no desktop / both = nos dois / none = em nenhum',
   'display.web': 'Só no navegador',
   'display.desktop': 'Só no desktop',
   'display.both': 'Nos dois',
@@ -119,12 +123,14 @@ export const pt: Record<Key, string> = {
   loadError: 'Falha ao carregar a configuração',
   saveError:
     'Falha ao salvar a configuração. Verifique a conexão com o servidor, a permissão de escrita na pasta de configuração e o log do servidor.',
-  saveInvalid: 'Falha ao salvar a configuração: conteúdo inválido. Revise os valores e tente de novo.',
+  saveInvalid:
+    'Falha ao salvar a configuração: conteúdo inválido. Revise os valores e tente de novo.',
   syncError:
     'Falha ao sincronizar a configuração. Verifique a conexão com o servidor e a permissão de escrita na pasta de configuração.',
   loading: 'Carregando configuração…',
   retry: 'Tentar de novo',
-  invalid: 'Revise os valores: o tamanho precisa ser positivo; as margens podem ser qualquer número.',
+  invalid:
+    'Revise os valores: o tamanho precisa ser positivo; as margens podem ser qualquer número.',
   busy: 'Salvando…',
   extraPetsHint:
     'Mais {n} tipo(s) vêm de arquivos na pasta pet/ (<nome>-config.json + <nome>-animation/). Troque para eles na linha "Tipos" acima; salvar grava no config de cada pacote, nunca no main-config.jsonc.',
@@ -178,7 +184,8 @@ export const pt: Record<Key, string> = {
   mobileHint:
     'Só fazem sentido no navegador do celular: a vibração precisa de motor, os dois interruptores de movimento precisam de sensores de inclinação/aceleração, e os sensores exigem HTTPS ou localhost.',
   'physics.gravity': 'Gravidade',
-  'physics.gravityHint': 'px/s² — quanto maior, mais rápido cai; 0 = sem gravidade (voa em linha reta para sempre)',
+  'physics.gravityHint':
+    'px/s² — quanto maior, mais rápido cai; 0 = sem gravidade (voa em linha reta para sempre)',
   'physics.restitution': 'Restituição',
   'physics.restitutionHint':
     '0–1, velocidade mantida ao quicar na parede ou no chão (1 = totalmente elástico, 0 = para na hora)',
@@ -192,7 +199,8 @@ export const pt: Record<Key, string> = {
   physicsCeilingBounceHint:
     'Desligado, o arremesso pode sair pelo topo da tela (a gravidade ainda traz o pet de volta)',
   physicsPetCollision: 'Colisão entre pets',
-  physicsPetCollisionHint: 'Um pet em voo quica nos outros com conservação de momento (massa ∝ tamanho²)',
+  physicsPetCollisionHint:
+    'Um pet em voo quica nos outros com conservação de momento (massa ∝ tamanho²)',
   physicsHaptic: 'Vibração ao colidir',
   physicsHapticHint:
     'Uma vibração por impacto (paredes, chão, teto, outros pets). Funciona no Chrome/Edge; não no iOS nem em navegadores WebView como o Via. O modo Não perturbe bloqueia o vibrador.',
@@ -251,10 +259,12 @@ export const pt: Record<Key, string> = {
   chatImageLimit: 'Limite de imagens na conversa',
   chatImageLimitHint:
     'Quantos memes no máximo são listados ao modelo na conversa ("primeiros N" = os N primeiros da configuração, então mova para o começo os que quer enviar). A lista inteira vai em cada mensagem e os tokens crescem linearmente com a quantidade, então lista longa é gasto puro; limitar aos N primeiros faz o modelo escolher só entre eles. 0 = sem limite (envia tudo). Padrão embutido 10. Padrão global, compartilhado por todos os pets (um pet pack pode sobrescrever no arquivo do próprio tipo). Só afeta a conversa — o sussurro leva só o meme sorteado.',
-  invalidChatImageLimit: 'Revise o limite de imagens na conversa: precisa ser um número ≥ 0 (0 = sem limite).',
+  invalidChatImageLimit:
+    'Revise o limite de imagens na conversa: precisa ser um número ≥ 0 (0 = sem limite).',
   notifyTest: 'Testar notificação',
   notifyTestOk: 'Notificação de teste enviada — veja o canto inferior direito do desktop.',
-  notifyDenyUnsupported: 'Este ambiente não suporta notificações do sistema (sem API Notification no navegador).',
+  notifyDenyUnsupported:
+    'Este ambiente não suporta notificações do sistema (sem API Notification no navegador).',
   notifyDenyBlocked: 'A permissão de notificação está marcada como bloqueada pelo navegador.',
   notifyDenyRejected: 'Você escolheu "Bloquear" na janela de permissão.',
   notifyDenyError: 'Erro ao pedir permissão',
@@ -271,13 +281,15 @@ export const pt: Record<Key, string> = {
     'Cache das janelas do pet e cache de escala do monitor principal (pode apagar; é recriado sozinho)',
   'storage.electronCache':
     'Cache de download do instalador do Electron (pode apagar; é baixado de novo quando preciso)',
-  'storage.package': 'O plugin em si (gerenciado pelo DSH — remova com o comando abaixo em vez de apagar na mão)',
+  'storage.package':
+    'O plugin em si (gerenciado pelo DSH — remova com o comando abaixo em vez de apagar na mão)',
   storageMissing: ' (ainda não criado)',
   uninstallTitle: 'Como desinstalar',
   uninstallStep1:
     '1. Feche o DSH primeiro (o pet do desktop fecha junto); não apague os arquivos acima com o pet em execução.',
-  uninstallStep2: '2. Remova o plugin em si (no terminal; isto também o tira da camada de bundle do profile):',
+  uninstallStep2:
+    '2. Remova o plugin em si (no terminal; isto também o tira da camada de bundle do profile):',
   uninstallStep3:
     '3. Apague os locais acima conforme a necessidade: caches não fazem falta; apagar "dados do usuário do plugin" perde a configuração e a memória da conversa (faça backup do main-config.jsonc antes, se quiser manter).',
-  uninstallCmd: 'dsh plugin --profile {profile} remove dsh-pet',
-};
+  uninstallCmd: 'dsh plugin --profile {profile} remove dsh-pet'
+}

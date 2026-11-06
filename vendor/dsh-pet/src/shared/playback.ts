@@ -6,13 +6,18 @@
  */
 
 /** 播放状态：`accepted` 由宿主写入，其余由渲染端上报。 */
-export type PlaybackStatus = 'accepted' | 'playing' | 'ended' | 'failed' | 'cancelled';
+export type PlaybackStatus = 'accepted' | 'playing' | 'ended' | 'failed' | 'cancelled'
 
 /** 渲染端允许上报的状态（`accepted` 是宿主受理态，渲染端不许写）。 */
-export type ReportableStatus = 'playing' | 'ended' | 'failed' | 'cancelled';
+export type ReportableStatus = 'playing' | 'ended' | 'failed' | 'cancelled'
 
 /** 终态：到达后不可再变。 */
-export const TERMINAL_STATUSES: readonly PlaybackStatus[] = ['ended', 'failed', 'cancelled'];
+export const TERMINAL_STATUSES: readonly PlaybackStatus[] = ['ended', 'failed', 'cancelled']
 
 /** 渲染端可上报的状态集合。 */
-export const REPORTABLE_STATUSES: readonly ReportableStatus[] = ['playing', 'ended', 'failed', 'cancelled'];
+export const REPORTABLE_STATUSES: readonly ReportableStatus[] = [
+  'playing',
+  'ended',
+  'failed',
+  'cancelled'
+]

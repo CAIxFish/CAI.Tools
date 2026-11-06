@@ -7,18 +7,18 @@
  * @module dsh-pet/runtime/electron-helper/host-liveness
  */
 
-'use strict';
+'use strict'
 
 /** 宿主存活探测间隔（ms）：宿主没了最多 2s 收敛，代价只是每 2s 一次 kill(pid, 0) */
-const HOST_POLL_MS = 2000;
+const HOST_POLL_MS = 2000
 
 /**
  * 解析宿主 PID（DSH_PET_HOST_PID，宿主 spawn 时注入）。
  * 非法或未设返回 0，调用方据此不做探测——宁可留着一个桌宠等人来关，也不误退。
  */
 function parseHostPid(raw) {
-  const pid = Number.parseInt(String(raw ?? ''), 10);
-  return Number.isFinite(pid) && pid > 0 ? pid : 0;
+  const pid = Number.parseInt(String(raw ?? ''), 10)
+  return Number.isFinite(pid) && pid > 0 ? pid : 0
 }
 
 /**
@@ -31,19 +31,19 @@ function parseHostPid(raw) {
  * @param kill - 可注入，便于单测。
  */
 function hostIsGone(hostPid, kill = (pid, signal) => process.kill(pid, signal)) {
-  if (!(hostPid > 0)) return false;
+  if (!(hostPid > 0)) return false
   try {
-    kill(hostPid, 0);
-    return false;
+    kill(hostPid, 0)
+    return false
   } catch (error) {
-    return Boolean(error) && error.code === 'ESRCH';
+    return Boolean(error) && error.code === 'ESRCH'
   }
 }
 
 /** 这次流错误是不是「管道对端没了」：EPIPE 与 ERR_STREAM_DESTROYED 都等于宿主已死。 */
 function isBrokenPipeError(error) {
-  const code = error && error.code;
-  return code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED';
+  const code = error && error.code
+  return code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED'
 }
 
-module.exports = { HOST_POLL_MS, parseHostPid, hostIsGone, isBrokenPipeError };
+module.exports = { HOST_POLL_MS, parseHostPid, hostIsGone, isBrokenPipeError }

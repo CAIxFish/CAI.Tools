@@ -8,12 +8,12 @@
 
 /** ctx.llm 替身的契约，形状必须与 DSH 一致。 */
 export interface StandaloneModelService {
-  currentSelection(): { provider: string; model: string };
-  listProviders(): unknown[];
-  listModels(provider: string): Promise<unknown[]>;
-  resolveModelInfo(provider?: string, model?: string, signal?: AbortSignal): Promise<unknown>;
-  stream(options: unknown): AsyncIterable<unknown>;
-  isReady(): boolean;
+  currentSelection(): { provider: string; model: string }
+  listProviders(): unknown[]
+  listModels(provider: string): Promise<unknown[]>
+  resolveModelInfo(provider?: string, model?: string, signal?: AbortSignal): Promise<unknown>
+  stream(options: unknown): AsyncIterable<unknown>
+  isReady(): boolean
   /**
    * 余额查询要用的服务商与密钥。
    *
@@ -21,16 +21,16 @@ export interface StandaloneModelService {
    * 单独开一个方法而不是塞进 currentSelection：余额服务商与聊天用的模型服务商是两件事，
    * 混在一起会让模型解析认不出自己的 provider。
    */
-  balanceAuth(): { provider: string; apiKey: string };
-  dispose(): void;
+  balanceAuth(): { provider: string; apiKey: string }
+  dispose(): void
 }
 
 /** 宿主路由实际用到的 llm 面。 */
 export interface LlmFacade {
-  listProviders(): unknown[];
-  listModels(provider: string): Promise<unknown[]>;
-  resolveModelInfo(provider?: string, model?: string, signal?: AbortSignal): Promise<unknown>;
-  stream(request: unknown): AsyncIterable<unknown>;
+  listProviders(): unknown[]
+  listModels(provider: string): Promise<unknown[]>
+  resolveModelInfo(provider?: string, model?: string, signal?: AbortSignal): Promise<unknown>
+  stream(request: unknown): AsyncIterable<unknown>
 }
 
 /** 有 AI 服务：直接转调，不做任何转换。 */
@@ -39,8 +39,8 @@ export function createLlmFacade(ai: StandaloneModelService): LlmFacade {
     listProviders: () => ai.listProviders(),
     listModels: (provider) => ai.listModels(provider),
     resolveModelInfo: (provider, model, signal) => ai.resolveModelInfo(provider, model, signal),
-    stream: (request) => ai.stream(request),
-  };
+    stream: (request) => ai.stream(request)
+  }
 }
 
 /** 没有 AI 服务：模型能力明确不可用，让调用方拿到可读原因而不是空结果。 */
@@ -56,10 +56,10 @@ export function createOfflineLlm(): LlmFacade {
       [Symbol.asyncIterator](): AsyncIterator<never> {
         return {
           next: async (): Promise<IteratorResult<never>> => {
-            throw new Error('dsh-pet standalone: 独立模式未接入模型（碎碎念/对话不可用）');
-          },
-        };
-      },
-    }),
-  };
+            throw new Error('dsh-pet standalone: 独立模式未接入模型（碎碎念/对话不可用）')
+          }
+        }
+      }
+    })
+  }
 }

@@ -146,5 +146,5 @@ function personaWrap(pet) {
   wrap.append(area, count);
   return wrap;
 }
-`;
+`
 }

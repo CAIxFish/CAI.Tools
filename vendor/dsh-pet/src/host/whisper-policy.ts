@@ -6,7 +6,7 @@
 
 export interface StandaloneWhisperPolicy {
   /** 独立模式服务是否已就绪（配置齐全且未暂停）。 */
-  isReady(): boolean;
+  isReady(): boolean
 }
 
 /**
@@ -17,8 +17,8 @@ export interface StandaloneWhisperPolicy {
 export function automaticWhisperSchedule(
   policy: StandaloneWhisperPolicy | undefined,
   petEnabled: boolean,
-  configuredPeriodSec: number,
+  configuredPeriodSec: number
 ): { enabled: boolean; periodSec: number } {
-  if (!policy) return { enabled: petEnabled, periodSec: configuredPeriodSec };
-  return { enabled: petEnabled && policy.isReady(), periodSec: configuredPeriodSec };
+  if (!policy) return { enabled: petEnabled, periodSec: configuredPeriodSec }
+  return { enabled: petEnabled && policy.isReady(), periodSec: configuredPeriodSec }
 }

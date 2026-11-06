@@ -1,11 +1,12 @@
 /**
  * 设置页德语文案；键集与 zh 完全一致。
  */
-import type { Key } from './zh.ts';
+import type { Key } from './zh.ts'
 
 export const de: Record<Key, string> = {
   nav: 'Desktop-Pet-Konfiguration',
-  intro: 'Mehrere Pets verwalten: Jedes Pet hat eigene Größe und Position (gilt sofort nach dem Speichern).',
+  intro:
+    'Mehrere Pets verwalten: Jedes Pet hat eigene Größe und Position (gilt sofort nach dem Speichern).',
   // 卡片标题与卡片级说明；说明统一进问号气泡。
   petCardTitle: 'Pet-Konfiguration',
   avatarLabel: 'Avatar',
@@ -20,7 +21,8 @@ export const de: Record<Key, string> = {
   globalTitle: 'Globale Schalter',
   globalHint:
     'Gilt für alle Pets (ein Pet-Pack kann dies in seiner Art-Datei überschreiben). Diese Schalter ändern nur den lokalen Zustand und werden beim „Speichern" mit in die Benutzerkonfiguration geschrieben (kein sofortiges Schreiben); Systembenachrichtigungen werden nach dem Speichern sofort neu eingelesen, ohne Neuladen der Seite.',
-  cornerHint: 'An welcher Bildschirmecke das Pet klebt (im Desktop-Modus pro Monitor-Arbeitsbereich).',
+  cornerHint:
+    'An welcher Bildschirmecke das Pet klebt (im Desktop-Modus pro Monitor-Arbeitsbereich).',
   marginXHint: 'Horizontaler Abstand zur gewählten Ecke (px), beliebige Zahl.',
   marginYHint: 'Vertikaler Abstand zur gewählten Ecke (px), beliebige Zahl.',
   // 「/」命令菜单的行标题（图标由 app.ts 经 command-faces.ts 补上）。
@@ -70,7 +72,8 @@ export const de: Record<Key, string> = {
     'Gilt nur für dieses Pet. Leer lassen = Persona des Eintrags übernehmen – der graue Text im Feld ist genau diese. Das tatsächlich an das Modell gesendete System = dieser Text + automatisch angehängtem Hinweis „Dein Name ist <Name>" + aktuellem Zeitkontext; Name und Datum hier also nicht wiederholen.',
   personaCount: '{n} Zeichen',
   balanceEnabled: 'Guthaben-Funktion',
-  balanceEnabledHint: 'Wenn aktiv, spielt dieses Pet Guthaben-Animationen und zeigt die Guthaben-Blase.',
+  balanceEnabledHint:
+    'Wenn aktiv, spielt dieses Pet Guthaben-Animationen und zeigt die Guthaben-Blase.',
   whisperEnabled: 'Flüstern',
   whisperEnabledHint:
     'Wenn aktiv, erzeugt dieses Pet regelmäßig per KI einen Satz und spielt die Flüstern-Animation (Persona siehe Feld „Persona" unten; leer = Eintrag übernehmen).',
@@ -109,7 +112,8 @@ export const de: Record<Key, string> = {
     'Die Benutzerkonfiguration kann Pet-Liste / Animationspools / Wiedergabegewichtung überschreiben; Änderungen greifen nach Aktualisieren oder Neustart: im Browser die Seite neu laden, im Desktop-Modus Rechtsklick auf das Pet → „Konfiguration neu laden" (lädt alle Desktop-Pet-Fenster neu); die Standardkonfiguration ist die vollständige Referenz.',
   defaultConfig: 'Standardkonfiguration (schreibgeschützt, vollständige Referenz)',
   userConfig: 'Benutzerkonfiguration (eigene Überschreibungen)',
-  todosFile: 'To-do-Daten (Listentext, Fälligkeit und Erledigt-Status; Löschen entspricht alle To-dos leeren)',
+  todosFile:
+    'To-do-Daten (Listentext, Fälligkeit und Erledigt-Status; Löschen entspricht alle To-dos leeren)',
   animationDir: 'Verzeichnis der Animations-Assets (Animationen anpassen/ergänzen)',
   memesDir: 'Verzeichnis der Meme-Bilder (Bilder anpassen/ergänzen)',
   logFile: 'Protokolldatei (für die Fehlersuche; kann geleert werden)',
@@ -119,7 +123,8 @@ export const de: Record<Key, string> = {
   loadError: 'Konfiguration konnte nicht geladen werden',
   saveError:
     'Konfiguration konnte nicht gespeichert werden. Bitte Serververbindung, Schreibrechte im Konfigurationsverzeichnis und Serverprotokoll prüfen.',
-  saveInvalid: 'Konfiguration konnte nicht gespeichert werden: Inhalt ungültig. Bitte prüfen und erneut versuchen.',
+  saveInvalid:
+    'Konfiguration konnte nicht gespeichert werden: Inhalt ungültig. Bitte prüfen und erneut versuchen.',
   syncError:
     'Synchronisieren fehlgeschlagen. Bitte Serververbindung und Schreibrechte im Konfigurationsverzeichnis prüfen.',
   loading: 'Konfiguration wird geladen…',
@@ -178,7 +183,8 @@ export const de: Record<Key, string> = {
   mobileHint:
     'Nur im Handy-Browser sinnvoll: Vibration braucht einen Motor, die beiden Bewegungs-Schalter brauchen Neigungs-/Beschleunigungssensoren, und Sensoren gibt es nur über HTTPS oder localhost.',
   'physics.gravity': 'Schwerkraft',
-  'physics.gravityHint': 'px/s², größer = fällt schneller; 0 = schwerelos (fliegt geradeaus weiter)',
+  'physics.gravityHint':
+    'px/s², größer = fällt schneller; 0 = schwerelos (fliegt geradeaus weiter)',
   'physics.restitution': 'Elastizität',
   'physics.restitutionHint':
     '0–1, Geschwindigkeitsanteil beim Abprallen von Wand/Boden (1 = voll elastisch, 0 = bleibt sofort stehen)',
@@ -189,9 +195,11 @@ export const de: Record<Key, string> = {
   'physics.throwPowerHint':
     '> 0, Gesamtfaktor für Federfolge und Abwurfgeschwindigkeit (1 = Standard; höher = folgt enger, wirft härter)',
   physicsCeilingBounce: 'Deckenabprall',
-  physicsCeilingBounceHint: 'Aus: Würfe können oben aus dem Bildschirm fliegen (die Schwerkraft holt sie zurück)',
+  physicsCeilingBounceHint:
+    'Aus: Würfe können oben aus dem Bildschirm fliegen (die Schwerkraft holt sie zurück)',
   physicsPetCollision: 'Pet-Kollisionen',
-  physicsPetCollisionHint: 'Ein fliegendes Pet prallt mit Impulserhaltung von anderen ab (Masse ∝ Größe²)',
+  physicsPetCollisionHint:
+    'Ein fliegendes Pet prallt mit Impulserhaltung von anderen ab (Masse ∝ Größe²)',
   physicsHaptic: 'Kollisions-Vibration',
   physicsHapticHint:
     'Ein Impuls pro Treffer (Wand, Boden, Decke, andere Pets). Funktioniert in Chrome/Edge; nicht auf iOS oder in WebView-Hüllen wie Via. „Nicht stören“ blockiert die Vibration.',
@@ -201,7 +209,8 @@ export const de: Record<Key, string> = {
   physicsShake: 'Schütteln zum Werfen',
   physicsShakeHint:
     'Schütteln schleudert den Pet in Wurfrichtung; die Stärke folgt throwPower. Unabhängig von der Schwerkraft, funktioniert also auch bei 0. Benötigt HTTPS/localhost.',
-  invalidPhysics: 'Bitte Physikwerte prüfen: Schwerkraft / Bodenreibung ≥ 0, Elastizität 0–1, Wurfkraft > 0.',
+  invalidPhysics:
+    'Bitte Physikwerte prüfen: Schwerkraft / Bodenreibung ≥ 0, Elastizität 0–1, Wurfkraft > 0.',
   fontTitle: 'Aussehen & Schrift',
   fontHint:
     'Die Schriftart gilt für alle Texte, die derzeit die Candy-Schrift nutzen: Pet-Blase, Hover-Tooltip, Chat-Fenster, Score-Popup; die Schriftgröße gilt nur für Pet-Blase und Hover-Tooltip (Chat- und Score-Popup behalten ihre Größe). Globaler Standard für alle Pets (ein Pet-Pack kann ihn in seiner Art-Datei überschreiben); wird beim „Speichern" in die Benutzerkonfiguration geschrieben – im Browser sofort wirksam, im Desktop-Modus, sobald das Speichern die Pet-Fenster neu lädt.',
@@ -249,7 +258,8 @@ export const de: Record<Key, string> = {
   chatImageLimit: 'Max. Chat-Bilder',
   chatImageLimitHint:
     'Wie viele Memes beim Chat höchstens an das Modell gelistet werden („erste N" = die ersten N in der Konfiguration; was bevorzugt gesendet werden soll, nach vorne verschieben). Die ganze Liste wird an jede Nachricht angehängt, Token wachsen linear mit der Anzahl – eine lange Liste kostet nur. Mit der Grenze auf die ersten N wählt das Modell nur daraus. 0 = keine Grenze (alles senden). Integrierter Standard 10. Globaler Standard für alle Pets (ein Pet-Pack kann ihn in seiner Art-Datei überschreiben). Nur Chat-Auswahl: Flüstern führt nur das gezogene Meme mit.',
-  invalidChatImageLimit: 'Bitte das Limit für Chat-Bilder prüfen: Zahl ≥ 0 erforderlich (0 = keine Grenze).',
+  invalidChatImageLimit:
+    'Bitte das Limit für Chat-Bilder prüfen: Zahl ≥ 0 erforderlich (0 = keine Grenze).',
   notifyTest: 'Testbenachrichtigung',
   notifyTestOk: 'Testbenachrichtigung gesendet – bitte unten rechts auf dem Desktop prüfen.',
   notifyDenyUnsupported:
@@ -268,8 +278,10 @@ export const de: Record<Key, string> = {
     'Electron-Laufzeit für das Desktop-Pet (groß; wird beim nächsten Start des Desktop-Modus automatisch neu heruntergeladen)',
   'storage.desktopCache':
     'Cache der Desktop-Pet-Fenster und Skalierungs-Cache des Hauptbildschirms (löschbar, wird automatisch neu aufgebaut)',
-  'storage.electronCache': 'Download-Cache des Electron-Installers (löschbar, wird bei Bedarf neu geladen)',
-  'storage.package': 'Das Plugin selbst (von DSH verwaltet – mit dem Befehl unten entfernen, nicht von Hand löschen)',
+  'storage.electronCache':
+    'Download-Cache des Electron-Installers (löschbar, wird bei Bedarf neu geladen)',
+  'storage.package':
+    'Das Plugin selbst (von DSH verwaltet – mit dem Befehl unten entfernen, nicht von Hand löschen)',
   storageMissing: ' (noch nicht erstellt)',
   uninstallTitle: 'So deinstallieren Sie',
   uninstallStep1:
@@ -278,5 +290,5 @@ export const de: Record<Key, string> = {
     '2. Das Plugin selbst entfernen (im Terminal ausführen; entfernt es auch aus der Bundle-Schicht des Profils):',
   uninstallStep3:
     '3. Die obigen Orte nach Bedarf löschen: Caches sind unschädlich; „Plugin-Benutzerdaten" löschen kostet Konfiguration und Chat-Gedächtnis (vorher main-config.jsonc sichern, wenn Sie es behalten wollen).',
-  uninstallCmd: 'dsh plugin --profile {profile} remove dsh-pet',
-};
+  uninstallCmd: 'dsh plugin --profile {profile} remove dsh-pet'
+}

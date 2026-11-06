@@ -45,24 +45,24 @@ export const CHAT_CSS = [
   'font-size:12px;line-height:1;padding:2px 3px;border-radius:4px}',
   '.dsh-pet-chat-attach-x:hover{background:rgba(0,0,0,.08);color:rgba(43,43,43,.85)}',
   '.dsh-pet-chat-hint{display:none;color:rgba(43,43,43,.55);font-size:12px;padding:0 12px 8px}',
-  '.dsh-pet-chat-err{color:#d94f3d;font-size:12px;padding:0 12px 8px;white-space:pre-wrap;overflow-wrap:anywhere}',
-].join('');
+  '.dsh-pet-chat-err{color:#d94f3d;font-size:12px;padding:0 12px 8px;white-space:pre-wrap;overflow-wrap:anywhere}'
+].join('')
 
 /** 输入框宽度自适应参数：初始小宽，随文本增宽，封顶后折行增高。 */
-export const CHAT_MIN_W = 160;
-export const CHAT_MAX_W = 340;
+export const CHAT_MIN_W = 160
+export const CHAT_MAX_W = 340
 /** 输入框水平 padding 补偿（11×2） */
-export const CHAT_H_PAD = 22;
+export const CHAT_H_PAD = 22
 
-let chatCssInjected = false;
+let chatCssInjected = false
 
 /** 把弹窗样式注入文档一次；重复挂载不会重复插入。 */
 export function injectChatCss(): void {
-  if (chatCssInjected || typeof document === 'undefined') return;
-  chatCssInjected = true;
-  const tag = document.createElement('style');
-  tag.dataset.plugin = 'dsh-pet';
-  tag.dataset.pluginCss = 'dsh-pet/chat';
-  tag.textContent = CHAT_CSS;
-  document.head.appendChild(tag);
+  if (chatCssInjected || typeof document === 'undefined') return
+  chatCssInjected = true
+  const tag = document.createElement('style')
+  tag.dataset.plugin = 'dsh-pet'
+  tag.dataset.pluginCss = 'dsh-pet/chat'
+  tag.textContent = CHAT_CSS
+  document.head.appendChild(tag)
 }

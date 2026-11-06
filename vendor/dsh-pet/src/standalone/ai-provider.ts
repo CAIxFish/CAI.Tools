@@ -5,5 +5,5 @@
  * 必须始终成立：输入输出都有硬上限，超出即截断或拒绝，绝不透传。
  * @module dsh-pet/src/standalone/ai-provider
  */
-export type { StandaloneAiDependencies, StandaloneAiService } from './ai-provider/types.ts';
-export { createStandaloneAi } from './ai-provider/create.ts';
+export type { StandaloneAiDependencies, StandaloneAiService } from './ai-provider/types.ts'
+export { createStandaloneAi } from './ai-provider/create.ts'

@@ -9,9 +9,9 @@
 /** 生成头像片段所需的常量；两处都取自插件自己的实现，避免第二份真相。 */
 export interface AvatarScriptConsts {
   /** 头像读取地址（来自 shared/avatar.ts 的 LOGO_URL）。 */
-  readonly logoUrl: string;
+  readonly logoUrl: string
   /** 长边上限（来自 client/settings/avatar-upload.ts 的 AVATAR_MAX_SIDE）。 */
-  readonly maxSide: number;
+  readonly maxSide: number
 }
 
 /** 生成头像片段。 */
@@ -133,5 +133,5 @@ function avatarRow(pet) {
   children.push(result);
   return make('div', { class: 'avatarRow' }, [image, make('div', { class: 'avatarBox' }, children)]);
 }
-`;
+`
 }

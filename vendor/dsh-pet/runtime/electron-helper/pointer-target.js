@@ -6,14 +6,14 @@
  * @module dsh-pet/runtime/electron-helper/pointer-target
  */
 
-'use strict';
+'use strict'
 
 /** 宠物身体命中区（画布坐标，与 src/shared/constants.ts 的 HIT_BOX 一致；守卫测试钉住二者同步） */
-const HIT_BOX = { x0: 200, y0: 50, x1: 440, y1: 335 };
+const HIT_BOX = { x0: 200, y0: 50, x1: 440, y1: 335 }
 /** 动画画布尺寸：高取 shared 的 CANVAS_H，宽与 sprite.js / shared 一样用字面量 640（shared 未导出宽） */
-const CANVAS_H = 360;
-const STAGE_W = 640;
-const FEET_Y = 330;
+const CANVAS_H = 360
+const STAGE_W = 640
+const FEET_Y = 330
 
 /**
  * 窗口矩形 → 宠物身体命中区的屏幕矩形（DIP）。
@@ -25,25 +25,25 @@ const FEET_Y = 330;
  * @param margins - 渲染端上报的窗口余量（DIP）。
  */
 function spriteHitRect(bounds, margins) {
-  const legacy = Math.round(bounds.width / 4);
-  const ml = Number.isFinite(margins?.l) ? margins.l : legacy;
-  const mt = Number.isFinite(margins?.t) ? margins.t : legacy;
-  const stageW = bounds.width - ml * 2;
-  const stageH = (stageW * CANVAS_H) / STAGE_W;
-  const bottomPad = (stageH * (CANVAS_H - FEET_Y)) / CANVAS_H;
+  const legacy = Math.round(bounds.width / 4)
+  const ml = Number.isFinite(margins?.l) ? margins.l : legacy
+  const mt = Number.isFinite(margins?.t) ? margins.t : legacy
+  const stageW = bounds.width - ml * 2
+  const stageH = (stageW * CANVAS_H) / STAGE_W
+  const bottomPad = (stageH * (CANVAS_H - FEET_Y)) / CANVAS_H
   return {
     left: bounds.x + ml + (HIT_BOX.x0 / STAGE_W) * stageW,
     top: bounds.y + mt + bottomPad + (HIT_BOX.y0 / CANVAS_H) * stageH,
     right: bounds.x + ml + (HIT_BOX.x1 / STAGE_W) * stageW,
-    bottom: bounds.y + mt + bottomPad + (HIT_BOX.y1 / CANVAS_H) * stageH,
-  };
+    bottom: bounds.y + mt + bottomPad + (HIT_BOX.y1 / CANVAS_H) * stageH
+  }
 }
 
 /** 判定轮询间隔（ms） */
-const POINTER_POLL_MS = 60;
+const POINTER_POLL_MS = 60
 
 /** 光标停在窗口余量区（非 busy）的最长保持时间（ms）：超过即恢复穿透 */
-const OFF_BODY_RELEASE_MS = 400;
+const OFF_BODY_RELEASE_MS = 400
 
 /**
  * 光标相对窗口的分区：'outside' | 'body' | 'margin'。
@@ -60,11 +60,12 @@ function pointerZone(bounds, point, margins) {
     point.x >= bounds.x &&
     point.x < bounds.x + bounds.width &&
     point.y >= bounds.y &&
-    point.y < bounds.y + bounds.height;
-  if (!inWindow) return 'outside';
-  const r = spriteHitRect(bounds, margins);
-  const inSprite = point.x >= r.left && point.x <= r.right && point.y >= r.top && point.y <= r.bottom;
-  return inSprite ? 'body' : 'margin';
+    point.y < bounds.y + bounds.height
+  if (!inWindow) return 'outside'
+  const r = spriteHitRect(bounds, margins)
+  const inSprite =
+    point.x >= r.left && point.x <= r.right && point.y >= r.top && point.y <= r.bottom
+  return inSprite ? 'body' : 'margin'
 }
 
 /**
@@ -80,21 +81,21 @@ function pointerZone(bounds, point, margins) {
  */
 function decideWindowIgnore(bounds, point, ignoring, busy, offBodyMs = 0, input, margins) {
   if (busy) {
-    if (!input || input.dragging) return false; // 兼容旧渲染端；拖拽租约绝不被位置判定打断
+    if (!input || input.dragging) return false // 兼容旧渲染端；拖拽租约绝不被位置判定打断
     const inControl = input.rects.some(
       (r) =>
         point.x >= bounds.x + r.x &&
         point.x < bounds.x + r.x + r.width &&
         point.y >= bounds.y + r.y &&
-        point.y < bounds.y + r.y + r.height,
-    );
-    return !inControl && pointerZone(bounds, point, margins) !== 'body';
+        point.y < bounds.y + r.y + r.height
+    )
+    return !inControl && pointerZone(bounds, point, margins) !== 'body'
   }
-  const zone = pointerZone(bounds, point, margins);
-  if (zone === 'outside') return true; // 窗外：恢复穿透
-  if (zone === 'body') return false; // 宠物身上：可交互
-  if (offBodyMs >= OFF_BODY_RELEASE_MS) return true; // 余量区停留超时：恢复穿透
-  return ignoring; // 余量区：保持（菜单/弹窗由 busy 覆盖）
+  const zone = pointerZone(bounds, point, margins)
+  if (zone === 'outside') return true // 窗外：恢复穿透
+  if (zone === 'body') return false // 宠物身上：可交互
+  if (offBodyMs >= OFF_BODY_RELEASE_MS) return true // 余量区停留超时：恢复穿透
+  return ignoring // 余量区：保持（菜单/弹窗由 busy 覆盖）
 }
 
 module.exports = {
@@ -106,5 +107,5 @@ module.exports = {
   OFF_BODY_RELEASE_MS,
   spriteHitRect,
   pointerZone,
-  decideWindowIgnore,
-};
+  decideWindowIgnore
+}

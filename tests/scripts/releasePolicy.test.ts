@@ -4,12 +4,18 @@ import { getReleasePolicy } from '../../scripts/release-policy.mjs'
 describe('branch release policy', () => {
   it('publishes stable master as latest', () => {
     expect(getReleasePolicy('refs/heads/master', '3.2.0', 'v3.2.0')).toEqual({
-      channel: 'latest', releaseType: 'release', prerelease: false, latest: true
+      channel: 'latest',
+      releaseType: 'release',
+      prerelease: false,
+      latest: true
     })
   })
   it('publishes preview without replacing latest', () => {
     expect(getReleasePolicy('refs/heads/preview', '3.3.0-preview.1', '3.3.0-preview.1')).toEqual({
-      channel: 'preview', releaseType: 'prerelease', prerelease: true, latest: false
+      channel: 'preview',
+      releaseType: 'prerelease',
+      prerelease: true,
+      latest: false
     })
   })
   it.each([

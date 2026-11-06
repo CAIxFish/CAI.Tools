@@ -5,47 +5,47 @@
  * 必须始终成立：只做去注释与解析，绝不改写用户文件内容。
  * @module dsh-pet/src/host/config/jsonc
  */
-import { existsSync, readFileSync } from 'node:fs';
-import type { ConfigPaths } from './constants.ts';
+import { existsSync, readFileSync } from 'node:fs'
+import type { ConfigPaths } from './constants.ts'
 
 /** 仅删除字符串之外的 JSONC 注释，保留字符串转义、换行与相邻 JSON token 的分隔。 */
 function stripJsonc(src: string): string {
-  let out = '';
-  let inString = false;
+  let out = ''
+  let inString = false
   for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
+    const ch = src[i]
     if (inString) {
-      out += ch;
+      out += ch
       if (ch === '\\' && i + 1 < src.length) {
-        out += src[++i];
+        out += src[++i]
       } else if (ch === '"') {
-        inString = false;
+        inString = false
       }
     } else if (ch === '"') {
-      inString = true;
-      out += ch;
+      inString = true
+      out += ch
     } else if (ch === '/' && src[i + 1] === '/') {
-      out += ' ';
-      while (i + 1 < src.length && src[i + 1] !== '\r' && src[i + 1] !== '\n') i++;
+      out += ' '
+      while (i + 1 < src.length && src[i + 1] !== '\r' && src[i + 1] !== '\n') i++
     } else if (ch === '/' && src[i + 1] === '*') {
-      const end = src.indexOf('*/', i + 2);
-      if (end === -1) throw new SyntaxError('Unterminated JSONC block comment');
-      out += src.slice(i, end + 2).replace(/[^\r\n]/g, ' ');
-      i = end + 1;
+      const end = src.indexOf('*/', i + 2)
+      if (end === -1) throw new SyntaxError('Unterminated JSONC block comment')
+      out += src.slice(i, end + 2).replace(/[^\r\n]/g, ' ')
+      i = end + 1
     } else {
-      out += ch;
+      out += ch
     }
   }
-  return out.trim();
+  return out.trim()
 }
 
 /** 读取并解析 JSONC 文件；不存在/解析失败 → undefined（调用方决定处理） */
 export function readJsonc(path: string): Record<string, unknown> | undefined {
   try {
-    const raw = JSON.parse(stripJsonc(readFileSync(path, 'utf8'))) as unknown;
-    return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : undefined;
+    const raw = JSON.parse(stripJsonc(readFileSync(path, 'utf8'))) as unknown
+    return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : undefined
   } catch {
-    return undefined;
+    return undefined
   }
 }
 
@@ -56,8 +56,8 @@ export function readJsonc(path: string): Record<string, unknown> | undefined {
  * → 高级字段全部丢失。文件不存在 / 损坏 → undefined。
  */
 export function readUserConfig(paths: ConfigPaths): Record<string, unknown> | undefined {
-  const file = effectiveUserFile(paths);
-  return file ? readJsonc(file) : undefined;
+  const file = effectiveUserFile(paths)
+  return file ? readJsonc(file) : undefined
 }
 
 /**
@@ -66,12 +66,12 @@ export function readUserConfig(paths: ConfigPaths): Record<string, unknown> | un
  * 所以先不写盘、回 200 + `reason=user-config-unparsable` 让设置页弹窗确认。文件不存在 → false。
  */
 export function userConfigUnparsable(paths: ConfigPaths): boolean {
-  const file = effectiveUserFile(paths);
-  return file !== undefined && readJsonc(file) === undefined;
+  const file = effectiveUserFile(paths)
+  return file !== undefined && readJsonc(file) === undefined
 }
 
 export function effectiveUserFile(paths: ConfigPaths): string | undefined {
-  if (existsSync(paths.userFile)) return paths.userFile;
-  if (paths.legacyUserFile && existsSync(paths.legacyUserFile)) return paths.legacyUserFile;
-  return undefined;
+  if (existsSync(paths.userFile)) return paths.userFile
+  if (paths.legacyUserFile && existsSync(paths.legacyUserFile)) return paths.legacyUserFile
+  return undefined
 }

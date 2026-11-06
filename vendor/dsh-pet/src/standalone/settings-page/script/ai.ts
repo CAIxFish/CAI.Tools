@@ -188,5 +188,5 @@ function wireAiPanel() {
   wireBalanceQuery();
   wireSave(byId('settings'), byId('save'), status);
 }
-`;
+`
 }

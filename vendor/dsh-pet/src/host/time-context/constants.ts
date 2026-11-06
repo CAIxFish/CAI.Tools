@@ -7,7 +7,16 @@
  */
 
 /** 时段文案：一天分 9 档（划分见 SLOTS）。 */
-export type TimeSlot = '凌晨' | '清晨' | '早上' | '上午' | '中午' | '下午' | '傍晚' | '晚上' | '深夜';
+export type TimeSlot =
+  | '凌晨'
+  | '清晨'
+  | '早上'
+  | '上午'
+  | '中午'
+  | '下午'
+  | '傍晚'
+  | '晚上'
+  | '深夜'
 
 /**
  * 时段划分表：[起始小时, 时段]，按起始小时从晚到早排列——匹配时取第一个不超过当前小时的档。
@@ -23,32 +32,40 @@ const SLOTS: ReadonlyArray<readonly [number, TimeSlot]> = [
   [9, '上午'],
   [7, '早上'],
   [5, '清晨'],
-  [0, '凌晨'],
-];
+  [0, '凌晨']
+]
 
 /** 星期文案：索引 = Date.getDay()（0 = 周日）。 */
-export const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'] as const;
+export const WEEKDAYS = [
+  '星期日',
+  '星期一',
+  '星期二',
+  '星期三',
+  '星期四',
+  '星期五',
+  '星期六'
+] as const
 
 /** 一天毫秒数（日期算术用 UTC 毫秒，避开本地时区）。 */
-export const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000
 
 /** 缺省窗口：提前 3 天预热、本身 1 天、过后 3 天回味。 */
-export const DEFAULT_AHEAD = 3;
+export const DEFAULT_AHEAD = 3
 
-export const DEFAULT_SPAN = 1;
+export const DEFAULT_SPAN = 1
 
-export const DEFAULT_AFTER = 3;
+export const DEFAULT_AFTER = 3
 
 /** 假期区间的窗口：提前 3 天预热、末尾 3 天说「快结束了」、结束后 3 天回味。 */
-export const SEASON_AHEAD = 3;
+export const SEASON_AHEAD = 3
 
-export const SEASON_ENDING_AHEAD = 3;
+export const SEASON_ENDING_AHEAD = 3
 
-export const SEASON_AFTER = 3;
+export const SEASON_AFTER = 3
 
 /** 两位补零（只用于时分；月/日刻意不补零——中文写「2月17日」比「02月17日」自然）。 */
 export function pad2(n: number): string {
-  return String(n).padStart(2, '0');
+  return String(n).padStart(2, '0')
 }
 
 /**
@@ -58,9 +75,9 @@ export function pad2(n: number): string {
  */
 export function timeSlotOf(hour: number): TimeSlot {
   for (const [start, slot] of SLOTS) {
-    if (hour >= start) return slot;
+    if (hour >= start) return slot
   }
-  return '凌晨';
+  return '凌晨'
 }
 
 /**
@@ -69,5 +86,5 @@ export function timeSlotOf(hour: number): TimeSlot {
  * @returns 「周末」（周六/周日）或「工作日」。
  */
 export function dayKindOf(day: number): '工作日' | '周末' {
-  return day === 0 || day === 6 ? '周末' : '工作日';
+  return day === 0 || day === 6 ? '周末' : '工作日'
 }

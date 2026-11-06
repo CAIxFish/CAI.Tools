@@ -7,10 +7,10 @@
  */
 
 /** 一次实况：宠物中心的归一化坐标与朝向。 */
-export type Pose = { x: number; y: number; facing: 'left' | 'right' };
+export type Pose = { x: number; y: number; facing: 'left' | 'right' }
 
 /** petId → 取当前实况的函数；PetCard 挂载时注册、卸载时摘除。 */
-const readers = new Map<string, () => Pose>();
+const readers = new Map<string, () => Pose>()
 
 /**
  * 注册一只宠物在这一页的实况读法。
@@ -19,11 +19,11 @@ const readers = new Map<string, () => Pose>();
  * @returns 摘除函数；重复调用无害。
  */
 export function registerPose(petId: string, read: () => Pose): () => void {
-  readers.set(petId, read);
+  readers.set(petId, read)
   return () => {
     // 只摘掉自己那一份：同一 id 重新挂载时，后注册的那份不能被前一个的清理函数误摘。
-    if (readers.get(petId) === read) readers.delete(petId);
-  };
+    if (readers.get(petId) === read) readers.delete(petId)
+  }
 }
 
 /**
@@ -31,12 +31,12 @@ export function registerPose(petId: string, read: () => Pose): () => void {
  * 与桌面端 `GET /pose` 的「明确不可用」同义；每次调用都取当前值，走位、拖拽中途也能读到。
  */
 export function readPose(petId: string): Pose | null {
-  if (typeof petId !== 'string' || petId === '') return null;
-  const read = readers.get(petId);
-  return read === undefined ? null : read();
+  if (typeof petId !== 'string' || petId === '') return null
+  const read = readers.get(petId)
+  return read === undefined ? null : read()
 }
 
 /** 当前注册了几只（测试与观测用：验证卸载不泄漏）。 */
 export function poseReaderCount(): number {
-  return readers.size;
+  return readers.size
 }

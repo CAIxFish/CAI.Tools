@@ -12,16 +12,16 @@
  * 凭证来源：ref 是 DSH credentialRef 名，由调用方解析后注入；none 表示该路由没有 API Key，
  * 凭证是 DSH 账号服务持有的授权记录，只能经服务查询。
  */
-export type CredentialSpec = { mode: 'ref'; ref: string } | { mode: 'none' };
+export type CredentialSpec = { mode: 'ref'; ref: string } | { mode: 'none' }
 
 /** 内置服务商取数时收到的上下文。 */
 export interface BalanceFetchContext {
   /** 命中的 provider id，原样回填进结果。 */
-  provider: string;
+  provider: string
   /** 已解析的 API Key；none 路由为空串。 */
-  key: string;
+  key: string
   /** 账号余额查询；仅 none 路由使用。 */
-  resolveAccount?: () => Promise<AccountBalanceSnapshot | null | undefined>;
+  resolveAccount?: () => Promise<AccountBalanceSnapshot | null | undefined>
 }
 
 /**
@@ -30,15 +30,15 @@ export interface BalanceFetchContext {
  */
 export interface PluginProvider {
   /** 命中的 provider id（必须与 agentDefaultModel 报告的 id 完全一致）。 */
-  id: string;
+  id: string
   /** 取数并解析；只走成功路径，失败抛错，由 queryBalance 统一落成 fetch-error。 */
-  fetch(ctx: PluginFetchContext): Promise<BalanceSuccess>;
+  fetch(ctx: PluginFetchContext): Promise<BalanceSuccess>
 }
 
 /** 第三方取数上下文：只有 provider。 */
 export interface PluginFetchContext {
   /** 命中的 provider id，原样回填进结果。 */
-  provider: string;
+  provider: string
 }
 
 /**
@@ -47,11 +47,11 @@ export interface PluginFetchContext {
  */
 export interface BalanceProvider {
   /** 可命中的 provider id（agentDefaultModel 报告的 id）。 */
-  id: string;
+  id: string
   /** 凭证来源，决定 queryBalance 是解析凭证还是调服务。 */
-  credential: CredentialSpec;
+  credential: CredentialSpec
   /** 取数并解析；只走成功路径，失败抛错，由 queryBalance 统一落成 fetch-error。 */
-  fetch(ctx: BalanceFetchContext): Promise<BalanceSuccess>;
+  fetch(ctx: BalanceFetchContext): Promise<BalanceSuccess>
 }
 
 /**
@@ -59,10 +59,10 @@ export interface BalanceProvider {
  * 积分单列是因为 granted/toppedUp 在积分里没有意义；custom 则把布局也交给服务商。
  * 形态本身不含任何服务商信息。
  */
-export type BalanceShape = 'windows' | 'money' | 'points' | 'custom';
+export type BalanceShape = 'windows' | 'money' | 'points' | 'custom'
 
 /** 自定义气泡节点可用的标签。 */
-export type CustomTag = 'div' | 'span' | 'i' | 'b' | 'strong' | 'em' | 'img';
+export type CustomTag = 'div' | 'span' | 'i' | 'b' | 'strong' | 'em' | 'img'
 
 /**
  * 自定义气泡节点（shape 为 custom 时的声明式布局树）。
@@ -70,29 +70,29 @@ export type CustomTag = 'div' | 'span' | 'i' | 'b' | 'strong' | 'em' | 'img';
  * 由客户端解析层强制，宿主半侧只负责把结构原样写进叶子。
  */
 export interface CustomNode {
-  tag: CustomTag;
-  text?: string;
+  tag: CustomTag
+  text?: string
   /** 仅 img：http/https 地址。 */
-  src?: string;
+  src?: string
   /** camelCase 内联样式。 */
-  style?: Record<string, string>;
-  children?: CustomNode[];
+  style?: Record<string, string>
+  children?: CustomNode[]
 }
 
 /** shape 为 custom 的载荷：多页视图（或单页/两页写法）与可选档位百分比。 */
 export interface CustomBalance {
   /** 多页视图（1~4 项，首项为初始页）；点击气泡循环切页，只有 1 页时不可点。 */
-  views?: CustomNode[];
+  views?: CustomNode[]
   /** 单页或两页写法：收起态树；给了 detailRows 等价于 views: [rows, detailRows]。 */
-  rows?: CustomNode;
+  rows?: CustomNode
   /** 展开态树：仅两页写法使用。 */
-  detailRows?: CustomNode;
+  detailRows?: CustomNode
   /** 已用百分比（0-100），驱动档位动画；缺省不播。 */
-  percent?: number;
+  percent?: number
 }
 
 /** 计价档位装饰（气泡上的「峰/谷」），由服务商按自身计价规则算好后随数据带出。 */
-export type PricingTier = 'peak' | 'idle';
+export type PricingTier = 'peak' | 'idle'
 
 /**
  * 区间累计用量（本期）：目前只有 commandcode 回传，给不出时整个字段缺省，气泡也就没有这一页。
@@ -100,11 +100,11 @@ export type PricingTier = 'peak' | 'idle';
  * tokens 是毛值——接口不提供缓存命中拆分；requests 与 tokens 来自批量聚合，可能比窗口百分比滞后数分钟。
  */
 export interface BalanceUsage {
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  requests: number;
-  spentUsd: number;
+  totalTokens: number
+  inputTokens: number
+  outputTokens: number
+  requests: number
+  spentUsd: number
 }
 
 /**
@@ -113,18 +113,18 @@ export interface BalanceUsage {
  * 比较，否则退化为已用百分比；rollingLabel 是服务商业务事实，重置时间缺省按「已重置」处理。
  */
 export interface WindowsUsage {
-  monthly: number;
-  rolling?: number;
-  weekly?: number;
-  rollingCapUsd?: number;
-  weeklyCapUsd?: number;
-  monthlyCapUsd?: number;
-  rollingLabel?: string;
-  rollingResetsAt?: string;
-  weeklyResetsAt?: string;
-  monthlyResetsAt?: string;
+  monthly: number
+  rolling?: number
+  weekly?: number
+  rollingCapUsd?: number
+  weeklyCapUsd?: number
+  monthlyCapUsd?: number
+  rollingLabel?: string
+  rollingResetsAt?: string
+  weeklyResetsAt?: string
+  monthlyResetsAt?: string
   /** 区间累计用量（可选页）；缺省表示该服务商没有这项数据 */
-  usage?: BalanceUsage;
+  usage?: BalanceUsage
 }
 
 /**
@@ -133,17 +133,17 @@ export interface WindowsUsage {
  * 账户可同时持有多个币种，故为数组；不同币种的基准不能互换。
  */
 export interface MoneyWallet {
-  currency: string;
-  total: string;
-  granted: string;
-  toppedUp: string;
-  fullBalance?: string;
+  currency: string
+  total: string
+  granted: string
+  toppedUp: string
+  fullBalance?: string
 }
 
 /** 账户金额（money 形态）；tier 为可选峰谷装饰，只有提供该规则的服务商才带。 */
 export interface MoneyBalance {
-  wallets: MoneyWallet[];
-  tier?: PricingTier;
+  wallets: MoneyWallet[]
+  tier?: PricingTier
 }
 
 /**
@@ -151,9 +151,9 @@ export interface MoneyBalance {
  * unit 只是数字后缀，不参与计算；full 是档位基准，缺省不折算、不播档位动画。
  */
 export interface PointsBalance {
-  unit: string;
-  total: string;
-  full?: string;
+  unit: string
+  total: string
+  full?: string
 }
 
 /**
@@ -162,11 +162,11 @@ export interface PointsBalance {
  * failed 表示查过但失败，与未登录的 null 不同。
  */
 export interface AccountBalanceSnapshot {
-  status: 'ready' | 'failed';
+  status: 'ready' | 'failed'
   /** 充值钱包（normal_wallets）。 */
-  value?: readonly { currency?: unknown; balance?: unknown }[];
+  value?: readonly { currency?: unknown; balance?: unknown }[]
   /** 赠送钱包（bonus_wallets）。 */
-  bonusWallets?: readonly { currency?: unknown; balance?: unknown }[];
+  bonusWallets?: readonly { currency?: unknown; balance?: unknown }[]
 }
 
 /** 成功结果：shape 是展示形态，provider 是实际取数的服务商；client 与 host 同构使用。 */
@@ -174,7 +174,7 @@ export type BalanceSuccess =
   | { ok: true; provider: string; shape: 'windows'; data: WindowsUsage }
   | { ok: true; provider: string; shape: 'money'; data: MoneyBalance }
   | { ok: true; provider: string; shape: 'points'; data: PointsBalance }
-  | { ok: true; provider: string; shape: 'custom'; data: CustomBalance };
+  | { ok: true; provider: string; shape: 'custom'; data: CustomBalance }
 
 /**
  * 查询结果：成功，或带 reason 的失败；失败绝不返回伪造数字。
@@ -182,4 +182,9 @@ export type BalanceSuccess =
  */
 export type BalanceResult =
   | BalanceSuccess
-  | { ok: false; provider: string; reason: 'unsupported' | 'credential-missing' | 'fetch-error'; message?: string };
+  | {
+      ok: false
+      provider: string
+      reason: 'unsupported' | 'credential-missing' | 'fetch-error'
+      message?: string
+    }

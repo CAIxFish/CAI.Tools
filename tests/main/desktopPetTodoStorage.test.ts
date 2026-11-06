@@ -289,22 +289,41 @@ describe('patched todo conditional updates', () => {
     changes.length = 0
     // 先排入兼容入口写入，再排入基于旧正文的原生编辑。
     const otherWrite = store.update(original.id, { text: '其他入口的新正文' })
-    const staleWrite = store.update(original.id, { dueAt: 22222 }, {
-      text: '旧正文', dueAt: 12345
-    }).catch((error: Error) => error)
+    const staleWrite = store
+      .update(
+        original.id,
+        { dueAt: 22222 },
+        {
+          text: '旧正文',
+          dueAt: 12345
+        }
+      )
+      .catch((error: Error) => error)
     await otherWrite
     const committed = await readFile(file, 'utf8')
     expect((await staleWrite).message).toBe('Todo has changed')
     expect(await readFile(file, 'utf8')).toBe(committed)
     expect(changes).toHaveLength(1)
     expect((await store.list())[0]).toMatchObject({ text: '其他入口的新正文', dueAt: 12345 })
-    await expect(store.update(original.id, { done: true }, {
-      text: '其他入口的新正文', dueAt: 12344
-    })).rejects.toThrow('Todo has changed')
+    await expect(
+      store.update(
+        original.id,
+        { done: true },
+        {
+          text: '其他入口的新正文',
+          dueAt: 12344
+        }
+      )
+    ).rejects.toThrow('Todo has changed')
     expect(changes).toHaveLength(1)
-    const updated = await store.update(original.id, { dueAt: 22222 }, {
-      text: '其他入口的新正文', dueAt: 12345
-    })
+    const updated = await store.update(
+      original.id,
+      { dueAt: 22222 },
+      {
+        text: '其他入口的新正文',
+        dueAt: 12345
+      }
+    )
     expect(updated).toMatchObject({ text: '其他入口的新正文', dueAt: 22222 })
     expect(changes).toHaveLength(2)
   })
@@ -316,11 +335,17 @@ describe('patched todo conditional updates', () => {
     const listener = vi.fn()
     store.subscribe(listener)
     const deps = { todos: store, log: { warn: vi.fn() } }
-    const request = (body: unknown) => fixture.api.handleTodoRoutes(deps, {
-      rest: `todos/${created.id}`, method: 'PATCH', body: JSON.stringify(body)
-    })
+    const request = (body: unknown) =>
+      fixture.api.handleTodoRoutes(deps, {
+        rest: `todos/${created.id}`,
+        method: 'PATCH',
+        body: JSON.stringify(body)
+      })
     const before = await readFile(file, 'utf8')
-    const conflict = await request({ text: '不应保存', expected: { text: '过期正文', dueAt: null } })
+    const conflict = await request({
+      text: '不应保存',
+      expected: { text: '过期正文', dueAt: null }
+    })
     expect(conflict.obj).toMatchObject({ ok: false, reason: 'todo-conflict' })
     expect(await readFile(file, 'utf8')).toBe(before)
     expect(listener).not.toHaveBeenCalled()
@@ -332,10 +357,16 @@ describe('patched todo conditional updates', () => {
   })
 
   it.each([
-    null, [], {}, { text: '原文' }, { dueAt: null },
+    null,
+    [],
+    {},
+    { text: '原文' },
+    { dueAt: null },
     { text: '原文', dueAt: null, extra: 1 },
-    { text: ' 原文 ', dueAt: null }, { text: '', dueAt: null },
-    { text: '原文', dueAt: '12' }, { text: '原文', dueAt: 9e15 }
+    { text: ' 原文 ', dueAt: null },
+    { text: '', dueAt: null },
+    { text: '原文', dueAt: '12' },
+    { text: '原文', dueAt: 9e15 }
   ])('rejects invalid expected baseline %j without touching disk', async (expected) => {
     const { file, make } = await createService()
     const store = make()
@@ -345,7 +376,11 @@ describe('patched todo conditional updates', () => {
     const original = await readFile(file, 'utf8')
     const result = await fixture.api.handleTodoRoutes(
       { todos: store, log: { warn: vi.fn() } },
-      { rest: `todos/${created.id}`, method: 'PATCH', body: JSON.stringify({ text: '更改', expected }) }
+      {
+        rest: `todos/${created.id}`,
+        method: 'PATCH',
+        body: JSON.stringify({ text: '更改', expected })
+      }
     )
     expect(result.obj).toMatchObject({ ok: false, reason: 'bad-request' })
     expect(await readFile(file, 'utf8')).toBe(original)
@@ -357,10 +392,13 @@ describe('patched todo conditional updates', () => {
     const store = make()
     const deps = { todos: store, log: { warn: vi.fn() } }
     const result = await fixture.api.handleTodoRoutes(deps, {
-      rest: 'todos/missing', method: 'PATCH',
+      rest: 'todos/missing',
+      method: 'PATCH',
       body: JSON.stringify({ text: '更改', expected: { text: '原文', dueAt: null } })
     })
     expect(result.obj).toMatchObject({ ok: false, reason: 'todo-not-found' })
-    await expect(store.update('missing', { text: '更改' }, {})).rejects.toThrow('Invalid todo expected baseline')
+    await expect(store.update('missing', { text: '更改' }, {})).rejects.toThrow(
+      'Invalid todo expected baseline'
+    )
   })
 })

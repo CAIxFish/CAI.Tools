@@ -5,14 +5,14 @@
  * 因此可以脱离 Electron 与 HTTP 断言。素材分支恒 200——404/400 已由 text 分支表达。
  * @module dsh-pet/src/host/plugin/desktop/bridge-response
  */
-import type { BridgeResponse } from '../../helper/bridge.ts';
-import type { RouteResult } from '../../http.ts';
+import type { BridgeResponse } from '../../helper/bridge.ts'
+import type { RouteResult } from '../../http.ts'
 
 /** 纯文本应答的类型串；`text` 与 `none` 共用。 */
-const TEXT_UTF8 = 'text/plain; charset=utf-8';
+const TEXT_UTF8 = 'text/plain; charset=utf-8'
 
 /** JSON 应答的类型串。 */
-const JSON_UTF8 = 'application/json; charset=utf-8';
+const JSON_UTF8 = 'application/json; charset=utf-8'
 
 /**
  * 把路由结果翻译成管道应答。
@@ -24,15 +24,15 @@ const JSON_UTF8 = 'application/json; charset=utf-8';
 export function toBridgeResponse(id: number, result: RouteResult): BridgeResponse {
   if (result.kind === 'file') {
     // 素材只给绝对路径，主进程自行读盘：几十 MB 的视频不进管道。
-    return { id, status: 200, contentType: result.contentType, file: result.file };
+    return { id, status: 200, contentType: result.contentType, file: result.file }
   }
   if (result.kind === 'text') {
-    return { id, status: result.status, contentType: TEXT_UTF8, body: result.body };
+    return { id, status: result.status, contentType: TEXT_UTF8, body: result.body }
   }
   if (result.kind === 'none') {
     // 无需应答：管道侧不传 abort signal，正常到不了这里；保底给个空 204。
-    return { id, status: 204, contentType: TEXT_UTF8, body: '' };
+    return { id, status: 204, contentType: TEXT_UTF8, body: '' }
   }
   // 业务失败是 200 + { ok: false, reason }：原样透传，不改状态码。
-  return { id, status: result.status, contentType: JSON_UTF8, body: JSON.stringify(result.obj) };
+  return { id, status: result.status, contentType: JSON_UTF8, body: JSON.stringify(result.obj) }
 }

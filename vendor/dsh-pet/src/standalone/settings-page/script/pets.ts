@@ -166,5 +166,5 @@ async function savePets() {
     saveBtn.disabled = false;
   }
 }
-`;
+`
 }

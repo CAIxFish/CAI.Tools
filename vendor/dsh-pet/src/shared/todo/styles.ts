@@ -6,11 +6,11 @@
  * 高度预算 TODO_PANEL_METRICS 与这里的系数同源：改任何一条都必须同步，否则桌面窗口上边距会算少。
  * @module dsh-pet/src/shared/todo/styles
  */
-import { BUBBLE_OVERLAP_RATIO, resolveFontPx } from '../fonts.ts';
-import type { FontConfig } from '../types.ts';
+import { BUBBLE_OVERLAP_RATIO, resolveFontPx } from '../fonts.ts'
+import type { FontConfig } from '../types.ts'
 
 /** 面板根字号相对气泡字号的比例：默认配置（气泡 21.02px）下取整为 13px。 */
-export const TODO_FONT_SCALE = 0.618;
+export const TODO_FONT_SCALE = 0.618
 
 /** 面板竖向预算（em，基准 = 面板根字号）：头部 + 表单 + 下半区，默认配置下约 329px。 */
 export const TODO_PANEL_METRICS = {
@@ -23,8 +23,15 @@ export const TODO_PANEL_METRICS = {
   /** 底部提示。 */
   hint: 0.462 + 0.692 + 0.846 * 1.5,
   /** 日历态：内边距 + 标题行 + 星期行 + 六行日期 + 底部操作行 + 行间空隙。 */
-  calendar: 1.077 + 1.077 * 1.5 + 0.846 * 1.5 + 6 * (1.4 + 0.231 * 2) + 5 * 0.154 + (0.923 * 1.5 + 0.462) + 0.308 * 3,
-} as const;
+  calendar:
+    1.077 +
+    1.077 * 1.5 +
+    0.846 * 1.5 +
+    6 * (1.4 + 0.231 * 2) +
+    5 * 0.154 +
+    (0.923 * 1.5 + 0.462) +
+    0.308 * 3
+} as const
 
 /** 面板样式：头部 + 添加行 + 可滚动的清单 + 底部提示。 */
 export const TODO_CSS = [
@@ -140,20 +147,20 @@ export const TODO_CSS = [
   '.dsh-pet-todo-err[hidden]{display:none}',
   // margin-top:auto 把提示钉在下半区底部：清单只有两行时，多出来的空当留在中间而不是堆在提示下面。
   '.dsh-pet-todo-hint{margin-top:auto;padding:calc(var(--t)*0.462) calc(var(--t)*0.923) calc(var(--t)*0.692);',
-  'color:rgba(43,43,43,.4);font-size:.846em;text-align:center}',
-].join('');
+  'color:rgba(43,43,43,.4);font-size:.846em;text-align:center}'
+].join('')
 
-let todoCssInjected = false;
+let todoCssInjected = false
 
 /** 把面板样式注入文档一次；重复挂载不会重复插入。 */
 export function injectTodoCss(): void {
-  if (todoCssInjected || typeof document === 'undefined') return;
-  todoCssInjected = true;
-  const tag = document.createElement('style');
-  tag.dataset.plugin = 'dsh-pet';
-  tag.dataset.pluginCss = 'dsh-pet/todo';
-  tag.textContent = TODO_CSS;
-  document.head.appendChild(tag);
+  if (todoCssInjected || typeof document === 'undefined') return
+  todoCssInjected = true
+  const tag = document.createElement('style')
+  tag.dataset.plugin = 'dsh-pet'
+  tag.dataset.pluginCss = 'dsh-pet/todo'
+  tag.textContent = TODO_CSS
+  document.head.appendChild(tag)
 }
 
 /** 面板占用的窗口上边距（px）：桌面窗口余量必须容得下整块面板，否则面板顶端被窗口上沿切掉。
@@ -162,10 +169,12 @@ export function injectTodoCss(): void {
  *  @param font - 该宠物的 font 配置，缺失按默认口径。
  *  @param size - 该宠物的宽度 px。 */
 export function todoPanelTopMarginPx(font: FontConfig | undefined, size: number): number {
-  const m = TODO_PANEL_METRICS;
+  const m = TODO_PANEL_METRICS
   // 窗口余量按较高的那种状态算：面板高度会随状态变，但窗口尺寸不能跟着变。
   const panelPx =
-    (m.head + m.form + Math.max(m.list + m.hint, m.calendar)) * resolveFontPx(font, size).bubble * TODO_FONT_SCALE;
-  const overlap = (Number(size) || 0) * BUBBLE_OVERLAP_RATIO;
-  return Math.max(0, Math.ceil(panelPx - overlap));
+    (m.head + m.form + Math.max(m.list + m.hint, m.calendar)) *
+    resolveFontPx(font, size).bubble *
+    TODO_FONT_SCALE
+  const overlap = (Number(size) || 0) * BUBBLE_OVERLAP_RATIO
+  return Math.max(0, Math.ceil(panelPx - overlap))
 }

@@ -11,8 +11,8 @@
 /** 一条物理键位：`primary` 在 macOS 展开成 Command，其余平台是 Control。 */
 export interface ShortcutBinding {
   /** 物理键码（`KeyboardEvent.code`），如 `KeyL`。 */
-  readonly code: string;
-  readonly modifiers: readonly string[];
+  readonly code: string
+  readonly modifiers: readonly string[]
 }
 
 /** 修饰键的显示名：`primary` 按平台展开。 */
@@ -20,8 +20,8 @@ const MODIFIER_LABELS: Readonly<Record<string, string>> = {
   alt: 'Alt',
   control: 'Ctrl',
   meta: 'Cmd',
-  shift: 'Shift',
-};
+  shift: 'Shift'
+}
 
 /**
  * 把绑定转成给人看的键帽（如 `Ctrl+Shift+L`）。
@@ -32,47 +32,50 @@ const MODIFIER_LABELS: Readonly<Record<string, string>> = {
  * @returns 以 `+` 连接的键帽文案。
  */
 export function keycapOf(binding: ShortcutBinding): string {
-  const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
+  const isMac = /Mac/i.test(navigator.platform || navigator.userAgent)
   const modifiers = binding.modifiers.map((modifier) =>
-    modifier === 'primary' ? (isMac ? 'Cmd' : 'Ctrl') : (MODIFIER_LABELS[modifier] ?? modifier),
-  );
-  return [...modifiers, binding.code.replace(/^Key/, '')].join('+');
+    modifier === 'primary' ? (isMac ? 'Cmd' : 'Ctrl') : (MODIFIER_LABELS[modifier] ?? modifier)
+  )
+  return [...modifiers, binding.code.replace(/^Key/, '')].join('+')
 }
 
 /** 目录里的一行：只取展示要用的两个字段。 */
 interface ShortcutCatalogRow {
-  readonly id: string;
+  readonly id: string
   /** 已按平台展开的键帽片段，如 `['Ctrl', '+', 'Shift', '+', 'L']`；macOS 是符号，不带 `+`。 */
-  readonly keys: readonly string[];
+  readonly keys: readonly string[]
 }
 
 /** 目录的只读面；用户改绑后快照会变。 */
 interface ShortcutCatalog {
-  getSnapshot(): readonly ShortcutCatalogRow[];
-  subscribe(listener: () => void): () => void;
+  getSnapshot(): readonly ShortcutCatalogRow[]
+  subscribe(listener: () => void): () => void
 }
 
 /** 快捷键服务的最小形状（按用到的成员声明，不引整包类型）。 */
 interface ShortcutsService {
   /** 目录是展示用的附加面，旧宿主可能没有。 */
-  readonly catalog?: ShortcutCatalog;
+  readonly catalog?: ShortcutCatalog
   register(command: {
-    readonly id: string;
-    readonly label: () => string;
-    readonly aliases: readonly string[];
-    readonly defaults: Readonly<Record<string, unknown>>;
-    readonly regions: readonly string[];
-    readonly modals: readonly string[];
+    readonly id: string
+    readonly label: () => string
+    readonly aliases: readonly string[]
+    readonly defaults: Readonly<Record<string, unknown>>
+    readonly regions: readonly string[]
+    readonly modals: readonly string[]
     resolve: (
-      context: unknown,
-    ) => { status: 'handled'; run(): void } | { status: 'blocked'; reason: string } | { status: 'pass' };
-  }): () => void;
+      context: unknown
+    ) =>
+      | { status: 'handled'; run(): void }
+      | { status: 'blocked'; reason: string }
+      | { status: 'pass' }
+  }): () => void
 }
 
 /** 注册需要的上下文（只用到软取服务）。 */
 export interface ShortcutHost {
   /** Cordis 的软取：拿不到返回 undefined。 */
-  get?(name: string): unknown;
+  get?(name: string): unknown
 }
 
 /**
@@ -86,18 +89,18 @@ export const SHORTCUT_PROFILES = [
   'desktop:windows',
   'desktop:linux',
   'web:macos',
-  'web:windows',
-] as const;
+  'web:windows'
+] as const
 
 /** 一条命令的定义：注册壳只关心这四样。 */
 export interface AppShortcut {
   /** 命令 id，取 `<域>.<动作>`；重复注册会被服务拒绝。 */
-  readonly id: string;
+  readonly id: string
   /** 设置页里显示的标题；惰性求值，切语言后会重算。 */
-  readonly label: () => string;
-  readonly binding: ShortcutBinding;
+  readonly label: () => string
+  readonly binding: ShortcutBinding
   /** 触发时执行的动作。 */
-  readonly run: () => void;
+  readonly run: () => void
 }
 
 /**
@@ -110,15 +113,17 @@ export interface AppShortcut {
  */
 export function registerAppShortcut(
   ctx: ShortcutHost,
-  shortcut: AppShortcut,
+  shortcut: AppShortcut
 ): { registered: boolean; dispose: () => void } {
-  const shortcuts = ctx.get?.('shortcuts') as ShortcutsService | undefined;
+  const shortcuts = ctx.get?.('shortcuts') as ShortcutsService | undefined
   if (shortcuts === undefined || typeof shortcuts.register !== 'function') {
-    console.warn('[dsh-pet] 快捷键服务不可用，「' + shortcut.id + '」未注册');
-    return { registered: false, dispose: () => {} };
+    console.warn('[dsh-pet] 快捷键服务不可用，「' + shortcut.id + '」未注册')
+    return { registered: false, dispose: () => {} }
   }
   try {
-    const defaults = Object.fromEntries(SHORTCUT_PROFILES.map((profile) => [profile, shortcut.binding]));
+    const defaults = Object.fromEntries(
+      SHORTCUT_PROFILES.map((profile) => [profile, shortcut.binding])
+    )
     const dispose = shortcuts.register({
       id: shortcut.id,
       label: shortcut.label,
@@ -128,13 +133,15 @@ export function registerAppShortcut(
       // 只写 page 的话第二次按既关不掉弹窗，也不会 preventDefault——浏览器原生动作照跑。
       regions: ['page', 'editable'],
       modals: [],
-      resolve: () => ({ status: 'handled', run: shortcut.run }),
-    });
-    return { registered: true, dispose: () => dispose() };
+      resolve: () => ({ status: 'handled', run: shortcut.run })
+    })
+    return { registered: true, dispose: () => dispose() }
   } catch (error) {
     // 注册被拒（键位不被接受 / id 冲突）：只丢这一条快捷键
-    console.warn('[dsh-pet] 快捷键注册失败：' + (error instanceof Error ? error.message : String(error)));
-    return { registered: false, dispose: () => {} };
+    console.warn(
+      '[dsh-pet] 快捷键注册失败：' + (error instanceof Error ? error.message : String(error))
+    )
+    return { registered: false, dispose: () => {} }
   }
 }
 
@@ -148,10 +155,10 @@ export function registerAppShortcut(
  * @returns 键帽（如 `Ctrl+Shift+L`）；没登记、被改到冲突、清空或宿主没有目录时 undefined。
  */
 export function readShortcutKeycap(ctx: ShortcutHost, id: string): string | undefined {
-  const catalog = (ctx.get?.('shortcuts') as ShortcutsService | undefined)?.catalog;
-  if (catalog === undefined) return undefined;
-  const row = catalog.getSnapshot().find((item) => item.id === id);
-  return row === undefined || row.keys.length === 0 ? undefined : row.keys.join('');
+  const catalog = (ctx.get?.('shortcuts') as ShortcutsService | undefined)?.catalog
+  if (catalog === undefined) return undefined
+  const row = catalog.getSnapshot().find((item) => item.id === id)
+  return row === undefined || row.keys.length === 0 ? undefined : row.keys.join('')
 }
 
 /**
@@ -162,7 +169,7 @@ export function readShortcutKeycap(ctx: ShortcutHost, id: string): string | unde
  * @returns 注销函数；宿主没有目录时是空函数。
  */
 export function subscribeShortcutKeycaps(ctx: ShortcutHost, listener: () => void): () => void {
-  const catalog = (ctx.get?.('shortcuts') as ShortcutsService | undefined)?.catalog;
-  if (catalog === undefined) return () => {};
-  return catalog.subscribe(listener);
+  const catalog = (ctx.get?.('shortcuts') as ShortcutsService | undefined)?.catalog
+  if (catalog === undefined) return () => {}
+  return catalog.subscribe(listener)
 }

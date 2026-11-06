@@ -12,8 +12,8 @@
 
 /** 一个叶子：计数器 + 载荷（data 为 null 表示还没有数据）。 */
 export interface StateLeaf {
-  counter: number;
-  data: unknown;
+  counter: number
+  data: unknown
 }
 
 /** 全局段（所有端共享一份）。
@@ -21,27 +21,27 @@ export interface StateLeaf {
  *  不能塞进每秒一次的 /state。当前只有 POST /pet-display 写它：桌面端右键改显示位置时，浏览器
  *  页面不是发起方，只能靠这个信号知道配置被别处改过；保存 / 同步配置的调用方自己拿到了成品聚合，
  *  所以不写。 */
-export type SectionName = 'balance' | 'workStatus' | 'notify' | 'config' | 'menu' | 'focusSession';
+export type SectionName = 'balance' | 'workStatus' | 'notify' | 'config' | 'menu' | 'focusSession'
 
 /** 每宠物段（say = 要说的话；anim = 要播的动画名；position = 要挪到的位置；throw = 要给的初速度；
  *  lock = 占用锁状态；sleep = 睡觉状态）。
  *  say / anim / position / throw 是 host → 前端的指令：前端读到即执行，不往它们写任何东西。
  *  `lock` / `sleep` 是状态不是指令：前端读它决定要不要冻结或播睡姿，并按叶子里的值自己收尾——
  *  宿主侧没有定时器（见 ./lock、./sleep）。 */
-export type PetLeafName = 'say' | 'anim' | 'position' | 'throw' | 'lock' | 'sleep';
+export type PetLeafName = 'say' | 'anim' | 'position' | 'throw' | 'lock' | 'sleep'
 
 /** S 的完整形态（GET /state 的响应体）。
  *  `counter` 是整份 S 的版本号 = 最后一次写入的编号，顶层而非叶子：调用方拿它当 `?since=` 回传。 */
 export interface PollState {
-  counter: number;
-  sections: Record<SectionName, StateLeaf>;
-  pets: Record<string, Record<PetLeafName, StateLeaf>>;
+  counter: number
+  sections: Record<SectionName, StateLeaf>
+  pets: Record<string, Record<PetLeafName, StateLeaf>>
 }
 
 /** `?timeout=` 上限（ms）：挂起等待的封顶时长，防止调用方把连接挂死。
  *  与 ./playback 的 MAX_PLAYBACK_WAIT_MS 同值同因：DSH WebServer 是否对长期持有的响应设了空闲超时
  *  尚未核实，先压在 10s；核实后两处一起调。 */
-export const MAX_STATE_WAIT_MS = 10 * 1000;
+export const MAX_STATE_WAIT_MS = 10 * 1000
 
 /** `?since=&timeout=` 的解析结论。 */
 export type StateWaitParse =
@@ -50,7 +50,7 @@ export type StateWaitParse =
   /** 挂起等待。 */
   | { kind: 'ok'; since: number; timeoutMs: number }
   /** 参数非法 → 路由回 400（附明确原因，不静默兜底）。 */
-  | { kind: 'error'; error: string };
+  | { kind: 'error'; error: string }
 
 /**
  * 解析 `?since=<版本号>` 与 `?timeout=<ms>`（成对必填，规则见 openapi.yaml）。
@@ -58,34 +58,39 @@ export type StateWaitParse =
  * since 是非负整数，`0` 合法（首次接入的调用方用它表示「我手里什么都没有」）；
  * timeout 只接受 0..MAX_STATE_WAIT_MS 的非负整数，`0` 合法（下一拍立刻返回）。
  */
-export function parseStateWaitQuery(sinceRaw: string | null, timeoutRaw: string | null): StateWaitParse {
-  if (sinceRaw === null && timeoutRaw === null) return { kind: 'none' };
+export function parseStateWaitQuery(
+  sinceRaw: string | null,
+  timeoutRaw: string | null
+): StateWaitParse {
+  if (sinceRaw === null && timeoutRaw === null) return { kind: 'none' }
   if (sinceRaw === null || timeoutRaw === null) {
-    return { kind: 'error', error: 'since and timeout must be used together' };
+    return { kind: 'error', error: 'since and timeout must be used together' }
   }
-  if (!/^\d+$/.test(sinceRaw)) return { kind: 'error', error: 'invalid since (expect a non-negative integer)' };
+  if (!/^\d+$/.test(sinceRaw))
+    return { kind: 'error', error: 'invalid since (expect a non-negative integer)' }
   if (!/^\d+$/.test(timeoutRaw)) {
-    return { kind: 'error', error: `invalid timeout (expect 0..${MAX_STATE_WAIT_MS})` };
+    return { kind: 'error', error: `invalid timeout (expect 0..${MAX_STATE_WAIT_MS})` }
   }
-  const since = Number(sinceRaw);
-  const timeoutMs = Number(timeoutRaw);
-  if (!Number.isFinite(since)) return { kind: 'error', error: 'invalid since (expect a non-negative integer)' };
+  const since = Number(sinceRaw)
+  const timeoutMs = Number(timeoutRaw)
+  if (!Number.isFinite(since))
+    return { kind: 'error', error: 'invalid since (expect a non-negative integer)' }
   if (!Number.isFinite(timeoutMs) || timeoutMs > MAX_STATE_WAIT_MS) {
-    return { kind: 'error', error: `invalid timeout (expect 0..${MAX_STATE_WAIT_MS})` };
+    return { kind: 'error', error: `invalid timeout (expect 0..${MAX_STATE_WAIT_MS})` }
   }
-  return { kind: 'ok', since, timeoutMs };
+  return { kind: 'ok', since, timeoutMs }
 }
 
 /** 空叶子：counter=0 表示从未写过——前端首拉把它当基线，之后 counter 变化才渲染。 */
-const emptyLeaf = (): StateLeaf => ({ counter: 0, data: null });
+const emptyLeaf = (): StateLeaf => ({ counter: 0, data: null })
 
 /** 一个挂起的等待者。只等一个条件：`last` 变得不等于 `since`。 */
 interface Waiter {
   /** 调用方手里那份状态的版本号。 */
-  readonly since: number;
+  readonly since: number
   /** 唤醒回调：等到变化 / 超时 / 被取消都走它（三者对调用方是同一件事：去读最新状态）。 */
-  readonly onWake: () => void;
-  timer: ReturnType<typeof setTimeout> | undefined;
+  readonly onWake: () => void
+  timer: ReturnType<typeof setTimeout> | undefined
 }
 
 /** 轮询统一状态存储（一个插件实例一个；进程内内存态，重启即空）。 */
@@ -93,15 +98,15 @@ export class PollStateStore {
   // 用 declare + 构造器赋值：类字段初始化器会降级出 @oxc-project/runtime 外部 helper，
   // 而它是未声明的依赖，会被 prepack 门禁拦下（同 ./playback、./lock、./helper-process 的约定）。
   /** 严格递增的计数器种子（保证同一毫秒内连写两次也拿到不同的 counter）。 */
-  declare private last: number;
-  declare private readonly sections: Record<SectionName, StateLeaf>;
-  declare private readonly pets: Map<string, Record<PetLeafName, StateLeaf>>;
+  declare private last: number
+  declare private readonly sections: Record<SectionName, StateLeaf>
+  declare private readonly pets: Map<string, Record<PetLeafName, StateLeaf>>
   /** 挂起的等待者。全局集合：任意叶子被写过都唤醒他们——一次写入唤醒所有人是有意的，
    *  换的是实现的简单（桌面一窗一宠，会按窗口数放大）。 */
-  declare private readonly waiters: Set<Waiter>;
+  declare private readonly waiters: Set<Waiter>
 
   constructor() {
-    this.last = 0;
+    this.last = 0
     this.sections = {
       balance: emptyLeaf(),
       workStatus: emptyLeaf(),
@@ -112,18 +117,18 @@ export class PollStateStore {
       menu: emptyLeaf(),
       // 桌面宠物点会话气泡后的跳转意图（`POST /focus-session`）：页面据此切会话。
       // 一次性信号：带 ts，消费端据它判重，页面晚于写入加载时仍可重放一次。
-      focusSession: emptyLeaf(),
-    };
-    this.pets = new Map();
-    this.waiters = new Set();
+      focusSession: emptyLeaf()
+    }
+    this.pets = new Map()
+    this.waiters = new Set()
   }
 
   /** 下一个 counter。 */
   private next(): number {
     // 不用 0,1,2… 自增：宿主重启后会归零，而前端手里还存着旧值，比对就永久失效。
     // Date.now() 天然单调、重启也不倒退，同一毫秒的碰撞再用 +1 兜住。
-    this.last = Math.max(Date.now(), this.last + 1);
-    return this.last;
+    this.last = Math.max(Date.now(), this.last + 1)
+    return this.last
   }
 
   /**
@@ -131,13 +136,13 @@ export class PollStateStore {
    * 整体替换叶子对象而不是原地改字段：`read()` 拿到的引用因此不会半新半旧。
    */
   writeSection(name: SectionName, data: unknown): void {
-    this.sections[name] = { counter: this.next(), data };
-    this.wakeWaiters();
+    this.sections[name] = { counter: this.next(), data }
+    this.wakeWaiters()
   }
 
   /** 写一只宠物的叶子（宠物条目不存在则自动建立，所有槽位一起建好，形状恒定）。 */
   writePet(petId: string, leaf: PetLeafName, data: unknown): void {
-    let entry = this.pets.get(petId);
+    let entry = this.pets.get(petId)
     if (!entry) {
       entry = {
         say: emptyLeaf(),
@@ -145,12 +150,12 @@ export class PollStateStore {
         position: emptyLeaf(),
         throw: emptyLeaf(),
         lock: emptyLeaf(),
-        sleep: emptyLeaf(),
-      };
-      this.pets.set(petId, entry);
+        sleep: emptyLeaf()
+      }
+      this.pets.set(petId, entry)
     }
-    entry[leaf] = { counter: this.next(), data };
-    this.wakeWaiters();
+    entry[leaf] = { counter: this.next(), data }
+    this.wakeWaiters()
   }
 
   /**
@@ -159,7 +164,11 @@ export class PollStateStore {
    * 所以消费端不会读到写了一半的叶子。
    */
   read(): PollState {
-    return { counter: this.last, sections: { ...this.sections }, pets: Object.fromEntries(this.pets) };
+    return {
+      counter: this.last,
+      sections: { ...this.sections },
+      pets: Object.fromEntries(this.pets)
+    }
   }
 
   /**
@@ -170,19 +179,19 @@ export class PollStateStore {
    * @returns 取消函数（清掉超时定时器并摘掉等待者）。
    */
   wait(args: { since: number; timeoutMs: number; onWake: () => void }): () => void {
-    const waiter: Waiter = { since: args.since, onWake: args.onWake, timer: undefined };
-    this.waiters.add(waiter);
+    const waiter: Waiter = { since: args.since, onWake: args.onWake, timer: undefined }
+    this.waiters.add(waiter)
     // timeoutMs = 0 → 下一拍立刻唤醒（等价「立刻返回」，路由不需要特判）
     waiter.timer = setTimeout(
       () => {
-        this.dropWaiter(waiter);
-        waiter.onWake();
+        this.dropWaiter(waiter)
+        waiter.onWake()
       },
-      Math.max(0, args.timeoutMs),
-    );
+      Math.max(0, args.timeoutMs)
+    )
     // 不让这个定时器把宿主进程钉住（宿主退出时不该等它；node:test 下保留保持事件循环存活）
-    if (process.env.NODE_TEST_CONTEXT === undefined) waiter.timer.unref?.();
-    return () => this.dropWaiter(waiter);
+    if (process.env.NODE_TEST_CONTEXT === undefined) waiter.timer.unref?.()
+    return () => this.dropWaiter(waiter)
   }
 
   /**
@@ -191,14 +200,14 @@ export class PollStateStore {
    */
   cancelAll(): void {
     for (const waiter of [...this.waiters]) {
-      this.dropWaiter(waiter);
-      waiter.onWake();
+      this.dropWaiter(waiter)
+      waiter.onWake()
     }
   }
 
   /** 当前等待者数（测试 / 观测用：验证不泄漏）。 */
   waiterCount(): number {
-    return this.waiters.size;
+    return this.waiters.size
   }
 
   /**
@@ -207,20 +216,20 @@ export class PollStateStore {
    * 必须写在 `this.sections[name] = …` 之后：放在 next() 里会让回调先于赋值执行，调用方读到旧状态。
    */
   private wakeWaiters(): void {
-    if (this.waiters.size === 0) return;
+    if (this.waiters.size === 0) return
     for (const waiter of [...this.waiters]) {
-      if (waiter.since === this.last) continue;
-      this.dropWaiter(waiter);
-      waiter.onWake();
+      if (waiter.since === this.last) continue
+      this.dropWaiter(waiter)
+      waiter.onWake()
     }
   }
 
   /** 摘掉一个等待者（清定时器 + 从集合移除）。 */
   private dropWaiter(waiter: Waiter): void {
     if (waiter.timer !== undefined) {
-      clearTimeout(waiter.timer);
-      waiter.timer = undefined;
+      clearTimeout(waiter.timer)
+      waiter.timer = undefined
     }
-    this.waiters.delete(waiter);
+    this.waiters.delete(waiter)
   }
 }

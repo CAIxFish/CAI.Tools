@@ -1,4 +1,4 @@
-'use strict';
+'use strict'
 /**
  * 系统托盘：桌面模式的显示开关与「退出」入口。
  *
@@ -7,7 +7,7 @@
  * @module dsh-pet/runtime/electron-helper/main/tray
  */
 
-const path = require('node:path');
+const path = require('node:path')
 
 /**
  * 造托盘能力。
@@ -35,35 +35,44 @@ function createTray({
   appMode,
   petRoute,
   platform,
-  helperDir,
+  helperDir
 }) {
-  const isDesktopDisplay = (display) => display === 'desktop' || display === 'both';
+  const isDesktopDisplay = (display) => display === 'desktop' || display === 'both'
 
   /** 翻转「桌面位」：both↔web、desktop↔none——浏览器位保持不动，因此不制造新的单向门 */
   const toggleDisplay = (display) =>
-    display === 'both' ? 'web' : display === 'web' ? 'both' : display === 'desktop' ? 'none' : 'desktop';
+    display === 'both'
+      ? 'web'
+      : display === 'web'
+        ? 'both'
+        : display === 'desktop'
+          ? 'none'
+          : 'desktop'
 
-  let tray = null;
+  let tray = null
 
   /** 写回某只宠物的 display：宿主写完配置会重启本进程，响应可能永远不回（同 sprite.js 的 setPetDisplay） */
   function traySetPetDisplay(id, display) {
     hostRequest('POST', petRoute + '/pet-display', JSON.stringify({ id, display })).catch((e) => {
-      console.error('[dsh-pet-desktop-helper] tray pet-display failed:', String(e && e.message ? e.message : e));
-    });
+      console.error(
+        '[dsh-pet-desktop-helper] tray pet-display failed:',
+        String(e && e.message ? e.message : e)
+      )
+    })
   }
 
   /** 托盘图标：包内 logo 缩到 16×16（macOS 要模板图，否则深色菜单栏下看不见） */
   function trayIcon() {
-    const file = path.join(helperDir, '..', '..', 'assets', 'logo.png');
-    let img = nativeImage.createFromPath(file);
+    const file = path.join(helperDir, '..', '..', 'assets', 'logo.png')
+    let img = nativeImage.createFromPath(file)
     if (img.isEmpty()) {
       // 读不到图标 = 托盘不可见但菜单逻辑照跑，最难查的一种坏法：必须留下能定位的日志
-      console.error('[dsh-pet-desktop-helper] tray icon missing or unreadable: ' + file);
-      return img;
+      console.error('[dsh-pet-desktop-helper] tray icon missing or unreadable: ' + file)
+      return img
     }
-    img = img.resize({ width: 16, height: 16 });
-    if (platform.templateImage) img.setTemplateImage(true);
-    return img;
+    img = img.resize({ width: 16, height: 16 })
+    if (platform.templateImage) img.setTemplateImage(true)
+    return img
   }
 
   /**
@@ -74,12 +83,17 @@ function createTray({
    * @returns 可以自己退出时为 true；探测失败按不支持处理，菜单项因此不出现。
    */
   async function canQuitSelf() {
-    if (appMode || !isBridge) return true;
+    if (appMode || !isBridge) return true
     try {
-      return JSON.parse((await hostRequest('GET', petRoute + '/quit')).body || '{}').canQuit === true;
+      return (
+        JSON.parse((await hostRequest('GET', petRoute + '/quit')).body || '{}').canQuit === true
+      )
     } catch (e) {
-      console.error('[dsh-pet-desktop-helper] quit capability probe failed:', String(e && e.message ? e.message : e));
-      return false;
+      console.error(
+        '[dsh-pet-desktop-helper] quit capability probe failed:',
+        String(e && e.message ? e.message : e)
+      )
+      return false
     }
   }
 
@@ -90,11 +104,11 @@ function createTray({
    * 勾选状态得靠这里重读一次刷新，否则菜单和配置对不上。
    */
   async function buildMenu() {
-    const resp = await hostRequest('GET', petRoute + '/config');
-    const merged = JSON.parse(resp.body || '{}');
+    const resp = await hostRequest('GET', petRoute + '/config')
+    const merged = JSON.parse(resp.body || '{}')
     // 托盘开关（main 条目的 trayEnabled）：只有显式 false 才不建，缺失或写坏时保持建，
     // 免得一份老配置或一个错值让托盘无声消失。与下面的 pets 取自同一份成品配置。
-    if (merged && merged.main && merged.main.trayEnabled === false) return null;
+    if (merged && merged.main && merged.main.trayEnabled === false) return null
     // 成品聚合的形状是 { <条目>: <整份配置文档> }：顶层键不是宠物，宠物在各条目的 pets 数组里
     // （与渲染端同一契约）。托盘只要 id/name/display，所以不吹条目级字段。
     const pets = Object.values(merged)
@@ -102,30 +116,33 @@ function createTray({
       .map((pet) => ({
         id: String((pet && pet.id) || ''),
         name: String((pet && pet.name) || '').trim(), // host 已保证 name 缺失时回落 id
-        display: String((pet && pet.display) || ''),
+        display: String((pet && pet.display) || '')
       }))
-      .filter((pet) => pet.id);
-    if (!pets.length) return null; // 配置里没有任何宠物：没有可切换的对象，不建托盘
-    const canQuit = await canQuitSelf();
+      .filter((pet) => pet.id)
+    if (!pets.length) return null // 配置里没有任何宠物：没有可切换的对象，不建托盘
+    const canQuit = await canQuitSelf()
     const quitApp = () => {
       if (!isBridge || appMode) {
-        app.quit();
-        return;
+        app.quit()
+        return
       }
       // 交给宿主停机：它会先停本进程再退，所以这条请求不用等结果
       hostRequest('POST', petRoute + '/quit').catch((e) => {
-        console.error('[dsh-pet-desktop-helper] tray quit failed:', String(e && e.message ? e.message : e));
-      });
-    };
+        console.error(
+          '[dsh-pet-desktop-helper] tray quit failed:',
+          String(e && e.message ? e.message : e)
+        )
+      })
+    }
     return Menu.buildFromTemplate([
       ...pets.map((pet) => ({
         label: pet.name || pet.id,
         type: 'checkbox',
         checked: isDesktopDisplay(pet.display),
-        click: () => traySetPetDisplay(pet.id, toggleDisplay(pet.display)),
+        click: () => traySetPetDisplay(pet.id, toggleDisplay(pet.display))
       })),
-      ...(canQuit ? [{ type: 'separator' }, { label: '退出', click: quitApp }] : []),
-    ]);
+      ...(canQuit ? [{ type: 'separator' }, { label: '退出', click: quitApp }] : [])
+    ])
   }
 
   /**
@@ -136,28 +153,34 @@ function createTray({
     try {
       // 请求行要携带回调 URL，而端口在 startBridgeCallback 的 listen 回调里才有值（最多等 2s）
       for (let i = 0; isBridge && !callbackUrl() && i < 100; i += 1) {
-        await new Promise((r) => setTimeout(r, 20));
+        await new Promise((r) => setTimeout(r, 20))
       }
-      const menu = await buildMenu();
-      if (menu === null) return;
-      tray = new Tray(trayIcon());
-      tray.setToolTip('dsh-pet 桌面宠物');
-      tray.setContextMenu(menu);
+      const menu = await buildMenu()
+      if (menu === null) return
+      tray = new Tray(trayIcon())
+      tray.setToolTip('dsh-pet 桌面宠物')
+      tray.setContextMenu(menu)
       // Windows 上 setContextMenu 只接管右键，左键默认什么都不做（macOS 相反：左键即弹菜单）
-      if (platform.leftClickPopsMenu) tray.on('click', () => tray.popUpContextMenu());
+      if (platform.leftClickPopsMenu) tray.on('click', () => tray.popUpContextMenu())
     } catch (e) {
-      console.error('[dsh-pet-desktop-helper] tray init failed:', String(e && e.message ? e.message : e));
+      console.error(
+        '[dsh-pet-desktop-helper] tray init failed:',
+        String(e && e.message ? e.message : e)
+      )
     }
   }
 
   /** 重读配置并刷新菜单勾选；没建托盘时什么都不做（应用模式重建窗口后调用）。 */
   async function refreshTray() {
-    if (!tray) return;
+    if (!tray) return
     try {
-      const menu = await buildMenu();
-      if (menu !== null) tray.setContextMenu(menu);
+      const menu = await buildMenu()
+      if (menu !== null) tray.setContextMenu(menu)
     } catch (e) {
-      console.error('[dsh-pet-desktop-helper] tray refresh failed:', String(e && e.message ? e.message : e));
+      console.error(
+        '[dsh-pet-desktop-helper] tray refresh failed:',
+        String(e && e.message ? e.message : e)
+      )
     }
   }
 
@@ -166,15 +189,18 @@ function createTray({
     refresh: refreshTray,
     exists: () => tray !== null,
     destroy() {
-      if (!tray) return;
+      if (!tray) return
       try {
-        tray.destroy();
+        tray.destroy()
       } catch (e) {
-        console.error('[dsh-pet-desktop-helper] tray destroy failed:', String(e && e.message ? e.message : e));
+        console.error(
+          '[dsh-pet-desktop-helper] tray destroy failed:',
+          String(e && e.message ? e.message : e)
+        )
       }
-      tray = null;
-    },
-  };
+      tray = null
+    }
+  }
 }
 
-module.exports = { createTray };
+module.exports = { createTray }

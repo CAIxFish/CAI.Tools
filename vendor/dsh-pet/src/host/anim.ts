@@ -10,16 +10,16 @@
  * @module dsh-pet/src/host/anim
  */
 
-import { findPetInstance } from './config.ts';
+import { findPetInstance } from './config.ts'
 
 /** 点播失败的分类；路由原样透出给调用方。 */
-export type AnimFailure = 'bad-request' | 'pet-required' | 'unknown-pet' | 'unknown-animation';
+export type AnimFailure = 'bad-request' | 'pet-required' | 'unknown-pet' | 'unknown-animation'
 
 /**
  * 朝向：`left` = 素材原样，`right` = 镜像（渲染端贴 `scaleX(-1)`）。
  * 与 shared/state.ts 的同名联合体是两份（宿主不 import src/shared），改动时两边要一起改。
  */
-export type PetFacing = 'left' | 'right';
+export type PetFacing = 'left' | 'right'
 
 /**
  * 决策结论：通过则给出最终要写进 S 的内容（`name` 与 `url` 恰好一个），否则给出显式原因。
@@ -27,15 +27,15 @@ export type PetFacing = 'left' | 'right';
  */
 export type AnimDecision =
   | { ok: true; petId: string; name?: string; url?: string; facing?: PetFacing }
-  | { ok: false; reason: AnimFailure; message: string };
+  | { ok: false; reason: AnimFailure; message: string }
 
 /** 配置里的池子收窄：非数组、非字符串项一律丢弃。 */
 function strings(v: unknown): string[] {
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '') : [];
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '') : []
 }
 
 /** 朝向收窄：只认两个字面量，其余（大小写、空白、非字符串）一律不算。 */
-const petFacing = (v: unknown): PetFacing | null => (v === 'left' || v === 'right' ? v : null);
+const petFacing = (v: unknown): PetFacing | null => (v === 'left' || v === 'right' ? v : null)
 
 /**
  * 该条目的 animations 配置 → 可点播的动画名（去重，保持首次出现顺序）。
@@ -43,48 +43,54 @@ const petFacing = (v: unknown): PetFacing | null => (v === 'left' || v === 'righ
  * 移动 → 随机动作分类 → 事件（数组槽位展平）。
  */
 export function animationNames(animations: unknown): string[] {
-  const a = (animations && typeof animations === 'object' ? animations : {}) as Record<string, unknown>;
-  const out: string[] = [];
+  const a = (animations && typeof animations === 'object' ? animations : {}) as Record<
+    string,
+    unknown
+  >
+  const out: string[] = []
   const push = (names: string[]): void => {
-    for (const n of names) if (!out.includes(n)) out.push(n);
-  };
+    for (const n of names) if (!out.includes(n)) out.push(n)
+  }
 
-  push(strings(a.idle));
-  push(strings(a.turn));
-  push(strings(a.drag));
-  push(strings(a.clicks));
+  push(strings(a.idle))
+  push(strings(a.turn))
+  push(strings(a.drag))
+  push(strings(a.clicks))
 
   // 移动：actions 是 { name, ... } 对象数组，只取 name
-  const moves = (a.moves && typeof a.moves === 'object' ? a.moves : {}) as Record<string, unknown>;
+  const moves = (a.moves && typeof a.moves === 'object' ? a.moves : {}) as Record<string, unknown>
   push(
     Array.isArray(moves.actions)
       ? moves.actions
           .map((m) => (m && typeof m === 'object' ? (m as { name?: unknown }).name : undefined))
           .filter((x): x is string => typeof x === 'string' && x !== '')
-      : [],
-  );
+      : []
+  )
 
   // config 随机动作分类：每个分类一个 actions 池
   if (Array.isArray(a.categories)) {
     for (const c of a.categories) {
-      if (c && typeof c === 'object') push(strings((c as { actions?: unknown }).actions));
+      if (c && typeof c === 'object') push(strings((c as { actions?: unknown }).actions))
     }
   }
 
   // 事件动画：值是「档位数组」，每档可能是单个名字或候选数组（展平）
-  const events = (a.events && typeof a.events === 'object' ? a.events : {}) as Record<string, unknown>;
+  const events = (a.events && typeof a.events === 'object' ? a.events : {}) as Record<
+    string,
+    unknown
+  >
   for (const key of Object.keys(events)) {
-    const pool = events[key];
-    if (!Array.isArray(pool)) continue;
-    const names: string[] = [];
+    const pool = events[key]
+    if (!Array.isArray(pool)) continue
+    const names: string[] = []
     for (const slot of pool) {
-      if (typeof slot === 'string') names.push(slot);
-      else names.push(...strings(slot));
+      if (typeof slot === 'string') names.push(slot)
+      else names.push(...strings(slot))
     }
-    push(names);
+    push(names)
   }
 
-  return out;
+  return out
 }
 
 /**
@@ -96,17 +102,17 @@ export function animationNames(animations: unknown): string[] {
  * 没有 SSRF 面。与 ./broadcast 共用这一条规则（两个「第三方投喂」端点的 url 参数同一口径）。
  */
 export function normalizeHttpUrl(v: unknown): string | null {
-  if (typeof v !== 'string') return null;
-  const raw = v.trim();
-  if (!raw) return null;
-  let parsed: URL;
+  if (typeof v !== 'string') return null
+  const raw = v.trim()
+  if (!raw) return null
+  let parsed: URL
   try {
-    parsed = new URL(raw);
+    parsed = new URL(raw)
   } catch {
-    return null;
+    return null
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-  return raw;
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+  return raw
 }
 
 /**
@@ -119,54 +125,56 @@ export function normalizeHttpUrl(v: unknown): string | null {
  *   （空串 → `pet-required`）；`name` / `url` 未规范化且二选一；`facing` 可选，没给则不动朝向。
  */
 export function decideAnim(args: {
-  cfg: Record<string, Record<string, unknown>>;
-  requested: string;
-  name: unknown;
-  url: unknown;
-  facing?: unknown;
+  cfg: Record<string, Record<string, unknown>>
+  requested: string
+  name: unknown
+  url: unknown
+  facing?: unknown
 }): AnimDecision {
-  const { cfg, requested } = args;
+  const { cfg, requested } = args
 
-  const name = typeof args.name === 'string' ? args.name.trim() : '';
-  const rawUrl = typeof args.url === 'string' ? args.url.trim() : '';
-  if (name && rawUrl) return { ok: false, reason: 'bad-request', message: 'name 与 url 只能给一个' };
-  if (!name && !rawUrl) return { ok: false, reason: 'bad-request', message: 'name 或 url 必须给一个' };
+  const name = typeof args.name === 'string' ? args.name.trim() : ''
+  const rawUrl = typeof args.url === 'string' ? args.url.trim() : ''
+  if (name && rawUrl) return { ok: false, reason: 'bad-request', message: 'name 与 url 只能给一个' }
+  if (!name && !rawUrl)
+    return { ok: false, reason: 'bad-request', message: 'name 或 url 必须给一个' }
 
   // facing 可选：没给（undefined / null 都算，复用 body 模板时两种都常见）→ 不动朝向，保持宠物
   // 当前朝向，而不是回落 left。给了就必须合法：非法值不静默忽略（与 /position 的 mode 同一口径，
   // 全插件没有「非法值当没传」的先例）。放在宠物解析之前——参数是调用方的错，先纠它。
-  let facing: PetFacing | undefined;
+  let facing: PetFacing | undefined
   if (args.facing !== undefined && args.facing !== null) {
-    const f = petFacing(args.facing);
-    if (f === null) return { ok: false, reason: 'bad-request', message: 'facing 必须是 left / right' };
-    facing = f;
+    const f = petFacing(args.facing)
+    if (f === null)
+      return { ok: false, reason: 'bad-request', message: 'facing 必须是 left / right' }
+    facing = f
   }
 
   // pet 必填且必须真实存在（与 /broadcast、/position 同一口径）：绝不默认退到「当前桌宠」——
   // 那是有效宠物列表第一只，落点随用户 /pet 操作而变，第三方无从预期。
-  const petId = String(requested ?? '').trim();
-  if (!petId) return { ok: false, reason: 'pet-required', message: 'pet 必填：要指定操作哪只桌宠' };
+  const petId = String(requested ?? '').trim()
+  if (!petId) return { ok: false, reason: 'pet-required', message: 'pet 必填：要指定操作哪只桌宠' }
   // 一次查找同时给出「存在性」与「所属条目」（动画池按条目取）：校验与取值用同一份结果，
   // 后面不必再查一次。
-  const found = findPetInstance(cfg, petId);
-  if (!found) return { ok: false, reason: 'unknown-pet', message: '没有这只桌宠：' + petId };
+  const found = findPetInstance(cfg, petId)
+  if (!found) return { ok: false, reason: 'unknown-pet', message: '没有这只桌宠：' + petId }
 
   // url 形态：地址合法即放行，不查动画池、也不要求素材真的取得到——播放端对取不到的地址没有
   // 兜底（浏览器 fetch 失败 / 桌面 video error），会经回执如实报 failed，而不是在这里猜。
   if (rawUrl) {
-    const url = normalizeHttpUrl(rawUrl);
+    const url = normalizeHttpUrl(rawUrl)
     if (url === null) {
-      return { ok: false, reason: 'bad-request', message: 'url 必须是 http/https 的完整地址' };
+      return { ok: false, reason: 'bad-request', message: 'url 必须是 http/https 的完整地址' }
     }
-    return { ok: true, petId, url, facing };
+    return { ok: true, petId, url, facing }
   }
 
   // name 形态：名字必须是该宠物菜单里点得到的动画。播放端"名字即文件名"，播不存在的动画只会静默失败，
   // 所以必须在这里拦住，而不是写进 S 让前端白跑一趟。
-  const allowed = animationNames(found.conf.animations);
+  const allowed = animationNames(found.conf.animations)
   if (!allowed.includes(name)) {
-    return { ok: false, reason: 'unknown-animation', message: '没有这个动画：' + name };
+    return { ok: false, reason: 'unknown-animation', message: '没有这个动画：' + name }
   }
 
-  return { ok: true, petId, name, facing };
+  return { ok: true, petId, name, facing }
 }

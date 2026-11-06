@@ -6,16 +6,18 @@
  */
 
 /** 一个 owner 的点击映射：label → 被哪只宠物点了（null = 未点）。 */
-export type MenuMarks = Record<string, string | null>;
+export type MenuMarks = Record<string, string | null>
 
 /** 读取结果：与 `GET /menu/events` 的响应体同形。 */
-export type MenuEventsResult = { ok: true; events: MenuMarks } | { ok: false; reason: 'unknown-owner' };
+export type MenuEventsResult =
+  | { ok: true; events: MenuMarks }
+  | { ok: false; reason: 'unknown-owner' }
 
 /** owner → 本页可见的 label 列表（来源是 /state 的 sections.menu 快照）。 */
-const labels = new Map<string, string[]>();
+const labels = new Map<string, string[]>()
 
 /** owner → 每项的点击闩锁（连点两次同一条只留最后一次，与宿主一致）。 */
-const marks = new Map<string, Map<string, string | null>>();
+const marks = new Map<string, Map<string, string | null>>()
 
 /**
  * 用最新快照替换本页的菜单项（唯一调用点是 pet/multi 更新菜单快照处）。
@@ -23,21 +25,21 @@ const marks = new Map<string, Map<string, string | null>>();
  * @param items - 本端可见的第三方菜单项；整体覆盖，不保留上一次的项。
  */
 export function setMenuItems(items: readonly { owner: string; label: string }[]): void {
-  labels.clear();
+  labels.clear()
   for (const item of items) {
-    const list = labels.get(item.owner);
-    if (list === undefined) labels.set(item.owner, [item.label]);
-    else if (!list.includes(item.label)) list.push(item.label);
+    const list = labels.get(item.owner)
+    if (list === undefined) labels.set(item.owner, [item.label])
+    else if (!list.includes(item.label)) list.push(item.label)
   }
   // 闩锁跟着项走：已下线项的标记不再可读，避免 owner 重注册后读到上一次的残留。
   for (const [owner, entry] of marks) {
-    const list = labels.get(owner);
+    const list = labels.get(owner)
     if (list === undefined) {
-      marks.delete(owner);
-      continue;
+      marks.delete(owner)
+      continue
     }
     for (const label of [...entry.keys()]) {
-      if (!list.includes(label)) entry.delete(label);
+      if (!list.includes(label)) entry.delete(label)
     }
   }
 }
@@ -52,12 +54,12 @@ export function setMenuItems(items: readonly { owner: string; label: string }[])
  * @param pet - 在哪只宠物上点的。
  */
 export function setMenuClick(owner: string, label: string, pet: string): void {
-  let entry = marks.get(owner);
+  let entry = marks.get(owner)
   if (entry === undefined) {
-    entry = new Map();
-    marks.set(owner, entry);
+    entry = new Map()
+    marks.set(owner, entry)
   }
-  entry.set(label, pet);
+  entry.set(label, pet)
 }
 
 /**
@@ -67,19 +69,19 @@ export function setMenuClick(owner: string, label: string, pet: string): void {
  * @returns 本页可见的项及其点击结果；这个 owner 在本页没有项时是 `unknown-owner`。
  */
 export function takeMenuEvents(owner: string): MenuEventsResult {
-  const list = labels.get(owner);
-  if (list === undefined) return { ok: false, reason: 'unknown-owner' };
-  const entry = marks.get(owner);
-  const events: MenuMarks = {};
+  const list = labels.get(owner)
+  if (list === undefined) return { ok: false, reason: 'unknown-owner' }
+  const entry = marks.get(owner)
+  const events: MenuMarks = {}
   for (const label of list) {
-    events[label] = entry?.get(label) ?? null;
-    entry?.set(label, null);
+    events[label] = entry?.get(label) ?? null
+    entry?.set(label, null)
   }
-  return { ok: true, events };
+  return { ok: true, events }
 }
 
 /** 清空本页的菜单镜像；测试用。 */
 export function resetMenuEvents(): void {
-  labels.clear();
-  marks.clear();
+  labels.clear()
+  marks.clear()
 }

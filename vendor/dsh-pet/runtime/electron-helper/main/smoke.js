@@ -1,4 +1,4 @@
-'use strict';
+'use strict'
 /**
  * 冒烟自检：DSH_PET_SMOKE=1 时延时检查窗口、渲染、动画与交互链路，截图后退出。
  *
@@ -6,8 +6,8 @@
  * @module dsh-pet/runtime/electron-helper/main-smoke
  */
 
-const path = require('node:path');
-const { writeFileSync } = require('node:fs');
+const path = require('node:path')
+const { writeFileSync } = require('node:fs')
 
 /**
  * 跑一次冒烟检查。
@@ -17,18 +17,19 @@ const { writeFileSync } = require('node:fs');
  * @param deps.setPointerFallbackPaused - 检查穿透往返期间暂停兜底轮询。
  */
 function runSmokeCheck({ app, windows, windowIgnore, setPointerFallbackPaused }) {
-  const smokeOut = process.env.DSH_PET_SMOKE_OUT || path.join(app.getPath('temp'), 'dsh-pet-smoke.png');
-  const afterMs = Number(process.env.DSH_PET_SMOKE_AFTER_MS || 9000);
-  const target = windows.values().next().value;
+  const smokeOut =
+    process.env.DSH_PET_SMOKE_OUT || path.join(app.getPath('temp'), 'dsh-pet-smoke.png')
+  const afterMs = Number(process.env.DSH_PET_SMOKE_AFTER_MS || 9000)
+  const target = windows.values().next().value
   if (target) {
     // 转发渲染端 console（定位动画/余额/错误问题）
     target.webContents.on('console-message', (event) => {
-      console.log(`[renderer:${event.level}] ${event.message}`);
-    });
+      console.log(`[renderer:${event.level}] ${event.message}`)
+    })
   }
   setTimeout(async () => {
     try {
-      const first = windows.values().next().value;
+      const first = windows.values().next().value
       if (first && !first.isDestroyed()) {
         const dump = await first.webContents.executeJavaScript(`(async () => ({
           hasBridge: typeof window.petBridge !== 'undefined',
@@ -198,39 +199,42 @@ function runSmokeCheck({ app, windows, windowIgnore, setPointerFallbackPaused })
             }
             return out;
           })(),
-        }))()`);
+        }))()`)
         console.log(
           '[dsh-pet-desktop-helper] smoke dump: windows=' +
             windows.size +
             ' ids=' +
             JSON.stringify([...windows.keys()]) +
             ' => ' +
-            JSON.stringify(dump),
-        );
-        console.log('[dsh-pet-desktop-helper] smoke bounds:', JSON.stringify(first.getContentBounds()));
+            JSON.stringify(dump)
+        )
+        console.log(
+          '[dsh-pet-desktop-helper] smoke bounds:',
+          JSON.stringify(first.getContentBounds())
+        )
         // 点击穿透 round-trip：true → 窗口捕获输入，false → 恢复整窗穿透；状态取自主进程镜像。
         // 期间暂停兜底轮询：它按真实光标翻转，冒烟时鼠标不在宠物身上会覆盖本断言的状态。
-        setPointerFallbackPaused(true);
-        await first.webContents.executeJavaScript('window.petBridge.setInteractive(true); true;');
-        await new Promise((r) => setTimeout(r, 80));
-        const interactiveIgnoring = windowIgnore.get(first.id);
-        await first.webContents.executeJavaScript('window.petBridge.setInteractive(false); true;');
-        await new Promise((r) => setTimeout(r, 80));
-        const passthroughIgnoring = windowIgnore.get(first.id);
-        setPointerFallbackPaused(false);
+        setPointerFallbackPaused(true)
+        await first.webContents.executeJavaScript('window.petBridge.setInteractive(true); true;')
+        await new Promise((r) => setTimeout(r, 80))
+        const interactiveIgnoring = windowIgnore.get(first.id)
+        await first.webContents.executeJavaScript('window.petBridge.setInteractive(false); true;')
+        await new Promise((r) => setTimeout(r, 80))
+        const passthroughIgnoring = windowIgnore.get(first.id)
+        setPointerFallbackPaused(false)
         console.log(
           '[dsh-pet-desktop-helper] smoke interactive round-trip:',
-          JSON.stringify({ interactiveIgnoring, passthroughIgnoring }),
-        );
-        const image = await first.webContents.capturePage();
-        writeFileSync(smokeOut, image.toPNG());
-        console.log('[dsh-pet-desktop-helper] smoke capture:', smokeOut);
+          JSON.stringify({ interactiveIgnoring, passthroughIgnoring })
+        )
+        const image = await first.webContents.capturePage()
+        writeFileSync(smokeOut, image.toPNG())
+        console.log('[dsh-pet-desktop-helper] smoke capture:', smokeOut)
       }
     } catch (error) {
-      console.error('[dsh-pet-desktop-helper] smoke capture failed:', error);
+      console.error('[dsh-pet-desktop-helper] smoke capture failed:', error)
     }
-    setTimeout(() => app.quit(), 500);
-  }, afterMs);
+    setTimeout(() => app.quit(), 500)
+  }, afterMs)
 }
 
-module.exports = { runSmokeCheck };
+module.exports = { runSmokeCheck }

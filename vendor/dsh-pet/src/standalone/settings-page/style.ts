@@ -6,7 +6,7 @@
  * 不内联样式、不引 CDN：页面 CSP 是 default-src 'none'。
  * @module dsh-pet/src/standalone/settings-page/style
  */
-import { PANEL_CSS } from '../../client/chat/panel-css.ts';
+import { PANEL_CSS } from '../../client/chat/panel-css.ts'
 
 /** 设置页样式表。 */
 export const settingsStyle = `:root{
@@ -168,4 +168,4 @@ input:disabled,select:disabled,textarea:disabled{background:var(--dsw-static-neu
 }
 @media(prefers-reduced-motion:no-preference){.navCell,.btn,.tab{transition:background-color .1s ease}}
 ${PANEL_CSS}
-`;
+`

@@ -43,7 +43,8 @@ export const zh = {
   shortcutRowDisplay: '显示位置',
   shortcutRowSidebar: '打开侧栏对话',
   shortcutGroupPet: '桌宠快捷键',
-  shortcutGroupPetHint: '网页端鼠标停在宠物上即可；桌面宠物窗口要先点一下宠物，拿到键盘焦点后才生效。',
+  shortcutGroupPetHint:
+    '网页端鼠标停在宠物上即可；桌面宠物窗口要先点一下宠物，拿到键盘焦点后才生效。',
   shortcutGroupGlobal: '全局快捷键',
   shortcutGroupGlobalHint: '网页端与桌面版窗口里由 DSH 分发；可在「设置 → 通用 → 快捷键」改绑。',
   petsLabel: '宠物列表',
@@ -61,7 +62,8 @@ export const zh = {
   sizePercentHint:
     '桌宠最多占屏幕多宽：100 = 不超过一屏宽，窗口比宠物宽时与按 px 显示完全一致；填 30–40 可让手机竖屏明显变小，桌面观感不变。只在页面加载时计算一次，改窗口大小后刷新生效。',
   nameLabel: '名字',
-  nameHint: '显示名：鼠标悬浮宠物时弹出，也会加进 AI 人设（你的名字是 X）。可重复，留空按宠物 id 处理。',
+  nameHint:
+    '显示名：鼠标悬浮宠物时弹出，也会加进 AI 人设（你的名字是 X）。可重复，留空按宠物 id 处理。',
   personaLabel: '人设（可选）',
   personaHint:
     '只影响这只宠物。留空 = 跟随所属条目的人设——输入框里的灰色文字就是那份内容。实际发给模型的 system = 这段 + 自动追加的「你的名字是“<名字>”」+ 当前时间背景，所以别在这里再写名字和日期。',
@@ -69,7 +71,8 @@ export const zh = {
   balanceEnabled: '余额功能',
   balanceEnabledHint: '启用后该宠物触发余额动画并显示余额气泡。',
   whisperEnabled: '碎碎念',
-  whisperEnabledHint: '启用后该宠物按周期用 AI 生成一句话并播碎碎念动画（人设见下方「人设」框，留空跟随条目）。',
+  whisperEnabledHint:
+    '启用后该宠物按周期用 AI 生成一句话并播碎碎念动画（人设见下方「人设」框，留空跟随条目）。',
   workStatusEnabled: '工作状态联动',
   workStatusEnabledHint:
     '启用后该宠物跟随 DSH 工作状态：思考/工作中/等待确认/完成/出错时自动切对应动画并弹气泡（动画池在配置顶层，仅监听不调用模型）。',
@@ -92,7 +95,8 @@ export const zh = {
   save: '保存',
   saveHotkey: 'Ctrl+S / Cmd+S',
   sync: '同步',
-  confirmSync: '确定同步吗？将用项目内置的默认配置（完整字段 + 注释）覆盖用户配置，当前的自定义内容会丢失。',
+  confirmSync:
+    '确定同步吗？将用项目内置的默认配置（完整字段 + 注释）覆盖用户配置，当前的自定义内容会丢失。',
   corruptTitle: '用户配置已损坏，未保存',
   corruptConfirm: '强行保存',
   corruptBody:
@@ -126,7 +130,8 @@ export const zh = {
   lastOfKind: '「{entry}」只剩这一只，删掉就没有这个种类了。要彻底移除请直接删除该角色包文件。',
   savePartial: '主宠物已保存，但 {names} 没能写回：检查该角色包配置是否合法、目录是否可写。',
   notifyToggle: '系统通知',
-  notifyToggleHint: '对话完成 / 生成失败 / 权限申请 / 用户选择，在窗口失焦时弹出系统级通知（桌面右下角）。',
+  notifyToggleHint:
+    '对话完成 / 生成失败 / 权限申请 / 用户选择，在窗口失焦时弹出系统级通知（桌面右下角）。',
   clickSoundToggle: '点击音效',
   clickSoundToggleHint:
     '点一下宠物播一声内置音效（assets/sound/click-duck.wav，音量 0.5；100ms 内的连续点击只响一次，多开也不会叠音）。关掉即完全静音。随「保存」写入用户配置。',
@@ -155,7 +160,8 @@ export const zh = {
   voiceWhisperEnabledHint:
     '周期生成的那句碎碎念念出来（手动右键的碎碎念不受本项影响）。受上面的总开关约束：总开关关掉时本项不起作用。默认关闭——碎碎念是背景旁白，不该默认出声。',
   voiceTodoEnabled: '待办播报',
-  voiceTodoEnabledHint: '到点的待办提醒念出来（同一句照样弹气泡，本项只决定念不念）。受上面的总开关约束。默认关闭。',
+  voiceTodoEnabledHint:
+    '到点的待办提醒念出来（同一句照样弹气泡，本项只决定念不念）。受上面的总开关约束。默认关闭。',
   voiceNameLabel: '音色',
   voiceVolumeLabel: '音量',
   voiceVolumeHint:
@@ -171,7 +177,8 @@ export const zh = {
   'physics.restitution': '弹性',
   'physics.restitutionHint': '0~1，碰壁 / 落地反弹保留的速度比例（1 = 完全弹性，0 = 撞上即停）',
   'physics.groundFriction': '接触摩擦',
-  'physics.groundFrictionHint': '/s，撞墙 / 落地 / 撞顶后沿接触面方向的速度衰减率；0 = 四面都像冰面',
+  'physics.groundFrictionHint':
+    '/s，撞墙 / 落地 / 撞顶后沿接触面方向的速度衰减率；0 = 四面都像冰面',
   'physics.throwPower': '总力度',
   'physics.throwPowerHint': '> 0，弹簧跟手与甩出初速的整体倍率（1 = 默认；越大越跟手、甩得越猛）',
   physicsCeilingBounce: '顶部反弹',
@@ -182,7 +189,8 @@ export const zh = {
   physicsHapticHint:
     '撞墙、落地、撞顶、互撞各震一下。Chrome / Edge 可用；iOS 与 Via 等 WebView 壳不生效；勿扰模式会挡住振动。',
   physicsTilt: '倾斜控制重力',
-  physicsTiltHint: '倾斜手机 = 重力朝那边，大小就是上面的重力值；重力为 0 时倾斜没有效果。需要 HTTPS 或 localhost。',
+  physicsTiltHint:
+    '倾斜手机 = 重力朝那边，大小就是上面的重力值；重力为 0 时倾斜没有效果。需要 HTTPS 或 localhost。',
   physicsShake: '摇一摇抛出',
   physicsShakeHint:
     '摇一摇沿甩动方向把宠物甩出去，力度 = 基准 × 总力度；与重力无关，重力设 0 也能甩。需要 HTTPS 或 localhost。',
@@ -219,7 +227,8 @@ export const zh = {
   modelNone: '该服务商没有可用模型',
   whisperModelLabel: '碎碎念模型',
   chatModelLabel: '对话模型',
-  modelFieldHint: '选「跟随当前对话」= 用当前对话的模型；指定了但调用失败会自动回落到当前对话的模型重试一次。',
+  modelFieldHint:
+    '选「跟随当前对话」= 用当前对话的模型；指定了但调用失败会自动回落到当前对话的模型重试一次。',
   invalidModel: '请检查模型设置：服务商与模型要么都选，要么都留空（跟随当前对话）。',
   modelCatalogFailed: '模型列表加载失败（刷新页面可重试）；当前配置值仍会原样保留。',
   chatMemory: '对话历史条数',
@@ -238,10 +247,12 @@ export const zh = {
   notifyDenyError: '申请权限时出错',
   notifyGuide: '引导：点击地址栏左侧 🔒/ⓘ →「网站设置」→「通知」→ 改为「允许」，刷新页面后重试。',
   storageTitle: '卸载与存储',
-  storageHint: '插件在本机落下的全部位置。删缓存不影响使用（会自动重下/重建）；删「插件用户数据」会丢配置与对话记忆。',
+  storageHint:
+    '插件在本机落下的全部位置。删缓存不影响使用（会自动重下/重建）；删「插件用户数据」会丢配置与对话记忆。',
   'storage.userData':
     '插件用户数据：自定义配置 main-config.jsonc、对话记忆 memory.json、自定义动画素材 main-animation/、文件宠物 pet/',
-  'storage.electron': '桌面宠物用的 Electron 运行时（体积较大；删除后下次启用桌面模式会自动重新下载）',
+  'storage.electron':
+    '桌面宠物用的 Electron 运行时（体积较大；删除后下次启用桌面模式会自动重新下载）',
   'storage.desktopCache': '桌面宠物窗口的缓存与主屏缩放缓存（可删，会自动重建）',
   'storage.electronCache': 'Electron 安装包下载缓存（可删，需要时会重新下载）',
   'storage.package': '插件本体（由 DSH 管理，用下面的卸载命令移除，不要手删）',
@@ -251,8 +262,8 @@ export const zh = {
   uninstallStep2: '2. 卸载插件本体（终端执行，会同时从 profile 的 bundle 层移除）：',
   uninstallStep3:
     '3. 按需删除上面的位置：缓存类删了无影响；「插件用户数据」删了会丢配置与对话记忆（想保留就先备份其中的 main-config.jsonc）。',
-  uninstallCmd: 'dsh plugin --profile {profile} remove dsh-pet',
-};
+  uninstallCmd: 'dsh plugin --profile {profile} remove dsh-pet'
+}
 
 /** 文案键；zh 的键集即全集。 */
-export type Key = keyof typeof zh;
+export type Key = keyof typeof zh

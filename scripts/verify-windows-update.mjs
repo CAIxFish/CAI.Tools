@@ -14,7 +14,9 @@ import yaml from 'yaml'
  */
 export async function verifyWindowsUpdate(directory, version) {
   // 根据版本选择元数据，保留历史 local 制品的离线核验能力。
-  const match = version.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(local|preview)\.(0|[1-9]\d*))?$/)
+  const match = version.match(
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(local|preview)\.(0|[1-9]\d*))?$/
+  )
   if (!match) throw new Error('Expected stable, preview or legacy local version')
   const channel = match[4] || 'latest'
   const names = await fs.readdir(directory)

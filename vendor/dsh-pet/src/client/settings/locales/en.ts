@@ -1,11 +1,12 @@
 /**
  * 设置页英文文案；键集必须与 zh 完全一致，缺键或多键在类型检查期报错。
  */
-import type { Key } from './zh.ts';
+import type { Key } from './zh.ts'
 
 export const en: Record<Key, string> = {
   nav: 'Pet Config',
-  intro: 'Manage multiple pets: each pet has its own size and position (applies instantly after saving).',
+  intro:
+    'Manage multiple pets: each pet has its own size and position (applies instantly after saving).',
   // 卡片标题与卡片级说明；说明统一进问号气泡。
   petCardTitle: 'Pet',
   avatarLabel: 'Avatar',
@@ -70,7 +71,8 @@ export const en: Record<Key, string> = {
     'Applies to this pet only. Leave empty to follow the entry persona — the grey text inside the box is exactly that. The system prompt actually sent = this text + an appended 「your name is "<name>"」 line + the current time context, so do not repeat the name or the date here.',
   personaCount: '{n} chars',
   balanceEnabled: 'Balance',
-  balanceEnabledHint: 'When enabled, this pet plays balance animations and shows the balance bubble.',
+  balanceEnabledHint:
+    'When enabled, this pet plays balance animations and shows the balance bubble.',
   whisperEnabled: 'Whisper',
   whisperEnabledHint:
     'When enabled, this pet periodically generates a line via AI and plays the whisper animation (persona = the field below; empty follows the entry).',
@@ -120,7 +122,8 @@ export const en: Record<Key, string> = {
   saveError:
     'Failed to save config. Check the server connection, configuration directory write permissions and server log.',
   saveInvalid: 'Failed to save config: invalid configuration. Check the values and try again.',
-  syncError: 'Failed to sync config. Check the server connection and configuration directory write permissions.',
+  syncError:
+    'Failed to sync config. Check the server connection and configuration directory write permissions.',
   loading: 'Loading config…',
   retry: 'Retry',
   invalid: 'Check your input: size must be positive; margins can be any number.',
@@ -177,7 +180,8 @@ export const en: Record<Key, string> = {
   mobileHint:
     'Only meaningful in a phone browser: haptics needs a vibration motor, the two motion switches need tilt / accelerometer sensors, and sensors require HTTPS or localhost.',
   'physics.gravity': 'Gravity',
-  'physics.gravityHint': 'px/s² — the higher, the faster it falls; 0 = weightless (flies straight forever)',
+  'physics.gravityHint':
+    'px/s² — the higher, the faster it falls; 0 = weightless (flies straight forever)',
   'physics.restitution': 'Bounciness',
   'physics.restitutionHint':
     '0–1, speed kept when bouncing off a wall or the floor (1 = perfectly elastic, 0 = stops dead)',
@@ -191,7 +195,8 @@ export const en: Record<Key, string> = {
   physicsCeilingBounceHint:
     'Turn this off to let a throw fly out through the top of the screen (gravity still pulls it back)',
   physicsPetCollision: 'Pet collisions',
-  physicsPetCollisionHint: 'A flying pet bounces off the others with momentum conservation (mass ∝ size²)',
+  physicsPetCollisionHint:
+    'A flying pet bounces off the others with momentum conservation (mass ∝ size²)',
   physicsHaptic: 'Collision haptics',
   physicsHapticHint:
     'One buzz per hit (walls, floor, ceiling, other pets). Works in Chrome/Edge; not on iOS or WebView shells like Via. Do Not Disturb blocks it.',
@@ -201,7 +206,8 @@ export const en: Record<Key, string> = {
   physicsShake: 'Shake to throw',
   physicsShakeHint:
     'Shake to fling the pet along the shake direction; strength scales with throwPower. Independent of gravity, so it still works at gravity 0. Requires HTTPS/localhost.',
-  invalidPhysics: 'Check the physics values: gravity / ground friction ≥ 0, bounciness 0–1, throw power > 0.',
+  invalidPhysics:
+    'Check the physics values: gravity / ground friction ≥ 0, bounciness 0–1, throw power > 0.',
   fontTitle: 'Appearance & font',
   fontHint:
     'The family applies to every place that currently uses the candy font: pet bubble, hover tooltip, chat popup, score popup. The size applies only to the pet bubble and the hover tooltip (chat and score popups keep their own size). Global default, shared by every pet (a pet pack may override it in its own kind file); written to the user config on "Save" — instant in the browser, and on the desktop it applies once Save reloads the pet windows.',
@@ -252,7 +258,8 @@ export const en: Record<Key, string> = {
   invalidChatImageLimit: 'Check the chat image limit: it must be a number ≥ 0 (0 = no limit).',
   notifyTest: 'Test notification',
   notifyTestOk: 'Test notification sent — check the bottom-right of your desktop.',
-  notifyDenyUnsupported: 'System notifications are not supported in this environment (no Notification API).',
+  notifyDenyUnsupported:
+    'System notifications are not supported in this environment (no Notification API).',
   notifyDenyBlocked: 'Notification permission is blocked by the browser.',
   notifyDenyRejected: 'You chose "Block" in the permission prompt.',
   notifyDenyError: 'Failed to request permission',
@@ -267,14 +274,17 @@ export const en: Record<Key, string> = {
     'Electron runtime used by the desktop pet (large; re-downloaded automatically the next time desktop mode starts)',
   'storage.desktopCache':
     'Desktop pet window cache and primary-monitor scale cache (safe to delete, rebuilt automatically)',
-  'storage.electronCache': 'Electron installer download cache (safe to delete, re-downloaded when needed)',
-  'storage.package': 'The plugin itself (managed by DSH — remove it with the command below instead of deleting it)',
+  'storage.electronCache':
+    'Electron installer download cache (safe to delete, re-downloaded when needed)',
+  'storage.package':
+    'The plugin itself (managed by DSH — remove it with the command below instead of deleting it)',
   storageMissing: ' (not created yet)',
   uninstallTitle: 'How to uninstall',
   uninstallStep1:
     '1. Quit DSH first (the desktop pet exits with it); do not delete these files while the pet is running.',
-  uninstallStep2: '2. Remove the plugin itself (run in a terminal; this also drops it from the profile bundle layer):',
+  uninstallStep2:
+    '2. Remove the plugin itself (run in a terminal; this also drops it from the profile bundle layer):',
   uninstallStep3:
     '3. Delete the locations above as needed: cache folders are harmless; deleting "plugin user data" loses your config and chat memory (back up main-config.jsonc first if you want to keep it).',
-  uninstallCmd: 'dsh plugin --profile {profile} remove dsh-pet',
-};
+  uninstallCmd: 'dsh plugin --profile {profile} remove dsh-pet'
+}

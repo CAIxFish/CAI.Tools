@@ -40,11 +40,11 @@ export const SIZE = {
   /** 悬浮提示气泡的最大宽度：一行放不下就省略，不做换行（换行会让宽度随位置跳变）。 */
   tipMaxW: 260,
   /** 人设卷帘里正文的最大高度：人设没有长度上限，超过就在这块内部滚动。 */
-  personaMaxH: 200,
-} as const;
+  personaMaxH: 200
+} as const
 
 /** 输入框自动长高的上限（px）；超过就内部滚动。 */
-export const INPUT_MAX_HEIGHT = SIZE.inputMaxH;
+export const INPUT_MAX_HEIGHT = SIZE.inputMaxH
 
 /** 数值 → px 字符串。 */
-export const px = (value: number): string => value + 'px';
+export const px = (value: number): string => value + 'px'

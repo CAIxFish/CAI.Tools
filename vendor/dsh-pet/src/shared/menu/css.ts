@@ -40,5 +40,5 @@ export const MENU_CSS = [
   '.dsh-pet-menu-item-pic{gap:8px}',
   // 右侧快捷键提示（菜单项 hint）：与 label 同一 flex 行，space-between 自动贴右
   '.dsh-pet-menu-hint{color:#9aa0a6;font-size:12px;flex:none;white-space:nowrap}',
-  '.dsh-pet-menu-arrow{color:#9aa0a6;font-size:12px;flex:none}',
-].join('');
+  '.dsh-pet-menu-arrow{color:#9aa0a6;font-size:12px;flex:none}'
+].join('')

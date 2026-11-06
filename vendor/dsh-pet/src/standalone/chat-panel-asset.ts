@@ -5,11 +5,11 @@
  * 缺产物时宁可显式报错，也不静默回一个空脚本让页面只剩空白。
  * @module dsh-pet/src/standalone/chat-panel-asset
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { PACKAGE_ROOT } from '../host/paths.ts';
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { PACKAGE_ROOT } from '../host/paths.ts'
 
-let cached: string | undefined;
+let cached: string | undefined
 
 /**
  * 读取对话面板脚本。
@@ -17,11 +17,11 @@ let cached: string | undefined;
  * @returns 打包后的脚本源码；未构建或文件不可读时为 undefined。
  */
 export function readChatPanelScript(): string | undefined {
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) return cached
   try {
-    cached = readFileSync(join(PACKAGE_ROOT, 'lib', 'chat-panel.js'), 'utf8');
-    return cached;
+    cached = readFileSync(join(PACKAGE_ROOT, 'lib', 'chat-panel.js'), 'utf8')
+    return cached
   } catch {
-    return undefined;
+    return undefined
   }
 }

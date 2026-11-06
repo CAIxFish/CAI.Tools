@@ -4,55 +4,55 @@
  * 写配置强制显式 `force` 布尔：严格 `=== true` 才拼 `?force=1`，绝不能让事件对象冒充真值绕过损坏预检。
  * @module dsh-pet/src/client/settings/config/http
  */
-import { ROUTE_PATH } from '../../../shared/constants.ts';
-import type { FontConfig, ModelSelection, Pet, PhysicsParams } from '../../../shared/types.ts';
-import type { ModelCatalogGroup } from '../picker/index.ts';
-import type { MergedConfig } from './read.ts';
+import { ROUTE_PATH } from '../../../shared/constants.ts'
+import type { FontConfig, ModelSelection, Pet, PhysicsParams } from '../../../shared/types.ts'
+import type { ModelCatalogGroup } from '../picker/index.ts'
+import type { MergedConfig } from './read.ts'
 
 /** 配置文件路径与存储位置清单；宿主按平台推导，反推不出 `profile` 时为空串。 */
 export interface ConfigMeta {
-  user: string;
-  default: string;
-  animations: string;
+  user: string
+  default: string
+  animations: string
   /** 用户表情包目录（加图不必改包）。 */
-  memes?: string;
+  memes?: string
   /** 待办数据文件（一份用户级数据，不分宠物）。 */
-  todos?: string;
+  todos?: string
   /** 统一日志文件；桌面版没控制台，排障只看它。 */
-  logs?: string;
+  logs?: string
   /** 插件落盘的全部位置（路径与是否已存在）。 */
-  storage?: Array<{ key: string; path: string; exists?: boolean }>;
+  storage?: Array<{ key: string; path: string; exists?: boolean }>
   /** 当前 profile 名（拼卸载命令用）。 */
-  profile?: string;
+  profile?: string
 }
 
 /** 保存要提交的全部字段；键名即宿主 `PUT /config` 的字段名。 */
 export interface SaveFields {
-  pets: readonly Pet[];
-  notificationsEnabled: boolean;
-  clickSoundEnabled: boolean;
-  whisperImageEnabled: boolean;
-  chatImageEnabled: boolean;
+  pets: readonly Pet[]
+  notificationsEnabled: boolean
+  clickSoundEnabled: boolean
+  whisperImageEnabled: boolean
+  chatImageEnabled: boolean
   /** 对话动作联动开关。 */
-  chatAnimationEnabled: boolean;
-  confineToScreen: boolean;
-  trayEnabled: boolean;
+  chatAnimationEnabled: boolean
+  confineToScreen: boolean
+  trayEnabled: boolean
   /** 语音播报总开关。 */
-  voiceEnabled: boolean;
+  voiceEnabled: boolean
   /** 语音音色 id（白名单内的四个之一）。 */
-  voiceName: string;
+  voiceName: string
   /** 播放音量系数：0–1 的小数，1 = 最大音量，0 = 静音。 */
-  voiceVolume: number;
+  voiceVolume: number
   /** 周期碎碎念要不要念出来。 */
-  voiceWhisperEnabled: boolean;
+  voiceWhisperEnabled: boolean
   /** 待办提醒要不要念出来。 */
-  voiceTodoEnabled: boolean;
-  physics: PhysicsParams;
-  whisperModel: ModelSelection;
-  chatModel: ModelSelection;
-  chatMemoryRounds: number;
-  chatImageLimit: number;
-  font: FontConfig;
+  voiceTodoEnabled: boolean
+  physics: PhysicsParams
+  whisperModel: ModelSelection
+  chatModel: ModelSelection
+  chatMemoryRounds: number
+  chatImageLimit: number
+  font: FontConfig
 }
 
 /** 保存结果：调用方按 `kind` 分支，不再猜 HTTP 细节。 */
@@ -60,7 +60,7 @@ export type SaveOutcome =
   | { kind: 'ok'; merged: MergedConfig }
   | { kind: 'corrupt'; userFile: string | null }
   | { kind: 'invalid' }
-  | { kind: 'error' };
+  | { kind: 'error' }
 
 /**
  * 把表单状态压成请求体。
@@ -88,8 +88,8 @@ export function buildSaveBody(fields: SaveFields): Record<string, unknown> {
     chatModel: fields.chatModel,
     chatMemoryRounds: fields.chatMemoryRounds,
     chatImageLimit: fields.chatImageLimit,
-    font: fields.font,
-  };
+    font: fields.font
+  }
 }
 
 /**
@@ -100,14 +100,14 @@ export function buildSaveBody(fields: SaveFields): Record<string, unknown> {
  */
 export async function loadConfig(signal?: AbortSignal): Promise<MergedConfig | null> {
   try {
-    const response = await fetch(ROUTE_PATH + '/config', signal === undefined ? {} : { signal });
-    if (!response.ok) return null;
-    const body = (await response.json()) as MergedConfig & { ok?: unknown };
+    const response = await fetch(ROUTE_PATH + '/config', signal === undefined ? {} : { signal })
+    if (!response.ok) return null
+    const body = (await response.json()) as MergedConfig & { ok?: unknown }
     // 业务失败也是 200：ok:false 不是成品配置，按读不到处理（否则会拿失败体去拍平）
-    if (body.ok === false) return null;
-    return body;
+    if (body.ok === false) return null
+    return body
   } catch {
-    return null;
+    return null
   }
 }
 
@@ -118,11 +118,11 @@ export async function loadConfig(signal?: AbortSignal): Promise<MergedConfig | n
  */
 export async function loadMeta(): Promise<ConfigMeta | null> {
   try {
-    const response = await fetch(ROUTE_PATH + '/config/meta');
-    if (!response.ok) return null;
-    return (await response.json()) as ConfigMeta;
+    const response = await fetch(ROUTE_PATH + '/config/meta')
+    if (!response.ok) return null
+    return (await response.json()) as ConfigMeta
   } catch {
-    return null;
+    return null
   }
 }
 
@@ -133,13 +133,13 @@ export async function loadMeta(): Promise<ConfigMeta | null> {
  */
 export async function loadModelCatalog(): Promise<ModelCatalogGroup[] | null> {
   try {
-    const response = await fetch(ROUTE_PATH + '/models');
-    if (!response.ok) return null;
-    const body = (await response.json()) as { providers?: unknown };
-    if (!body || !Array.isArray(body.providers)) return null;
-    return body.providers as ModelCatalogGroup[];
+    const response = await fetch(ROUTE_PATH + '/models')
+    if (!response.ok) return null
+    const body = (await response.json()) as { providers?: unknown }
+    if (!body || !Array.isArray(body.providers)) return null
+    return body.providers as ModelCatalogGroup[]
   } catch {
-    return null;
+    return null
   }
 }
 
@@ -150,31 +150,38 @@ export async function loadModelCatalog(): Promise<ModelCatalogGroup[] | null> {
  * @param force - 严格 `true` 才允许按白名单重建损坏文件（用户在损坏弹窗里确认过）。
  * @returns 保存结果；409 带出宿主给出的真实写入路径，供弹窗显示。
  */
-export async function saveConfig(body: Record<string, unknown>, force: boolean): Promise<SaveOutcome> {
+export async function saveConfig(
+  body: Record<string, unknown>,
+  force: boolean
+): Promise<SaveOutcome> {
   try {
     const response = await fetch(ROUTE_PATH + '/config' + (force === true ? '?force=1' : ''), {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+      body: JSON.stringify(body)
+    })
     // 接口统一 200 + 实体：失败看体里的 ok/reason，状态码只兜传输层故障。
     const payload = (await response.json().catch(() => null)) as {
-      ok?: unknown;
-      reason?: unknown;
-      userFile?: unknown;
-    } | null;
+      ok?: unknown
+      reason?: unknown
+      userFile?: unknown
+    } | null
     if (payload && payload.ok === false) {
       // 损坏预检拦下：白名单重建会把文件里剩下的内容整份丢掉，必须让用户决定。
       if (payload.reason === 'user-config-unparsable') {
-        return { kind: 'corrupt', userFile: typeof payload.userFile === 'string' ? payload.userFile : null };
+        return {
+          kind: 'corrupt',
+          userFile: typeof payload.userFile === 'string' ? payload.userFile : null
+        }
       }
-      if (payload.reason === 'bad-request' || payload.reason === 'invalid-json') return { kind: 'invalid' };
-      return { kind: 'error' };
+      if (payload.reason === 'bad-request' || payload.reason === 'invalid-json')
+        return { kind: 'invalid' }
+      return { kind: 'error' }
     }
-    if (!response.ok) return { kind: 'error' };
-    return { kind: 'ok', merged: payload as MergedConfig };
+    if (!response.ok) return { kind: 'error' }
+    return { kind: 'ok', merged: payload as MergedConfig }
   } catch {
-    return { kind: 'error' };
+    return { kind: 'error' }
   }
 }
 
@@ -185,11 +192,11 @@ export async function saveConfig(body: Record<string, unknown>, force: boolean):
  */
 export async function syncConfig(): Promise<MergedConfig | null> {
   try {
-    const response = await fetch(ROUTE_PATH + '/config', { method: 'POST' });
-    if (!response.ok) return null;
-    return (await response.json()) as MergedConfig;
+    const response = await fetch(ROUTE_PATH + '/config', { method: 'POST' })
+    if (!response.ok) return null
+    return (await response.json()) as MergedConfig
   } catch {
-    return null;
+    return null
   }
 }
 
@@ -197,7 +204,7 @@ export async function syncConfig(): Promise<MergedConfig | null> {
 export type PetLayerOutcome =
   | { readonly kind: 'ok'; readonly merged: MergedConfig }
   | { readonly kind: 'invalid'; readonly message: string }
-  | { readonly kind: 'error' };
+  | { readonly kind: 'error' }
 
 /**
  * 把某个种类的全部实例写回它自己的配置文件。
@@ -211,23 +218,26 @@ export async function savePetLayer(entry: string, pets: readonly Pet[]): Promise
     const response = await fetch(ROUTE_PATH + '/pet-config', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ entry, pets }),
-    });
+      body: JSON.stringify({ entry, pets })
+    })
     const payload = (await response.json().catch(() => null)) as {
-      ok?: unknown;
-      reason?: unknown;
-      message?: unknown;
-    } | null;
+      ok?: unknown
+      reason?: unknown
+      message?: unknown
+    } | null
     if (payload && payload.ok === false) {
       // 参数类失败就地显示宿主文案（例如 id 与其它种类冲突），其余归为传输或写盘故障。
       if (payload.reason === 'bad-request' || payload.reason === 'unknown-entry') {
-        return { kind: 'invalid', message: typeof payload.message === 'string' ? payload.message : '' };
+        return {
+          kind: 'invalid',
+          message: typeof payload.message === 'string' ? payload.message : ''
+        }
       }
-      return { kind: 'error' };
+      return { kind: 'error' }
     }
-    if (!response.ok) return { kind: 'error' };
-    return { kind: 'ok', merged: payload as MergedConfig };
+    if (!response.ok) return { kind: 'error' }
+    return { kind: 'ok', merged: payload as MergedConfig }
   } catch {
-    return { kind: 'error' };
+    return { kind: 'error' }
   }
 }

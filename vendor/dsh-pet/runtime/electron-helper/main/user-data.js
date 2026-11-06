@@ -1,16 +1,16 @@
-'use strict';
+'use strict'
 /**
  * userData 目录决策：原目录不可写时退回到 $DSH_HOME 下的自有 profile。
  *
  * 只算路径与可写性，不碰 Electron；可写性必须实际写文件验证——
  * Windows 上 fs.access 只反映只读属性、不校验 ACL，受限令牌下会假阳性。
  */
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
 
 /** 可写性探测用的临时文件名；写完立即删除。 */
-const PROBE_NAME = '.dsh-pet-write-probe';
+const PROBE_NAME = '.dsh-pet-write-probe'
 
 /**
  * DSH 主目录：DSH_HOME 优先，未设回落到 ~/.dsh（与宿主 dshHomeDir 同口径）。
@@ -20,7 +20,7 @@ const PROBE_NAME = '.dsh-pet-write-probe';
  * @returns {string} 绝对路径。
  */
 function dshHomeDir(env = process.env, home = os.homedir()) {
-  return env.DSH_HOME || path.join(home, '.dsh');
+  return env.DSH_HOME || path.join(home, '.dsh')
 }
 
 /**
@@ -32,13 +32,13 @@ function dshHomeDir(env = process.env, home = os.homedir()) {
  */
 function tryPrepareDir(dir, fileSystem) {
   try {
-    fileSystem.mkdirSync(dir, { recursive: true });
-    const probe = path.join(dir, PROBE_NAME);
-    fileSystem.writeFileSync(probe, '');
-    fileSystem.unlinkSync(probe);
-    return { ok: true, error: null };
+    fileSystem.mkdirSync(dir, { recursive: true })
+    const probe = path.join(dir, PROBE_NAME)
+    fileSystem.writeFileSync(probe, '')
+    fileSystem.unlinkSync(probe)
+    return { ok: true, error: null }
   } catch (error) {
-    return { ok: false, error };
+    return { ok: false, error }
   }
 }
 
@@ -50,7 +50,7 @@ function tryPrepareDir(dir, fileSystem) {
  * @returns {boolean} 三步都成功才为 true。
  */
 function isWritableDir(dir, deps = {}) {
-  return tryPrepareDir(dir, deps.fs || fs).ok;
+  return tryPrepareDir(dir, deps.fs || fs).ok
 }
 
 /**
@@ -64,13 +64,17 @@ function isWritableDir(dir, deps = {}) {
  * @returns {{ dir: string, fallback: boolean, error: Error | null }} 最终目录、是否回退、回退失败原因。
  */
 function resolveUserDataDir(input) {
-  const fileSystem = input.fs || fs;
-  const primary = tryPrepareDir(input.currentDir, fileSystem);
-  if (primary.ok) return { dir: input.currentDir, fallback: false, error: null };
-  const fallbackDir = path.join(input.dshHome, 'dsh-pet', input.appMode ? 'app-profile' : 'electron-profile');
-  const fallback = tryPrepareDir(fallbackDir, fileSystem);
-  if (fallback.ok) return { dir: fallbackDir, fallback: true, error: null };
-  return { dir: input.currentDir, fallback: false, error: fallback.error };
+  const fileSystem = input.fs || fs
+  const primary = tryPrepareDir(input.currentDir, fileSystem)
+  if (primary.ok) return { dir: input.currentDir, fallback: false, error: null }
+  const fallbackDir = path.join(
+    input.dshHome,
+    'dsh-pet',
+    input.appMode ? 'app-profile' : 'electron-profile'
+  )
+  const fallback = tryPrepareDir(fallbackDir, fileSystem)
+  if (fallback.ok) return { dir: fallbackDir, fallback: true, error: null }
+  return { dir: input.currentDir, fallback: false, error: fallback.error }
 }
 
-module.exports = { dshHomeDir, isWritableDir, resolveUserDataDir };
+module.exports = { dshHomeDir, isWritableDir, resolveUserDataDir }

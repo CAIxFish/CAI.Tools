@@ -8,20 +8,20 @@
 
 /** 判据只读这几个字段，测试可以用普通对象代替 KeyboardEvent。 */
 export interface HotkeyEvent {
-  readonly key: string;
-  readonly ctrlKey: boolean;
-  readonly metaKey: boolean;
-  readonly altKey: boolean;
-  readonly target: EventTarget | null;
+  readonly key: string
+  readonly ctrlKey: boolean
+  readonly metaKey: boolean
+  readonly altKey: boolean
+  readonly target: EventTarget | null
 }
 
 /** 这些地方按键属于打字，不能抢：输入框、文本域、下拉、contenteditable。 */
 export function isTypingTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  if (!el || typeof el.tagName !== 'string') return false;
-  const tag = el.tagName.toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
-  return el.isContentEditable === true;
+  const el = target as HTMLElement | null
+  if (!el || typeof el.tagName !== 'string') return false
+  const tag = el.tagName.toLowerCase()
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return true
+  return el.isContentEditable === true
 }
 
 /**
@@ -32,7 +32,7 @@ export function isTypingTarget(target: EventTarget | null): boolean {
  * @returns 键名匹配（大小写不敏感）、不带 Ctrl/Meta/Alt，且焦点不在可编辑元素上时为 true。
  */
 export function isBareKey(e: HotkeyEvent, key: string): boolean {
-  if (e.ctrlKey || e.metaKey || e.altKey) return false;
-  if (String(e.key).toLowerCase() !== key) return false;
-  return !isTypingTarget(e.target);
+  if (e.ctrlKey || e.metaKey || e.altKey) return false
+  if (String(e.key).toLowerCase() !== key) return false
+  return !isTypingTarget(e.target)
 }

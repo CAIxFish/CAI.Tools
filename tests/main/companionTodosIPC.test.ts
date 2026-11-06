@@ -94,10 +94,15 @@ describe('伙伴待办 IPC', () => {
     ).resolves.toEqual({ id: 'x' })
     expect(mocks.create).toHaveBeenCalledWith({ text: '准备报告', dueAt: null })
     await expect(
-      mocks.handlers.get('companion-todos:update')!(event, 'x', { done: true }, {
-        text: '  原有任务  ',
-        dueAt: 1735689600000
-      })
+      mocks.handlers.get('companion-todos:update')!(
+        event,
+        'x',
+        { done: true },
+        {
+          text: '  原有任务  ',
+          dueAt: 1735689600000
+        }
+      )
     ).resolves.toEqual({ id: 'x', done: true })
     expect(mocks.update).toHaveBeenCalledWith('x', {
       done: true,
@@ -153,10 +158,15 @@ describe('伙伴待办 IPC', () => {
       message: '待办已发生变化，请刷新后重试。'
     })
     await expect(
-      mocks.handlers.get('companion-todos:update')!(event, 'x', { text: '新内容' }, {
-        text: '旧内容',
-        dueAt: null
-      })
+      mocks.handlers.get('companion-todos:update')!(
+        event,
+        'x',
+        { text: '新内容' },
+        {
+          text: '旧内容',
+          dueAt: null
+        }
+      )
     ).rejects.toThrow('待办已发生变化，请刷新后重试。')
     expect(mocks.update).toHaveBeenCalledOnce()
     expect(mocks.update).toHaveBeenCalledWith('x', {

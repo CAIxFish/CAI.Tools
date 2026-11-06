@@ -1,7 +1,7 @@
 /**
  * 设置页法语文案；键集与 zh 完全一致。
  */
-import type { Key } from './zh.ts';
+import type { Key } from './zh.ts'
 
 export const fr: Record<Key, string> = {
   nav: 'Configuration des compagnons',
@@ -21,7 +21,8 @@ export const fr: Record<Key, string> = {
   globalTitle: 'Interrupteurs globaux',
   globalHint:
     "Partagés par tous les compagnons (un pet pack peut les remplacer dans son propre fichier de type). Ces interrupteurs ne modifient que l'état local et sont écrits dans la configuration utilisateur lors de l'enregistrement (jamais immédiatement) ; les notifications système sont relues juste après l'enregistrement, sans rafraîchir la page.",
-  cornerHint: "Le coin de l'écran auquel le compagnon se colle (par zone de travail de chaque écran en mode bureau).",
+  cornerHint:
+    "Le coin de l'écran auquel le compagnon se colle (par zone de travail de chaque écran en mode bureau).",
   marginXHint: "Distance horizontale au coin choisi (px) ; n'importe quel nombre.",
   marginYHint: "Distance verticale au coin choisi (px) ; n'importe quel nombre.",
   // 「/」命令菜单的行标题（图标由 app.ts 经 command-faces.ts 补上）。
@@ -33,7 +34,8 @@ export const fr: Record<Key, string> = {
   'shortcut.hear': 'Saisie vocale',
   'shortcut.capture': 'Capture d’écran vers le chat',
   shortcutCardTitle: 'Raccourcis',
-  shortcutCardHint: 'Deux groupes une fois déployé : raccourcis du compagnon et raccourcis globaux.',
+  shortcutCardHint:
+    'Deux groupes une fois déployé : raccourcis du compagnon et raccourcis globaux.',
   shortcutRowChat: 'Ouvrir le chat',
   shortcutRowHold: 'Maintenir pour parler',
   shortcutRowHear: 'Saisie vocale',
@@ -57,7 +59,8 @@ export const fr: Record<Key, string> = {
   cancel: 'Annuler',
   ok: 'Compris',
   atLeastOne: 'Gardez au moins un compagnon.',
-  emptyPets: "Aucun compagnon pour l'instant — cliquez sur « Ajouter un compagnon » pour en créer un.",
+  emptyPets:
+    "Aucun compagnon pour l'instant — cliquez sur « Ajouter un compagnon » pour en créer un.",
   sizeLabel: 'Taille (largeur px)',
   sizeHint: 'La hauteur est automatique = largeur × 9/16.',
   sizePercentLabel: 'Largeur d’écran max (%)',
@@ -71,7 +74,8 @@ export const fr: Record<Key, string> = {
     "Ne concerne que ce compagnon. Laissez vide pour suivre le persona de l'entrée — le texte grisé dans le champ est exactement celui-ci. Le system réellement envoyé au modèle = ce texte + la ligne « votre nom est <nom> » ajoutée automatiquement + le contexte temporel courant ; ne répétez donc ni le nom ni la date ici.",
   personaCount: '{n} caractères',
   balanceEnabled: 'Fonction solde',
-  balanceEnabledHint: "Une fois activée, ce compagnon joue l'animation de solde et affiche la bulle de solde.",
+  balanceEnabledHint:
+    "Une fois activée, ce compagnon joue l'animation de solde et affiche la bulle de solde.",
   whisperEnabled: 'Murmures',
   whisperEnabledHint:
     "Une fois activé, ce compagnon génère périodiquement une phrase via l'IA et joue l'animation de murmure (persona = le champ ci-dessous ; vide = celui de l'entrée).",
@@ -120,12 +124,14 @@ export const fr: Record<Key, string> = {
   loadError: 'Échec du chargement de la configuration',
   saveError:
     "Échec de l'enregistrement de la configuration. Vérifiez la connexion au serveur, les droits d'écriture du dossier de configuration et le journal du serveur.",
-  saveInvalid: "Échec de l'enregistrement : configuration invalide. Vérifiez les valeurs et réessayez.",
+  saveInvalid:
+    "Échec de l'enregistrement : configuration invalide. Vérifiez les valeurs et réessayez.",
   syncError:
     "Échec de la synchronisation. Vérifiez la connexion au serveur et les droits d'écriture du dossier de configuration.",
   loading: 'Chargement de la configuration…',
   retry: 'Réessayer',
-  invalid: "Vérifiez votre saisie : la taille doit être positive ; les marges peuvent être n'importe quel nombre.",
+  invalid:
+    "Vérifiez votre saisie : la taille doit être positive ; les marges peuvent être n'importe quel nombre.",
   busy: 'Enregistrement…',
   extraPetsHint:
     "{n} autre(s) type(s) proviennent de fichiers du dossier pet/ (<nom>-config.json + <nom>-animation/) ; basculez dessus dans la ligne « Types » ci-dessus. L'enregistrement écrit dans la configuration propre à chaque pack, jamais dans main-config.jsonc.",
@@ -191,7 +197,8 @@ export const fr: Record<Key, string> = {
   'physics.throwPowerHint':
     '> 0, multiplicateur global du suivi ressort et de la vitesse de lancer (1 = valeur par défaut ; plus haut = suivi plus ferme et lancers plus violents)',
   physicsCeilingBounce: 'Rebond au plafond',
-  physicsCeilingBounceHint: "Désactivé, un lancer peut sortir par le haut de l'écran (la gravité le ramène)",
+  physicsCeilingBounceHint:
+    "Désactivé, un lancer peut sortir par le haut de l'écran (la gravité le ramène)",
   physicsPetCollision: 'Collisions entre compagnons',
   physicsPetCollisionHint:
     'Un compagnon en vol rebondit sur les autres en conservant la quantité de mouvement (masse ∝ taille²)',
@@ -253,7 +260,8 @@ export const fr: Record<Key, string> = {
   chatImageLimit: "Limite d'images de discussion",
   chatImageLimitHint:
     'Nombre maximal de mèmes proposés au modèle pendant la discussion (« N premiers » = les N premières entrées de la configuration ; déplacez en tête celles que vous voulez voir partir en priorité). Toute la liste est jointe à chaque message et les tokens croissent linéairement avec le nombre, donc une longue liste coûte cher ; la limiter aux N premières restreint le choix du modèle à celles-là. 0 = aucune limite (tout envoyer). Valeur intégrée par défaut : 10. Valeur globale par défaut, partagée par tous les compagnons (un pet pack peut la remplacer dans son propre fichier de type). Discussion uniquement — un murmure ne porte que le mème tiré.',
-  invalidChatImageLimit: "Vérifiez la limite d'images de discussion : il faut un nombre ≥ 0 (0 = aucune limite).",
+  invalidChatImageLimit:
+    "Vérifiez la limite d'images de discussion : il faut un nombre ≥ 0 (0 = aucune limite).",
   notifyTest: 'Tester la notification',
   notifyTestOk: 'Notification de test envoyée — regardez en bas à droite de votre bureau.',
   notifyDenyUnsupported:
@@ -284,5 +292,5 @@ export const fr: Record<Key, string> = {
     '2. Retirez le plugin lui-même (dans un terminal ; il est aussi retiré de la couche bundle du profil) :',
   uninstallStep3:
     '3. Supprimez les emplacements ci-dessus selon vos besoins : les caches sont sans risque ; supprimer les « données utilisateur du plugin » fait perdre la configuration et la mémoire de discussion (sauvegardez main-config.jsonc si vous voulez le garder).',
-  uninstallCmd: 'dsh plugin --profile {profile} remove dsh-pet',
-};
+  uninstallCmd: 'dsh plugin --profile {profile} remove dsh-pet'
+}

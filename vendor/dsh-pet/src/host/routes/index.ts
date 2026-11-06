@@ -6,24 +6,24 @@
  * 不解析 URL、不判断业务：`rest` 由调用方切好，处理器各自定义匹配条件。
  * @module dsh-pet/src/host/routes/index
  */
-import type { RouteResult } from '../http.ts';
-import { handleAssetsRoutes } from './assets.ts';
-import { handleAttachmentRoutes } from './attachment.ts';
-import { handleAvatarRoutes } from './avatar.ts';
-import { handleBalanceRoutes } from './balance.ts';
-import { handleChatRoutes } from './chat.ts';
-import { handleConfigRoutes } from './config/index.ts';
-import { handleDesktopRoutes } from './desktop.ts';
-import { handleInteractionRoutes } from './interaction.ts';
-import { handleMenuRoutes } from './menu.ts';
-import { handleMotionRoutes } from './motion.ts';
-import { handlePlaybackRoutes } from './playback.ts';
-import { handleSessionRoutes } from './session.ts';
-import { handleStateRoutes } from './state.ts';
-import { handleSleepRoutes } from './sleep.ts';
-import { handleTodoRoutes } from './todos.ts';
-import { handleVoiceRoutes } from './voice.ts';
-import type { PetRouteDeps, RouteHandler } from './types.ts';
+import type { RouteResult } from '../http.ts'
+import { handleAssetsRoutes } from './assets.ts'
+import { handleAttachmentRoutes } from './attachment.ts'
+import { handleAvatarRoutes } from './avatar.ts'
+import { handleBalanceRoutes } from './balance.ts'
+import { handleChatRoutes } from './chat.ts'
+import { handleConfigRoutes } from './config/index.ts'
+import { handleDesktopRoutes } from './desktop.ts'
+import { handleInteractionRoutes } from './interaction.ts'
+import { handleMenuRoutes } from './menu.ts'
+import { handleMotionRoutes } from './motion.ts'
+import { handlePlaybackRoutes } from './playback.ts'
+import { handleSessionRoutes } from './session.ts'
+import { handleStateRoutes } from './state.ts'
+import { handleSleepRoutes } from './sleep.ts'
+import { handleTodoRoutes } from './todos.ts'
+import { handleVoiceRoutes } from './voice.ts'
+import type { PetRouteDeps, RouteHandler } from './types.ts'
 
 /** 处理器顺序：越靠前越先匹配；素材兜底必须在末尾。 */
 const HANDLERS: readonly RouteHandler[] = [
@@ -42,8 +42,8 @@ const HANDLERS: readonly RouteHandler[] = [
   handleTodoRoutes,
   handleVoiceRoutes,
   handleAvatarRoutes,
-  handleAssetsRoutes,
-];
+  handleAssetsRoutes
+]
 
 /**
  * 睡觉期间要拒绝的端点：只列「打扰类」。
@@ -53,8 +53,8 @@ const HANDLERS: readonly RouteHandler[] = [
  * 不会造成「宠物叫不醒」。
  */
 function sleepGated(rest: string, method: string): boolean {
-  if (rest === 'chat') return method === 'POST';
-  if (rest === 'todos') return method === 'POST' || method === 'DELETE';
+  if (rest === 'chat') return method === 'POST'
+  if (rest === 'todos') return method === 'POST' || method === 'DELETE'
   return (
     rest === 'anim' ||
     rest === 'whisper' ||
@@ -63,7 +63,7 @@ function sleepGated(rest: string, method: string): boolean {
     rest === 'bubble/clear' ||
     rest === 'menu/click' ||
     rest === 'voice'
-  );
+  )
 }
 
 /**
@@ -72,23 +72,29 @@ function sleepGated(rest: string, method: string): boolean {
  * @returns 接收 URL/rest/方法/请求体/断开信号并给出应答的函数。
  */
 export function createPetRouter(
-  deps: PetRouteDeps,
-): (url: URL, rest: string, method: string, body?: string, signal?: AbortSignal) => Promise<RouteResult> {
+  deps: PetRouteDeps
+): (
+  url: URL,
+  rest: string,
+  method: string,
+  body?: string,
+  signal?: AbortSignal
+) => Promise<RouteResult> {
   return async (url, rest, method, body, signal) => {
     // 睡觉闸门放在分发之前：各领域处理器完全不用知道「睡觉」这回事，也不会漏掉某一处。
     // 只挡带 ?pet= 的请求（/todos 的清单是全局的，没有归属宠物就不拦）。
     if (sleepGated(rest, method)) {
-      const petId = String(url.searchParams.get('pet') ?? '').trim();
+      const petId = String(url.searchParams.get('pet') ?? '').trim()
       if (petId) {
-        const blocked = deps.sleepBlocked(petId, url.searchParams);
-        if (blocked) return blocked;
+        const blocked = deps.sleepBlocked(petId, url.searchParams)
+        if (blocked) return blocked
       }
     }
     for (const handle of HANDLERS) {
-      const result = await handle(deps, { url, rest, method, body, signal });
-      if (result !== undefined) return result;
+      const result = await handle(deps, { url, rest, method, body, signal })
+      if (result !== undefined) return result
     }
     // 素材处理器总会给出应答，这条只在新增领域处理器漏掉兜底时才会走到。
-    return { kind: 'text', status: 404, body: 'dsh-pet: not found' };
-  };
+    return { kind: 'text', status: 404, body: 'dsh-pet: not found' }
+  }
 }

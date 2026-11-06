@@ -52,4 +52,4 @@ export const settingsPage = `<!doctype html>
 </div>
 </main>
 <noscript>需要启用 JavaScript 才能保存设置。请从桌宠右键菜单打开本页。</noscript>
-</body></html>`;
+</body></html>`

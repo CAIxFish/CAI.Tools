@@ -1,7 +1,7 @@
 /**
  * 设置页西班牙语文案；键集与 zh 完全一致。
  */
-import type { Key } from './zh.ts';
+import type { Key } from './zh.ts'
 
 export const es: Record<Key, string> = {
   nav: 'Configuración de mascotas',
@@ -72,7 +72,8 @@ export const es: Record<Key, string> = {
     'Solo afecta a esta mascota. Déjalo vacío para seguir la persona de la entrada: el texto gris del cuadro es exactamente ese contenido. El system que se envía al modelo = este texto + una línea añadida con "tu nombre es <nombre>" + el contexto de la hora actual, así que no repitas aquí el nombre ni la fecha.',
   personaCount: '{n} caracteres',
   balanceEnabled: 'Saldo',
-  balanceEnabledHint: 'Cuando está activado, esta mascota reproduce animaciones de saldo y muestra el globo de saldo.',
+  balanceEnabledHint:
+    'Cuando está activado, esta mascota reproduce animaciones de saldo y muestra el globo de saldo.',
   whisperEnabled: 'Susurros',
   whisperEnabledHint:
     'Cuando está activado, esta mascota genera periódicamente una frase con IA y reproduce la animación de susurro (la persona está en el campo de abajo; vacío sigue la entrada).',
@@ -122,12 +123,14 @@ export const es: Record<Key, string> = {
   loadError: 'No se pudo cargar la configuración',
   saveError:
     'No se pudo guardar la configuración. Revisa la conexión con el servidor, los permisos de escritura del directorio de configuración y el registro del servidor.',
-  saveInvalid: 'No se pudo guardar la configuración: el contenido no es válido. Revísalo e inténtalo de nuevo.',
+  saveInvalid:
+    'No se pudo guardar la configuración: el contenido no es válido. Revísalo e inténtalo de nuevo.',
   syncError:
     'No se pudo sincronizar la configuración. Revisa la conexión con el servidor y los permisos de escritura del directorio de configuración.',
   loading: 'Cargando configuración…',
   retry: 'Reintentar',
-  invalid: 'Revisa los datos: el tamaño debe ser positivo; los márgenes pueden ser cualquier número.',
+  invalid:
+    'Revisa los datos: el tamaño debe ser positivo; los márgenes pueden ser cualquier número.',
   busy: 'Guardando…',
   extraPetsHint:
     'Otras {n} variantes provienen de archivos del directorio pet/ (<nombre>-config.json + <nombre>-animation/). Cambia a ellas en la fila Tipos de arriba; Guardar escribe en la configuración de cada pack, nunca en main-config.jsonc.',
@@ -181,7 +184,8 @@ export const es: Record<Key, string> = {
   mobileHint:
     'Solo tienen sentido en el navegador del móvil: la vibración necesita motor, los dos interruptores de movimiento necesitan sensores de inclinación/aceleración, y los sensores exigen HTTPS o localhost.',
   'physics.gravity': 'Gravedad',
-  'physics.gravityHint': 'px/s²: cuanto mayor, más rápido cae; 0 = sin gravedad (vuela en línea recta para siempre)',
+  'physics.gravityHint':
+    'px/s²: cuanto mayor, más rápido cae; 0 = sin gravedad (vuela en línea recta para siempre)',
   'physics.restitution': 'Rebote',
   'physics.restitutionHint':
     '0–1, velocidad que se conserva al rebotar en una pared o el suelo (1 = completamente elástico, 0 = se detiene en seco)',
@@ -195,7 +199,8 @@ export const es: Record<Key, string> = {
   physicsCeilingBounceHint:
     'Desactívalo para que un lanzamiento pueda salir por la parte superior de la pantalla (la gravedad sigue tirando de él hacia abajo)',
   physicsPetCollision: 'Colisiones entre mascotas',
-  physicsPetCollisionHint: 'Una mascota en vuelo rebota contra las demás conservando el momento (masa ∝ tamaño²)',
+  physicsPetCollisionHint:
+    'Una mascota en vuelo rebota contra las demás conservando el momento (masa ∝ tamaño²)',
   physicsHaptic: 'Vibración al chocar',
   physicsHapticHint:
     'Una vibración por impacto (paredes, suelo, techo, otras mascotas). Funciona en Chrome/Edge; no en iOS ni en navegadores WebView como Via. El modo No molestar la bloquea.',
@@ -254,10 +259,12 @@ export const es: Record<Key, string> = {
   chatImageLimit: 'Límite de imágenes en el chat',
   chatImageLimitHint:
     'Cuántos memes como máximo se listan al modelo durante el chat ("los primeros N" = los N que escribiste primero en la configuración; mueve al frente los que quieras enviar). Esa lista completa se adjunta a cada mensaje y los tokens crecen de forma lineal con la cantidad, así que una lista larga es puro gasto; limitarla a los primeros N hace que el modelo elija solo entre esos. 0 = sin límite (enviar todo). Valor integrado predeterminado: 10. Valor predeterminado global, compartido por todas las mascotas (un pet pack puede sobrescribirlo en el archivo de su propio tipo). Solo afecta a la selección de imágenes del chat: un susurro lleva solo el meme que sacó.',
-  invalidChatImageLimit: 'Revisa el límite de imágenes del chat: debe ser un número ≥ 0 (0 = sin límite).',
+  invalidChatImageLimit:
+    'Revisa el límite de imágenes del chat: debe ser un número ≥ 0 (0 = sin límite).',
   notifyTest: 'Probar notificación',
   notifyTestOk: 'Notificación de prueba enviada; mírala abajo a la derecha del escritorio.',
-  notifyDenyUnsupported: 'Este entorno no admite notificaciones del sistema (no hay API Notification).',
+  notifyDenyUnsupported:
+    'Este entorno no admite notificaciones del sistema (no hay API Notification).',
   notifyDenyBlocked: 'El navegador tiene bloqueado el permiso de notificaciones.',
   notifyDenyRejected: 'Elegiste «Bloquear» en el aviso de permiso.',
   notifyDenyError: 'Error al solicitar permiso',
@@ -274,7 +281,8 @@ export const es: Record<Key, string> = {
     'Caché de las ventanas de mascotas de escritorio y caché de escala del monitor principal (se puede borrar, se reconstruye automáticamente)',
   'storage.electronCache':
     'Caché de descarga del instalador de Electron (se puede borrar, se vuelve a descargar cuando haga falta)',
-  'storage.package': 'El plugin en sí (lo gestiona DSH: quítalo con el comando de abajo en vez de borrarlo a mano)',
+  'storage.package':
+    'El plugin en sí (lo gestiona DSH: quítalo con el comando de abajo en vez de borrarlo a mano)',
   storageMissing: ' (aún no se ha creado)',
   uninstallTitle: 'Cómo desinstalar',
   uninstallStep1:
@@ -283,5 +291,5 @@ export const es: Record<Key, string> = {
     '2. Quita el plugin en sí (ejecútalo en la terminal; también lo elimina de la capa de bundles del perfil):',
   uninstallStep3:
     '3. Borra las ubicaciones de arriba según necesites: las cachés no hacen daño; borrar los «datos de usuario del plugin» pierde la configuración y la memoria del chat (haz una copia de main-config.jsonc si quieres conservarla).',
-  uninstallCmd: 'dsh plugin --profile {profile} remove dsh-pet',
-};
+  uninstallCmd: 'dsh plugin --profile {profile} remove dsh-pet'
+}

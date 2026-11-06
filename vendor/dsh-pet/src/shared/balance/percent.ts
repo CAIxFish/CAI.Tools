@@ -7,8 +7,8 @@
  * @module dsh-pet/src/shared/balance/percent
  */
 
-import { HANDLERS } from './handlers/index.ts';
-import type { BalanceView } from './types.ts';
+import { HANDLERS } from './handlers/index.ts'
+import type { BalanceView } from './types.ts'
 
 /**
  * 取已用百分比（0 = 未消耗，100 = 耗尽）；给不出百分比语义的形态返回 undefined，不替服务商猜一个。
@@ -17,7 +17,7 @@ import type { BalanceView } from './types.ts';
  * points 按同一单位内的比值折算。
  */
 export function balancePercent(v: BalanceView): number | undefined {
-  return HANDLERS[v.shape].percent(v);
+  return HANDLERS[v.shape].percent(v)
 }
 
 /**
@@ -26,7 +26,7 @@ export function balancePercent(v: BalanceView): number | undefined {
  * 索引与成品配置里的余额档位动画一一对应。
  */
 export function balanceEventIndex(p: number): number {
-  if (p === 100) return 5;
-  const i = Math.floor(p / 20);
-  return i < 5 ? i : 4;
+  if (p === 100) return 5
+  const i = Math.floor(p / 20)
+  return i < 5 ? i : 4
 }

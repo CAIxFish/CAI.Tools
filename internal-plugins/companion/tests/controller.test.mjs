@@ -237,9 +237,13 @@ test('editing only the due time does not write unchanged text', async () => {
   }
   const controller = createTodoController(api, () => {})
   await controller.load()
-  assert.equal(await controller.edit('one', '原始待办', '2026-12-03T14:25', true, {
-    text: '原始待办', dueAt: null
-  }), true)
+  assert.equal(
+    await controller.edit('one', '原始待办', '2026-12-03T14:25', true, {
+      text: '原始待办',
+      dueAt: null
+    }),
+    true
+  )
   assert.deepEqual(savedPatch, { dueAt: new Date('2026-12-03T14:25').getTime() })
 })
 
@@ -250,7 +254,9 @@ test('refresh failure after a completed write does not report that the write fai
   api.create = async (input) => {
     const item = { ...input, id: 'two', done: false }
     controller.applySnapshot([item])
-    api.list = async () => { throw new Error('offline') }
+    api.list = async () => {
+      throw new Error('offline')
+    }
     return item
   }
   assert.equal(await controller.create('已保存', ''), true)

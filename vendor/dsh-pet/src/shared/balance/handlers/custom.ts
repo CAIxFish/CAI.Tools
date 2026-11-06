@@ -7,8 +7,8 @@
  * @module dsh-pet/src/shared/balance/handlers/custom
  */
 
-import type { BalanceBubbleRow } from '../types.ts';
-import type { ShapeHandler } from './shape.ts';
+import type { BalanceBubbleRow } from '../types.ts'
+import type { ShapeHandler } from './shape.ts'
 
 /** custom 形态的展示规则：只有百分比与节点树有值，行数据一律为空。 */
 export const customHandler: ShapeHandler = {
@@ -17,5 +17,5 @@ export const customHandler: ShapeHandler = {
   /** 行数据是内置形态的展示语言，custom 不参与，返回空数组兜底而不是错乱的行 */
   rows: (): BalanceBubbleRow[] => [],
   detail: (): BalanceBubbleRow[] => [],
-  views: (v) => v.custom?.views,
-};
+  views: (v) => v.custom?.views
+}

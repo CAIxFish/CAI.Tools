@@ -7,17 +7,17 @@
  * @module dsh-pet/runtime/electron-helper/topmost-watchdog
  */
 
-'use strict';
+'use strict'
 
 /** 看门狗节拍（ms）：多久做一次判定。判定本身不碰窗口，只决定这一拍要不要重钉 */
-const TOPMOST_WATCHDOG_TICK_MS = 1000;
+const TOPMOST_WATCHDOG_TICK_MS = 1000
 
 /** 重新置顶的最小间隔（ms）：真正的 SetWindowPos 至多这么频繁（避开与别的置顶窗抢带） */
-const TOPMOST_REASSERT_MS = 5000;
+const TOPMOST_REASSERT_MS = 5000
 
 /** macOS 使用普通悬浮层，为更高层级的截图窗口让位；其它平台保持原行为 */
 function topmostLevel(platform) {
-  return platform === 'darwin' ? 'floating' : 'screen-saver';
+  return platform === 'darwin' ? 'floating' : 'screen-saver'
 }
 
 /**
@@ -26,7 +26,7 @@ function topmostLevel(platform) {
  * 关闭后定时器仍按节拍空转（每秒一次纯判定，开销可忽略），因为源码守卫测试锚在
  * `topmostTimer = setInterval(...)` 上。
  */
-const TOPMOST_WATCHDOG_ENABLED = false;
+const TOPMOST_WATCHDOG_ENABLED = false
 
 /**
  * 这一拍要不要重新置顶。
@@ -39,12 +39,12 @@ const TOPMOST_WATCHDOG_ENABLED = false;
  * @returns 是否重钉。
  */
 function shouldReassertTopmost(state, enabled = true) {
-  if (!enabled) return false;
-  const { nowMs, lastAssertMs, destroyed, visible, paused } = state || {};
-  if (destroyed || !visible || paused) return false;
-  const elapsed = nowMs - lastAssertMs;
+  if (!enabled) return false
+  const { nowMs, lastAssertMs, destroyed, visible, paused } = state || {}
+  if (destroyed || !visible || paused) return false
+  const elapsed = nowMs - lastAssertMs
   // 只有「时间正常流逝且还没到点」才不钉；时钟回拨/时间戳异常一律按到点处理（重钉无副作用）
-  return !(elapsed >= 0 && elapsed < TOPMOST_REASSERT_MS);
+  return !(elapsed >= 0 && elapsed < TOPMOST_REASSERT_MS)
 }
 
 module.exports = {
@@ -52,5 +52,5 @@ module.exports = {
   TOPMOST_REASSERT_MS,
   TOPMOST_WATCHDOG_ENABLED,
   shouldReassertTopmost,
-  topmostLevel,
-};
+  topmostLevel
+}

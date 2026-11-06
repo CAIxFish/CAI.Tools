@@ -8,41 +8,41 @@
  * @module dsh-pet/src/host/storage-paths
  */
 
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 
 /** 桌面端 Electron userData 目录名（= main.js 的 app.setName 入参）。 */
-export const DESKTOP_APP_NAME = 'dsh-pet-electron-helper';
+export const DESKTOP_APP_NAME = 'dsh-pet-electron-helper'
 
 /** Electron 下载缓存的应用名（@electron/get 写死 env-paths('electron')，与插件名无关）。 */
-const ELECTRON_PATHS_NAME = 'electron';
+const ELECTRON_PATHS_NAME = 'electron'
 
 /** 清单条目键：客户端按它取本地化文案（各语言字典的 'storage.<key>'）。 */
-export type StorageKey = 'userData' | 'electron' | 'desktopCache' | 'electronCache' | 'package';
+export type StorageKey = 'userData' | 'electron' | 'desktopCache' | 'electronCache' | 'package'
 
 /** 一条存储位置。 */
 export interface StorageEntry {
-  key: StorageKey;
+  key: StorageKey
   /** 绝对路径 */
-  path: string;
+  path: string
   /** 此刻是否已存在（false = 还没产生，例如从未启用过桌面模式） */
-  exists: boolean;
+  exists: boolean
 }
 
 /** 清单推导的输入：各基准目录、平台与环境（后两者测试注入）。 */
 export interface StoragePathInput {
   /** 插件用户数据根：传 index.ts 里真实用于写盘的 userRoot，本模块不自己拼 'dsh-pet'。 */
-  userDataRoot: string;
+  userDataRoot: string
   /** Electron 运行时落地目录：传 helper-process.ts 的 electronLandingDir()（下载方的唯一定义）。 */
-  electronDir: string;
+  electronDir: string
   /** 用户主目录（系统级基准目录的兜底） */
-  home: string;
+  home: string
   /** 本包根目录（= 插件本体所在目录） */
-  packageRoot: string;
+  packageRoot: string
   /** 平台，默认 process.platform（测试注入） */
-  platform?: NodeJS.Platform;
+  platform?: NodeJS.Platform
   /** 环境变量，默认 process.env（测试注入） */
-  env?: NodeJS.ProcessEnv;
+  env?: NodeJS.ProcessEnv
 }
 
 /**
@@ -51,10 +51,11 @@ export interface StoragePathInput {
  * linux = $XDG_CONFIG_HOME/<name>，未设则 ~/.config/<name>。
  */
 function desktopUserDataDir(input: StoragePathInput): string {
-  const { home, env = process.env, platform = process.platform } = input;
-  if (platform === 'win32') return join(env.APPDATA || join(home, 'AppData', 'Roaming'), DESKTOP_APP_NAME);
-  if (platform === 'darwin') return join(home, 'Library', 'Application Support', DESKTOP_APP_NAME);
-  return join(env.XDG_CONFIG_HOME || join(home, '.config'), DESKTOP_APP_NAME);
+  const { home, env = process.env, platform = process.platform } = input
+  if (platform === 'win32')
+    return join(env.APPDATA || join(home, 'AppData', 'Roaming'), DESKTOP_APP_NAME)
+  if (platform === 'darwin') return join(home, 'Library', 'Application Support', DESKTOP_APP_NAME)
+  return join(env.XDG_CONFIG_HOME || join(home, '.config'), DESKTOP_APP_NAME)
 }
 
 /**
@@ -63,12 +64,12 @@ function desktopUserDataDir(input: StoragePathInput): string {
  * （默认 ~/.cache）。该目录与其它用 @electron/get 的工具共用，删掉只是下次重新下载。
  */
 function electronCacheDir(input: StoragePathInput): string {
-  const { home, env = process.env, platform = process.platform } = input;
+  const { home, env = process.env, platform = process.platform } = input
   if (platform === 'win32') {
-    return join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), ELECTRON_PATHS_NAME, 'Cache');
+    return join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), ELECTRON_PATHS_NAME, 'Cache')
   }
-  if (platform === 'darwin') return join(home, 'Library', 'Caches', ELECTRON_PATHS_NAME);
-  return join(env.XDG_CACHE_HOME || join(home, '.cache'), ELECTRON_PATHS_NAME);
+  if (platform === 'darwin') return join(home, 'Library', 'Caches', ELECTRON_PATHS_NAME)
+  return join(env.XDG_CACHE_HOME || join(home, '.cache'), ELECTRON_PATHS_NAME)
 }
 
 /**
@@ -84,9 +85,9 @@ export function storageEntries(input: StoragePathInput): StorageEntry[] {
     { key: 'electron', path: input.electronDir },
     { key: 'desktopCache', path: desktopUserDataDir(input) },
     { key: 'electronCache', path: electronCacheDir(input) },
-    { key: 'package', path: input.packageRoot },
-  ];
-  return items.map((it) => ({ ...it, exists: existsSync(it.path) }));
+    { key: 'package', path: input.packageRoot }
+  ]
+  return items.map((it) => ({ ...it, exists: existsSync(it.path) }))
 }
 
 /**
@@ -98,6 +99,6 @@ export function storageEntries(input: StoragePathInput): StorageEntry[] {
  * @returns profile 名，或 undefined。
  */
 export function profileNameFrom(packageRoot: string): string | undefined {
-  const m = /[\\/]profiles[\\/]([^\\/]+)[\\/]node_modules[\\/][^\\/]+[\\/]?$/.exec(packageRoot);
-  return m?.[1];
+  const m = /[\\/]profiles[\\/]([^\\/]+)[\\/]node_modules[\\/][^\\/]+[\\/]?$/.exec(packageRoot)
+  return m?.[1]
 }

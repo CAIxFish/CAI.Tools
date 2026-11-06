@@ -1,4 +1,4 @@
-import { ROUTE_PATH } from './constants.ts';
+import { ROUTE_PATH } from './constants.ts'
 /**
  * 碎碎念的展示视图：文本 → 气泡行数据，以及配图节点与样式。
  * 不负责取数、生成与失败判定——宿主半侧生成后写进 /state 的 pets.<id>.say，两端只从轮询状态读。
@@ -10,19 +10,19 @@ import { ROUTE_PATH } from './constants.ts';
  *  保留这个形状是因为气泡行渲染按它分支，宿主侧失败时也用它表达原因。 */
 export type WhisperState =
   | { ok: true; text: string; image?: string; ts: number }
-  | { ok: false; reason: 'provider-missing' | 'generate-error'; message?: string };
+  | { ok: false; reason: 'provider-missing' | 'generate-error'; message?: string }
 
 /** 碎碎念气泡行数据：一句话（role: 'label' 单行，复用余额气泡的通用行渲染）。 */
-export type WhisperBubbleRow = { role: 'label'; text: string };
+export type WhisperBubbleRow = { role: 'label'; text: string }
 
 /** 碎碎念文本 → 气泡行（两端共用同一份行数据）。 */
 export function whisperBubbleView(state: WhisperState): WhisperBubbleRow[] {
-  if (state.ok) return [{ role: 'label', text: state.text }];
+  if (state.ok) return [{ role: 'label', text: state.text }]
   const msg =
     state.reason === 'provider-missing'
       ? '当前对话未配置模型，碎碎念不可用'
-      : '碎碎念生成失败' + (state.message ? '：' + state.message : '');
-  return [{ role: 'label', text: msg }];
+      : '碎碎念生成失败' + (state.message ? '：' + state.message : '')
+  return [{ role: 'label', text: msg }]
 }
 
 /** 表情包图片 URL，与视频同一套拼法：`<base>/pic/memes/<素材根>/<名称>.png`（素材根与名称都需编码）。
@@ -31,15 +31,15 @@ export function whisperBubbleView(state: WhisperState): WhisperBubbleRow[] {
  *  base 已含 /dsh-pet-7340 前缀（与视频的 assetBase 一致），函数内不得再拼一次，否则桌面端图裂。
  *  桌面页面是 file:// 加载的，相对路径会解析成 file:/// 而必然失败，所以桌面传绝对基址。 */
 export function memeImageUrl(name: string, base = ROUTE_PATH, assetRoot = ''): string {
-  const root = String(assetRoot ?? '').trim();
-  const prefix = root ? '/pic/memes/' + encodeURIComponent(root) : '/pic/memes';
-  return base + prefix + '/' + encodeURIComponent(name) + '.png';
+  const root = String(assetRoot ?? '').trim()
+  const prefix = root ? '/pic/memes/' + encodeURIComponent(root) : '/pic/memes'
+  return base + prefix + '/' + encodeURIComponent(name) + '.png'
 }
 
 /** 气泡配图 class（两端共用，样式见 MEME_BUBBLE_CSS）。 */
-export const MEME_IMG_CLASS = 'pet-bub-img';
+export const MEME_IMG_CLASS = 'pet-bub-img'
 /** 带图气泡 class：取消 min-width，让气泡贴合图片宽度（否则图旁留大片空白）。 */
-export const MEME_BUBBLE_CLASS = 'has-img';
+export const MEME_BUBBLE_CLASS = 'has-img'
 
 /** 气泡配图样式 —— 两端注入同一份。
  *  尺寸锚在字号上：--m = 气泡正文最终字号 --f（各壳按 shared/fonts.ts 的 resolveFontPx 注入），
@@ -61,47 +61,51 @@ export const MEME_BUBBLE_CSS = [
     'animation:dsh-pet-voice-spin .8s linear infinite}',
   '@keyframes dsh-pet-voice-spin{to{transform:rotate(360deg)}}',
   // 失败态：静音喇叭，压一点透明度——读得出「这句没念出来」，但不抢文字。
-  '.dsh-pet-voice-badge.is-failed{opacity:.5}',
-].join('');
+  '.dsh-pet-voice-badge.is-failed{opacity:.5}'
+].join('')
 
 /** 只注入一次（页面已有同一标记则跳过）。 */
-let memeCssInjected = false;
+let memeCssInjected = false
 export function injectMemeBubbleCss(): void {
-  if (memeCssInjected || typeof document === 'undefined') return;
-  memeCssInjected = true;
-  if (document.querySelector('style[data-plugin-css="dsh-pet/meme-bubble"]') !== null) return;
-  const tag = document.createElement('style');
-  tag.dataset.plugin = 'dsh-pet';
-  tag.dataset.pluginCss = 'dsh-pet/meme-bubble';
-  tag.textContent = MEME_BUBBLE_CSS;
-  document.head.appendChild(tag);
+  if (memeCssInjected || typeof document === 'undefined') return
+  memeCssInjected = true
+  if (document.querySelector('style[data-plugin-css="dsh-pet/meme-bubble"]') !== null) return
+  const tag = document.createElement('style')
+  tag.dataset.plugin = 'dsh-pet'
+  tag.dataset.pluginCss = 'dsh-pet/meme-bubble'
+  tag.textContent = MEME_BUBBLE_CSS
+  document.head.appendChild(tag)
 }
 
 /** 生成气泡配图节点（两端共用同一份渲染）；返回 null 表示本次不配图，调用方走纯文本路径。
  *  @param name - 配图名称（配置 memes 的键），缺省或空白 → null。
  *  @param base - 已含 /dsh-pet-7340 的宿主基址（与视频同规则）：浏览器缺省，桌面传 BASE。
  *  @param assetRoot - 素材根（= 该宠物的条目 key），决定图片去哪个表情包目录链取。 */
-export function createMemeImage(name?: string, base = ROUTE_PATH, assetRoot = ''): HTMLImageElement | null {
-  const key = String(name ?? '').trim();
-  if (!key) return null;
-  injectMemeBubbleCss();
-  const img = document.createElement('img');
-  img.className = MEME_IMG_CLASS;
-  img.src = memeImageUrl(key, base, assetRoot);
-  img.alt = key;
-  return img;
+export function createMemeImage(
+  name?: string,
+  base = ROUTE_PATH,
+  assetRoot = ''
+): HTMLImageElement | null {
+  const key = String(name ?? '').trim()
+  if (!key) return null
+  injectMemeBubbleCss()
+  const img = document.createElement('img')
+  img.className = MEME_IMG_CLASS
+  img.src = memeImageUrl(key, base, assetRoot)
+  img.alt = key
+  return img
 }
 
 /** 生成外部地址配图节点（素材由第三方托管，只给地址）。
  *  与 createMemeImage 共用 class 与样式，区别只在 src：直接用给定地址，不拼表情包路径，也不需要 base。
  *  两种形态二选一由宿主保证，消费端按字段名区分，不做 startsWith('http') 嗅探；地址为空 → null。 */
 export function createMemeImageFromUrl(url?: string): HTMLImageElement | null {
-  const href = String(url ?? '').trim();
-  if (!href) return null;
-  injectMemeBubbleCss();
-  const img = document.createElement('img');
-  img.className = MEME_IMG_CLASS;
-  img.src = href;
-  img.alt = '';
-  return img;
+  const href = String(url ?? '').trim()
+  if (!href) return null
+  injectMemeBubbleCss()
+  const img = document.createElement('img')
+  img.className = MEME_IMG_CLASS
+  img.src = href
+  img.alt = ''
+  return img
 }

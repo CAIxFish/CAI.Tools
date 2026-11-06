@@ -10,8 +10,8 @@
 
 /** 一处「服务商 + 模型」选择（与 shared/types.ts 的 ModelSelection 同构） */
 export interface ModelRef {
-  provider: string;
-  model: string;
+  provider: string
+  model: string
 }
 
 /** 读条目配置里的 whisperModel / chatModel：
@@ -19,24 +19,26 @@ export interface ModelRef {
  *  结构不对 / 只填一半（合并器已挡下，这里再防御一次）→ undefined。 */
 export function configuredModel(
   conf: Record<string, unknown> | undefined,
-  key: 'whisperModel' | 'chatModel',
+  key: 'whisperModel' | 'chatModel'
 ): ModelRef | undefined {
-  const raw = conf?.[key];
-  if (!raw || typeof raw !== 'object') return undefined;
-  const m = raw as Record<string, unknown>;
-  if (typeof m.provider !== 'string' || typeof m.model !== 'string') return undefined;
-  const provider = m.provider.trim();
-  const model = m.model.trim();
-  return provider && model ? { provider, model } : undefined;
+  const raw = conf?.[key]
+  if (!raw || typeof raw !== 'object') return undefined
+  const m = raw as Record<string, unknown>
+  if (typeof m.provider !== 'string' || typeof m.model !== 'string') return undefined
+  const provider = m.provider.trim()
+  const model = m.model.trim()
+  return provider && model ? { provider, model } : undefined
 }
 
 /** 当前对话的模型（agentDefaultModel.currentSelection）；未配置 / 抛错 → undefined */
-export function currentModel(ctx: { agentDefaultModel?: { currentSelection(): ModelRef } }): ModelRef | undefined {
+export function currentModel(ctx: {
+  agentDefaultModel?: { currentSelection(): ModelRef }
+}): ModelRef | undefined {
   try {
-    const sel = ctx.agentDefaultModel?.currentSelection();
-    return sel?.provider && sel?.model ? { provider: sel.provider, model: sel.model } : undefined;
+    const sel = ctx.agentDefaultModel?.currentSelection()
+    return sel?.provider && sel?.model ? { provider: sel.provider, model: sel.model } : undefined
   } catch {
-    return undefined;
+    return undefined
   }
 }
 
@@ -44,20 +46,20 @@ export function currentModel(ctx: { agentDefaultModel?: { currentSelection(): Mo
  *  返回空数组 = 两个来源都拿不到（生成侧据此回「当前对话未配置模型」）。 */
 export function modelCandidates(
   ctx: { agentDefaultModel?: { currentSelection(): ModelRef } },
-  preferred?: ModelRef,
+  preferred?: ModelRef
 ): ModelRef[] {
-  const out: ModelRef[] = [];
+  const out: ModelRef[] = []
   const push = (m: ModelRef | undefined): void => {
-    if (!m) return;
-    if (out.some((x) => x.provider === m.provider && x.model === m.model)) return;
-    out.push(m);
-  };
-  push(preferred);
-  push(currentModel(ctx));
-  return out;
+    if (!m) return
+    if (out.some((x) => x.provider === m.provider && x.model === m.model)) return
+    out.push(m)
+  }
+  push(preferred)
+  push(currentModel(ctx))
+  return out
 }
 
 /** 报错/日志用的选择标签：provider/model */
 export function modelLabel(m: ModelRef): string {
-  return m.provider + '/' + m.model;
+  return m.provider + '/' + m.model
 }

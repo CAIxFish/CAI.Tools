@@ -558,8 +558,7 @@ export function createDshPetModelService(options: DshPetModelServiceOptions): Ds
     stream(input: unknown) {
       const provider = record(input).provider
       // 旧绑定即使暂时不可用也不得切换；显式 CAI 选择仍可使用。
-      if (provider === CAI_PROVIDER || (!provider && !hasLegacyBinding()))
-        return caiStream(input)
+      if (provider === CAI_PROVIDER || (!provider && !hasLegacyBinding())) return caiStream(input)
       const messages = record(input).messages
       if (
         Array.isArray(messages) &&

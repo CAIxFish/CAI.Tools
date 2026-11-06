@@ -4,9 +4,9 @@
  * 注入按 `data-plugin-css` 去重：同一页面重复挂载不会长第二份样式。
  * @module dsh-pet/src/client/pet/css
  */
-import { ROUTE_PATH } from '../../shared/constants.ts';
-import { MENU_CSS } from '../../shared/menu.ts';
-import { TOOLTIP_CSS } from '../../shared/tooltip.ts';
+import { ROUTE_PATH } from '../../shared/constants.ts'
+import { MENU_CSS } from '../../shared/menu.ts'
+import { TOOLTIP_CSS } from '../../shared/tooltip.ts'
 
 /** 宠物页面样式表。 */
 const PET_CSS = [
@@ -26,19 +26,19 @@ const PET_CSS = [
   // 统一右键菜单样式，与桌面注入同一份。
   MENU_CSS,
   // 悬浮提示样式，与桌面注入同一份。
-  TOOLTIP_CSS,
-].join('\n');
+  TOOLTIP_CSS
+].join('\n')
 
 /** 注入去重用的标记值，写在 `<style>` 的 `data-plugin-css` 上。 */
-const cssTag = 'dsh-pet/style.css';
+const cssTag = 'dsh-pet/style.css'
 
 /** 注入宠物页面样式，每页只注入一次；没有 document 时静默返回。 */
 export function injectPetCss(): void {
-  if (typeof document === 'undefined') return;
-  if (document.querySelector('style[data-plugin-css="' + cssTag + '"]') !== null) return;
-  const tag = document.createElement('style');
-  tag.dataset.plugin = 'dsh-pet';
-  tag.dataset.pluginCss = cssTag;
-  tag.textContent = PET_CSS;
-  document.head.appendChild(tag);
+  if (typeof document === 'undefined') return
+  if (document.querySelector('style[data-plugin-css="' + cssTag + '"]') !== null) return
+  const tag = document.createElement('style')
+  tag.dataset.plugin = 'dsh-pet'
+  tag.dataset.pluginCss = cssTag
+  tag.textContent = PET_CSS
+  document.head.appendChild(tag)
 }

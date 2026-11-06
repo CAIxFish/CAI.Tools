@@ -7,19 +7,19 @@
  */
 
 /** 同类撞击的冷却窗口（ms）：窗口内重复命中只震一次。 */
-export const HAPTIC_COOLDOWN_MS = 120;
+export const HAPTIC_COOLDOWN_MS = 120
 
 /** 低于这个撞击速度不震（px/s）：轻碰与静止都不该有反馈。 */
-export const HAPTIC_MIN_SPEED = 150;
+export const HAPTIC_MIN_SPEED = 150
 
 /** 手感锚点：与落地挤压同一组速度阈值——软碰取最短，硬砸取最长。 */
-const SOFT_SPEED = 300;
-const HARD_SPEED = 1500;
-const SHORT_PULSE_MS = 10;
-const LONG_PULSE_MS = 28;
+const SOFT_SPEED = 300
+const HARD_SPEED = 1500
+const SHORT_PULSE_MS = 10
+const LONG_PULSE_MS = 28
 
 /** 撞击种类，取值与物理侧的边名一致，另加宠物互撞。 */
-export type ImpactKind = 'left' | 'right' | 'ceiling' | 'floor' | 'pet';
+export type ImpactKind = 'left' | 'right' | 'ceiling' | 'floor' | 'pet'
 
 /**
  * 撞击速度 → 单次振动时长。
@@ -28,48 +28,48 @@ export type ImpactKind = 'left' | 'right' | 'ceiling' | 'floor' | 'pet';
  * @returns 时长（ms）；不该震时返回 `null`。
  */
 export function pulseMsFor(speed: number): number | null {
-  if (!Number.isFinite(speed) || speed < HAPTIC_MIN_SPEED) return null;
-  const t = Math.min(1, Math.max(0, (speed - SOFT_SPEED) / (HARD_SPEED - SOFT_SPEED)));
-  return Math.round(SHORT_PULSE_MS + (LONG_PULSE_MS - SHORT_PULSE_MS) * t);
+  if (!Number.isFinite(speed) || speed < HAPTIC_MIN_SPEED) return null
+  const t = Math.min(1, Math.max(0, (speed - SOFT_SPEED) / (HARD_SPEED - SOFT_SPEED)))
+  return Math.round(SHORT_PULSE_MS + (LONG_PULSE_MS - SHORT_PULSE_MS) * t)
 }
 
 /** 触觉反馈入口：一次撞击调一次。 */
 export interface Haptics {
   /** 按撞击种类与速度决定要不要震、震多久。 */
-  hit(kind: ImpactKind, speed: number): void;
+  hit(kind: ImpactKind, speed: number): void
 }
 
 /** 造触觉反馈；依赖可注入，便于在 Node 里断言而不碰真实硬件。 */
 export function createHaptics(deps?: {
-  vibrate?: (ms: number) => void;
-  now?: () => number;
-  enabled?: () => boolean;
+  vibrate?: (ms: number) => void
+  now?: () => number
+  enabled?: () => boolean
 }): Haptics {
-  const vibrate = deps?.vibrate ?? hardwareVibrate;
-  const now = deps?.now ?? (() => performance.now());
-  const enabled = deps?.enabled ?? (() => true);
+  const vibrate = deps?.vibrate ?? hardwareVibrate
+  const now = deps?.now ?? (() => performance.now())
+  const enabled = deps?.enabled ?? (() => true)
   /** 每类撞击上次震动的时刻；`undefined` = 还没震过。 */
-  const lastAt = new Map<ImpactKind, number>();
+  const lastAt = new Map<ImpactKind, number>()
   return {
     hit(kind: ImpactKind, speed: number): void {
-      if (!enabled()) return;
-      const ms = pulseMsFor(speed);
-      if (ms === null) return;
-      const at = now();
-      const prev = lastAt.get(kind);
-      if (prev !== undefined && at - prev < HAPTIC_COOLDOWN_MS) return;
-      lastAt.set(kind, at);
-      vibrate(ms);
-    },
-  };
+      if (!enabled()) return
+      const ms = pulseMsFor(speed)
+      if (ms === null) return
+      const at = now()
+      const prev = lastAt.get(kind)
+      if (prev !== undefined && at - prev < HAPTIC_COOLDOWN_MS) return
+      lastAt.set(kind, at)
+      vibrate(ms)
+    }
+  }
 }
 
 /** 真实硬件：无 API、页面不可见或 WebView 抛错时静默跳过——触觉不是关键路径。 */
 function hardwareVibrate(ms: number): void {
-  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
-  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
   try {
-    navigator.vibrate(ms);
+    navigator.vibrate(ms)
   } catch {
     // 部分 WebView 要求宿主声明 VIBRATE 权限，未声明时会抛；忽略即可。
   }

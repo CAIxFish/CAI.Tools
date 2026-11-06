@@ -5,14 +5,14 @@
  * 必须始终成立：/state 是唯一数据源，动画与气泡都由叶子里的序号变化驱动。
  * @module dsh-pet/src/client/pet
  */
-import { injectPetCss } from './pet/css.ts';
-import { createPetCard } from './pet/card/pet-card.ts';
-import { createPetMulti } from './pet/multi.ts';
-import type { PetRuntime } from './pet/types.ts';
-import type { ReactNode } from 'react';
+import { injectPetCss } from './pet/css.ts'
+import { createPetCard } from './pet/card/pet-card.ts'
+import { createPetMulti } from './pet/multi.ts'
+import type { PetRuntime } from './pet/types.ts'
+import type { ReactNode } from 'react'
 
 // 成品宠物的形状由容器与卡片共用，归属地是 pet/types.ts，这里只做再导出。
-export type { RuntimePet } from './pet/types.ts';
+export type { RuntimePet } from './pet/types.ts'
 
 /**
  * 制造宠物页面组件（工厂），返回多开容器 PetMulti。
@@ -21,8 +21,8 @@ export type { RuntimePet } from './pet/types.ts';
  * @returns 多开容器组件；容器内部渲染多个 PetCard。
  */
 export function makePetUI(rt: PetRuntime): () => ReactNode {
-  injectPetCss();
-  const PetCard = createPetCard(rt);
-  const PetMulti = createPetMulti(rt, PetCard);
-  return PetMulti;
+  injectPetCss()
+  const PetCard = createPetCard(rt)
+  const PetMulti = createPetMulti(rt, PetCard)
+  return PetMulti
 }

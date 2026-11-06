@@ -82,5 +82,5 @@ function wireModelPicker() {
   });
   byId('baseUrl').addEventListener('input', forgetModelOptions);
 }
-`;
+`
 }

@@ -4,18 +4,18 @@
  * 顺带把「组件已卸载」的判断留在 hook 里，避免请求回来往死掉的组件上写状态。
  * @module dsh-pet/src/client/settings/use-remote-data
  */
-import { type ConfigMeta, loadMeta, loadModelCatalog } from './config/index.ts';
-import type { ModelCatalogGroup } from './picker/index.ts';
-import type { SettingsRuntime } from './runtime.ts';
+import { type ConfigMeta, loadMeta, loadModelCatalog } from './config/index.ts'
+import type { ModelCatalogGroup } from './picker/index.ts'
+import type { SettingsRuntime } from './runtime.ts'
 
 /** 一次性拉取的结果。 */
 export interface RemoteData {
   /** 路径与存储清单；`null` = 还没拿到或读取失败。 */
-  paths: ConfigMeta | null;
+  paths: ConfigMeta | null
   /** 候选模型清单；`null` = 还没拉到或拉取失败。 */
-  catalog: ModelCatalogGroup[] | null;
+  catalog: ModelCatalogGroup[] | null
   /** 候选清单拉取失败（下拉框要显示一行提示）。 */
-  catalogFailed: boolean;
+  catalogFailed: boolean
 }
 
 /**
@@ -25,32 +25,32 @@ export interface RemoteData {
  * @returns 三个只读结果。
  */
 export function useRemoteData(rt: Pick<SettingsRuntime, 'useState' | 'useEffect'>): RemoteData {
-  const { useState, useEffect } = rt;
-  const [paths, setPaths] = useState<ConfigMeta | null>(null);
-  const [catalog, setCatalog] = useState<ModelCatalogGroup[] | null>(null);
-  const [catalogFailed, setCatalogFailed] = useState(false);
+  const { useState, useEffect } = rt
+  const [paths, setPaths] = useState<ConfigMeta | null>(null)
+  const [catalog, setCatalog] = useState<ModelCatalogGroup[] | null>(null)
+  const [catalogFailed, setCatalogFailed] = useState(false)
 
   useEffect(() => {
-    let alive = true;
+    let alive = true
     void loadMeta().then((meta) => {
-      if (alive) setPaths(meta);
-    });
+      if (alive) setPaths(meta)
+    })
     return () => {
-      alive = false;
-    };
-  }, []);
+      alive = false
+    }
+  }, [])
 
   useEffect(() => {
-    let alive = true;
+    let alive = true
     void loadModelCatalog().then((groups) => {
-      if (!alive) return;
-      if (groups === null) setCatalogFailed(true);
-      else setCatalog(groups);
-    });
+      if (!alive) return
+      if (groups === null) setCatalogFailed(true)
+      else setCatalog(groups)
+    })
     return () => {
-      alive = false;
-    };
-  }, []);
+      alive = false
+    }
+  }, [])
 
-  return { paths, catalog, catalogFailed };
+  return { paths, catalog, catalogFailed }
 }

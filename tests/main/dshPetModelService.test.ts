@@ -246,10 +246,15 @@ describe('完整桌宠的 CAI 模型桥接' /**
     })
     upstream.balanceAuth.mockReturnValue({ provider: 'deepseek-official', apiKey: 'legacy-key' })
     const service = createDshPetModelService({ fallback: upstream })
-    expect(service.currentSelection()).toEqual({ provider: 'standalone', model: 'independent-model' })
+    expect(service.currentSelection()).toEqual({
+      provider: 'standalone',
+      model: 'independent-model'
+    })
     expect(await service.resolveModelInfo()).toEqual({ id: 'independent-model' })
     expect(await collect(service.stream({ messages: [] }))).toBe('independent')
-    expect(await collect(service.stream({ provider: 'cai', model: 'ref-main', messages: [] }))).toBe('最终正文')
+    expect(
+      await collect(service.stream({ provider: 'cai', model: 'ref-main', messages: [] }))
+    ).toBe('最终正文')
     expect(service.balanceAuth()).toEqual({ provider: 'deepseek-official', apiKey: 'legacy-key' })
     expect(service.getSettings()).toMatchObject({ model: 'independent-model', hasKey: true })
     expect(JSON.stringify(service.getSettings())).not.toContain('legacy-plain-secret')
@@ -277,7 +282,9 @@ describe('完整桌宠的 CAI 模型桥接' /**
     expect(await service.resolveModelInfo()).toBeUndefined()
     await expect(collect(service.stream({ messages: [] }))).rejects.toThrow('not ready')
     expect(mocks.stream).not.toHaveBeenCalled()
-    expect(await collect(service.stream({ provider: 'cai', model: 'ref-main', messages: [] }))).toBe('最终正文')
+    expect(
+      await collect(service.stream({ provider: 'cai', model: 'ref-main', messages: [] }))
+    ).toBe('最终正文')
     expect(service.getSettings()).toMatchObject({ model: 'independent-model', hasKey: true })
     service.dispose()
   })

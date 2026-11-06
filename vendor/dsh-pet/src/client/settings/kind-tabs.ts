@@ -4,20 +4,20 @@
  * 只负责「切到哪个种类」；实例的增删与字段编辑由宠物标签条和设置页外壳处理。
  * @module dsh-pet/src/client/settings/kind-tabs
  */
-import type { FunctionComponent } from 'react';
-import type { PetKind } from './use-pet-list.ts';
-import type { SettingsRuntime } from './runtime.ts';
+import type { FunctionComponent } from 'react'
+import type { PetKind } from './use-pet-list.ts'
+import type { SettingsRuntime } from './runtime.ts'
 
 /** 种类标签条的输入。 */
 export interface KindTabsProps {
   /** 全部种类（顺序即成品里的条目顺序）。 */
-  kinds: readonly PetKind[];
+  kinds: readonly PetKind[]
   /** 当前种类（条目名）。 */
-  kind: string;
+  kind: string
   /** 保存中或配置未就绪时禁用切换。 */
-  busy: boolean;
+  busy: boolean
   /** 切到另一个种类。 */
-  onSelect: (entry: string) => void;
+  onSelect: (entry: string) => void
 }
 
 /**
@@ -26,8 +26,10 @@ export interface KindTabsProps {
  * @param rt - 注入的 react 能力与翻译函数。
  * @returns 种类标签条组件。
  */
-export function makeKindTabs(rt: Pick<SettingsRuntime, 'h' | 't'>): FunctionComponent<KindTabsProps> {
-  const { h, t } = rt;
+export function makeKindTabs(
+  rt: Pick<SettingsRuntime, 'h' | 't'>
+): FunctionComponent<KindTabsProps> {
+  const { h, t } = rt
 
   return function KindTabs(props: KindTabsProps) {
     return h('div', {
@@ -42,10 +44,10 @@ export function makeKindTabs(rt: Pick<SettingsRuntime, 'h' | 't'>): FunctionComp
             onClick: () => props.onSelect(item.entry),
             className: 'dsh-pet-cfg__tab' + (item.entry === props.kind ? ' is-active' : ''),
             // 主条目固定显示「内置」；文件宠物直接显示目录前缀（与素材根一致）。
-            children: (item.kind === 'main' ? t('kindMain') : item.entry) + ' (' + item.count + ')',
-          }),
-        ),
-      ],
-    });
-  };
+            children: (item.kind === 'main' ? t('kindMain') : item.entry) + ' (' + item.count + ')'
+          })
+        )
+      ]
+    })
+  }
 }

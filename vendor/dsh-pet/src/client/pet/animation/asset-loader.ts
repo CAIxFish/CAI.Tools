@@ -8,19 +8,19 @@
 /** 一次加载的两个结局。 */
 export interface AssetHandlers {
   /** 拿到可直接赋给 `video.src` 的对象地址；调用方负责稍后 `release`。 */
-  onObjectUrl: (objectUrl: string) => void;
+  onObjectUrl: (objectUrl: string) => void
   /** 拿不到字节（超时、非 2xx、被中断）；调用方决定是否上报。 */
-  onError: (error: unknown) => void;
+  onError: (error: unknown) => void
 }
 
 /** 素材加载器。 */
 export interface AssetLoader {
   /** 取一次素材。 */
-  load: (url: string, handlers: AssetHandlers) => void;
+  load: (url: string, handlers: AssetHandlers) => void
   /** 中断所有在途请求（卸载时调）。 */
-  abortAll: () => void;
+  abortAll: () => void
   /** 释放一个由本加载器创建的对象地址。 */
-  release: (objectUrl: string) => void;
+  release: (objectUrl: string) => void
 }
 
 /**
@@ -31,37 +31,37 @@ export interface AssetLoader {
  */
 export function createAssetLoader(timeoutMs: number): AssetLoader {
   /** 在途请求：销毁时统一中断，否则卸载后完成的响应会创建无人回收的地址。 */
-  const inflight = new Set<AbortController>();
+  const inflight = new Set<AbortController>()
 
   return {
     load: (url, handlers) => {
-      const controller = new AbortController();
-      inflight.add(controller);
-      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+      const controller = new AbortController()
+      inflight.add(controller)
+      const timer = window.setTimeout(() => controller.abort(), timeoutMs)
       const settle = (): void => {
-        window.clearTimeout(timer);
-        inflight.delete(controller);
-      };
+        window.clearTimeout(timer)
+        inflight.delete(controller)
+      }
       fetch(url, { cache: 'default', signal: controller.signal })
         .then((response) => {
-          if (!response.ok) throw new Error('asset HTTP ' + response.status);
-          return response.blob();
+          if (!response.ok) throw new Error('asset HTTP ' + response.status)
+          return response.blob()
         })
         .then((blob) => {
-          settle();
-          handlers.onObjectUrl(URL.createObjectURL(blob));
+          settle()
+          handlers.onObjectUrl(URL.createObjectURL(blob))
         })
         .catch((error: unknown) => {
-          settle();
-          handlers.onError(error);
-        });
+          settle()
+          handlers.onError(error)
+        })
     },
     abortAll: () => {
-      for (const controller of inflight) controller.abort();
-      inflight.clear();
+      for (const controller of inflight) controller.abort()
+      inflight.clear()
     },
     release: (objectUrl) => {
-      URL.revokeObjectURL(objectUrl);
-    },
-  };
+      URL.revokeObjectURL(objectUrl)
+    }
+  }
 }

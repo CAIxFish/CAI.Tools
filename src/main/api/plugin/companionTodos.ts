@@ -229,17 +229,18 @@ export function registerCompanionTodosIPC(
       const checked = todoInput(patch, false)
       if (expected !== undefined) {
         if (
-          !expected || typeof expected !== 'object' || Array.isArray(expected) ||
+          !expected ||
+          typeof expected !== 'object' ||
+          Array.isArray(expected) ||
           Object.keys(expected).length !== 2 ||
-          !Object.hasOwn(expected, 'text') || !Object.hasOwn(expected, 'dueAt')
-        ) throw new Error('待办编辑基线无效，请重新打开。')
+          !Object.hasOwn(expected, 'text') ||
+          !Object.hasOwn(expected, 'dueAt')
+        )
+          throw new Error('待办编辑基线无效，请重新打开。')
         // 复用同一字段校验，禁止通过条件携带额外数据。
         Object.assign(checked, { expected: todoInput(expected, true) })
       }
-      return unwrap(
-        await floatingBallManager.updateCompanionTodo(todoId(id), checked),
-        'todo'
-      )
+      return unwrap(await floatingBallManager.updateCompanionTodo(todoId(id), checked), 'todo')
     }
   )
   ipcMain.handle(

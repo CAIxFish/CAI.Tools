@@ -5,53 +5,85 @@
  * 必须始终成立：每句都带具体对象，不说空话；不出现参数值（可能含 token 或内网地址）。
  * @module dsh-pet/src/host/tool-detail/copy
  */
-import { fileTarget, filesTarget, firstStr, queryTarget, urlHost } from './target.ts';
+import { fileTarget, filesTarget, firstStr, queryTarget, urlHost } from './target.ts'
 
 /** 句子里可用的占位符：{target} 目标名、{cmd} 命令名。 */
-export type CopyLine = string;
+export type CopyLine = string
 
 /** 从解析后的参数里取「目标」（文件名 / 搜索词 / 域名…）；取不到 → null。 */
-type TargetPicker = (args: Record<string, unknown>) => string | null;
+type TargetPicker = (args: Record<string, unknown>) => string | null
 
 /** 只描述「怎么取目标」，不含任何文案（文案全部在下面的表里）。 */
 export interface ToolRule {
-  pick: TargetPicker;
+  pick: TargetPicker
   /**
    * 目标是不是路径：只有路径才做「太长只留文件名」的压缩。
    * 描述、搜索词、域名这类文本不该被 `/` 切开。
    */
-  path?: boolean;
+  path?: boolean
 }
 
 /** 文件名/图片类：每句都带 {target}。 */
-const FILE_COPY: readonly CopyLine[] = ['翻翻 {target} 看看嘛', '{target} 里面写了啥呢', '我先瞅瞅 {target} 哈'];
+const FILE_COPY: readonly CopyLine[] = [
+  '翻翻 {target} 看看嘛',
+  '{target} 里面写了啥呢',
+  '我先瞅瞅 {target} 哈'
+]
 
 /** 写文件。 */
-const WRITE_COPY: readonly CopyLine[] = ['写点东西到 {target}', '{target} 马上写出来', '给 {target} 添点料'];
+const WRITE_COPY: readonly CopyLine[] = [
+  '写点东西到 {target}',
+  '{target} 马上写出来',
+  '给 {target} 添点料'
+]
 
 /** 改文件。 */
-const EDIT_COPY: readonly CopyLine[] = ['{target} 得改改啦', '我来动动 {target} 哦', '{target} 这里要修一下'];
+const EDIT_COPY: readonly CopyLine[] = [
+  '{target} 得改改啦',
+  '我来动动 {target} 哦',
+  '{target} 这里要修一下'
+]
 
 /** 找文件。 */
-const GLOB_COPY: readonly CopyLine[] = ['{target} 都躲哪儿了呢', '找找 {target} 在不在', '{target} 藏在哪个角落呀'];
+const GLOB_COPY: readonly CopyLine[] = [
+  '{target} 都躲哪儿了呢',
+  '找找 {target} 在不在',
+  '{target} 藏在哪个角落呀'
+]
 
 /** 搜内容。 */
-const GREP_COPY: readonly CopyLine[] = ['{target} 藏哪儿了呢', '搜搜 {target} 在哪', '哪儿有 {target} 呀'];
+const GREP_COPY: readonly CopyLine[] = [
+  '{target} 藏哪儿了呢',
+  '搜搜 {target} 在哪',
+  '哪儿有 {target} 呀'
+]
 
 /** 给人看文件。 */
-const PRESENT_COPY: readonly CopyLine[] = ['给你看 {target} 哦', '{target} 拿来给你瞧瞧', '喏，{target} 在这儿'];
+const PRESENT_COPY: readonly CopyLine[] = [
+  '给你看 {target} 哦',
+  '{target} 拿来给你瞧瞧',
+  '喏，{target} 在这儿'
+]
 
 /** 学技能。 */
-const SKILL_COPY: readonly CopyLine[] = ['学个新本事 {target}', '{target} 这招得记住', '把 {target} 学起来'];
+const SKILL_COPY: readonly CopyLine[] = [
+  '学个新本事 {target}',
+  '{target} 这招得记住',
+  '把 {target} 学起来'
+]
 
 /** 委派子任务。 */
-const SUBAGENT_COPY: readonly CopyLine[] = ['叫人搭把手：{target}', '让帮手去看看 {target}', '{target} 交给帮手了'];
+const SUBAGENT_COPY: readonly CopyLine[] = [
+  '叫人搭把手：{target}',
+  '让帮手去看看 {target}',
+  '{target} 交给帮手了'
+]
 
 /** 一个工具的文案：3 句带 {target} 的说法 + 目标太长时的一句纯氛围兜底。 */
 export interface ToolCopy {
-  readonly lines: readonly CopyLine[];
+  readonly lines: readonly CopyLine[]
   /** 目标超过 TARGET_DISPLAY_MAX 时用：不出现文件名与工具名（气泡是氛围，不是信息面板） */
-  readonly short: CopyLine;
+  readonly short: CopyLine
 }
 
 /** 工具 → 文案。没列在这里的工具走 UNKNOWN_TOOL_LINE。 */
@@ -59,7 +91,7 @@ export const TOOL_COPY: Readonly<Record<string, ToolCopy>> = {
   read: { lines: FILE_COPY, short: '翻翻代码看看' },
   read_image: {
     lines: ['这 {target} 长啥样呀', '让我瞧瞧 {target} 呗', '{target} 是张什么图呢'],
-    short: '看看这张图是啥',
+    short: '看看这张图是啥'
   },
   write: { lines: WRITE_COPY, short: '写点东西进去' },
   edit: { lines: EDIT_COPY, short: '这里得改改' },
@@ -72,44 +104,52 @@ export const TOOL_COPY: Readonly<Record<string, ToolCopy>> = {
   subagent_fork: { lines: SUBAGENT_COPY, short: '叫人来搭把手' },
   workflow: {
     lines: ['把活排个序，开工咯', '几件事一起安排上', '按顺序一件件来'],
-    short: '把活排一排',
+    short: '把活排一排'
   },
   web_search: {
     lines: ['我去查查 {target}', '{target} 得搜搜才知道', '上网问问 {target} 吧'],
-    short: '上网查查',
+    short: '上网查查'
   },
   web_fetch: {
     lines: ['去 {target} 瞅瞅有啥', '{target} 这页我翻翻', '看看 {target} 上写了啥'],
-    short: '去网上看看',
-  },
-};
+    short: '去网上看看'
+  }
+}
 
 /** 未知工具：只说一句氛围话，不报工具名（`str_replace_editor` 这种名字上屏很怪）。 */
-export const UNKNOWN_TOOL_LINE: CopyLine = '这工具是干嘛的';
+export const UNKNOWN_TOOL_LINE: CopyLine = '这工具是干嘛的'
 
 /** 兜底：没进表的命令（npm / python / node / tsc / eslint / docker…），短命令名会上屏。 */
-export const COMMAND_FALLBACK: readonly CopyLine[] = ['跑一下 {cmd} 咯', '{cmd} 跑起来了', '让 {cmd} 干点活'];
+export const COMMAND_FALLBACK: readonly CopyLine[] = [
+  '跑一下 {cmd} 咯',
+  '{cmd} 跑起来了',
+  '让 {cmd} 干点活'
+]
 
 /** 兜底：命令名本身太长（如 Get-NetTCPConnection）时用，不带名字。 */
-export const COMMAND_NAME_TOO_LONG: CopyLine = '跑一个命令咯';
+export const COMMAND_NAME_TOO_LONG: CopyLine = '跑一个命令咯'
 
-const CD_COPY: readonly CopyLine[] = ['先把位置挪一挪', '切到那个目录去', '挪个地方继续干活'];
+const CD_COPY: readonly CopyLine[] = ['先把位置挪一挪', '切到那个目录去', '挪个地方继续干活']
 
-const LS_COPY: readonly CopyLine[] = ['看看这儿都有啥', '这层都有什么东西', '翻翻这里有没有'];
+const LS_COPY: readonly CopyLine[] = ['看看这儿都有啥', '这层都有什么东西', '翻翻这里有没有']
 
-const CAT_COPY: readonly CopyLine[] = ['把内容亮出来瞧瞧', '看看里头写了什么', '读读这份内容'];
+const CAT_COPY: readonly CopyLine[] = ['把内容亮出来瞧瞧', '看看里头写了什么', '读读这份内容']
 
-const MKDIR_COPY: readonly CopyLine[] = ['建个新文件夹', '腾个地方出来', '新开一个目录'];
+const MKDIR_COPY: readonly CopyLine[] = ['建个新文件夹', '腾个地方出来', '新开一个目录']
 
-const RM_COPY: readonly CopyLine[] = ['把不要的清掉', '这份就别留了', '清理一下这些'];
+const RM_COPY: readonly CopyLine[] = ['把不要的清掉', '这份就别留了', '清理一下这些']
 
-const MV_COPY: readonly CopyLine[] = ['把东西挪个地儿', '换个位置放', '挪到那边去'];
+const MV_COPY: readonly CopyLine[] = ['把东西挪个地儿', '换个位置放', '挪到那边去']
 
-const CP_COPY: readonly CopyLine[] = ['抄一份留着', '复制一份备用', '再备一份'];
+const CP_COPY: readonly CopyLine[] = ['抄一份留着', '复制一份备用', '再备一份']
 
-const CURL_COPY: readonly CopyLine[] = ['去问问接口有没有人', '敲敲门看看通不通', '请求一下那个地址'];
+const CURL_COPY: readonly CopyLine[] = [
+  '去问问接口有没有人',
+  '敲敲门看看通不通',
+  '请求一下那个地址'
+]
 
-const CHECKOUT_COPY: readonly CopyLine[] = ['换到那个分支瞧瞧', '切个分支看看', '换条路继续走'];
+const CHECKOUT_COPY: readonly CopyLine[] = ['换到那个分支瞧瞧', '切个分支看看', '换条路继续走']
 
 /** 命令 / 「命令 子命令」→ 3 句候选（键一律小写，别名共用同一组）。 */
 export const COMMAND_COPY: Readonly<Record<string, readonly CopyLine[]>> = {
@@ -150,8 +190,8 @@ export const COMMAND_COPY: Readonly<Record<string, readonly CopyLine[]>> = {
   'git stash': ['先把改动收起来', '这些先搁一边', '暂时藏起来一下'],
   'git clone': ['把整个仓库搬回来', '照着一份抄下来', '把这份拿下来瞧瞧'],
   'git reset': ['把刚才的退回去', '撤销一下这几步', '回到之前的样子'],
-  'git tag': ['给这次打个标记', '贴个版本标签', '记个里程碑'],
-};
+  'git tag': ['给这次打个标记', '贴个版本标签', '记个里程碑']
+}
 
 /**
  * 语义已由别处表达、不该进气泡的工具：
@@ -165,8 +205,8 @@ export const SILENT_TOOLS: ReadonlySet<string> = new Set([
   'create_goal',
   'get_goal',
   'update_goal',
-  'exit_plan_mode',
-]);
+  'exit_plan_mode'
+])
 
 /** 取目标的方式（与文案表按工具名关联；pwsh 不在这里，它走命令表）。 */
 export const TOOL_RULES: Readonly<Record<string, ToolRule>> = {
@@ -183,5 +223,5 @@ export const TOOL_RULES: Readonly<Record<string, ToolRule>> = {
   subagent_fork: { pick: (args) => firstStr(args, ['description']) },
   workflow: { pick: (args) => firstStr(args, ['name', 'description']) },
   skill: { pick: (args) => firstStr(args, ['name']) },
-  present: { pick: filesTarget, path: true },
-};
+  present: { pick: filesTarget, path: true }
+}

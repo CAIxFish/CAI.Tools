@@ -6,17 +6,21 @@
 
 /** 随消息发送的一张图片：`data` 是规范 base64（不带 data: 前缀）。 */
 export interface ChatAttachment {
-  readonly mediaType: string;
-  readonly data: string;
+  readonly mediaType: string
+  readonly data: string
 }
 
 /** 发送回执：本类型只声明消费方用到的 ok，正文展示一律走 /state 的 pets.<id>.say。 */
 export type ChatSendState =
   | { ok: true }
-  | { ok: false; reason: 'provider-missing' | 'generate-error' | 'config-error' | 'bad-request'; message?: string };
+  | {
+      ok: false
+      reason: 'provider-missing' | 'generate-error' | 'config-error' | 'bad-request'
+      message?: string
+    }
 
 /** 对话要等 LLM 生成回复，比碎碎念（30s）放宽一倍 */
-const SEND_TIMEOUT_MS = 60_000;
+const SEND_TIMEOUT_MS = 60_000
 
 /**
  * 发送一句对话（携带记忆去宿主生成回复并写入记忆）。
@@ -28,27 +32,33 @@ const SEND_TIMEOUT_MS = 60_000;
  * @returns 成功，或归一化后的失败原因与文案。
  * @throws 响应不是 JSON 对象时。
  */
-export async function sendChat(baseUrl: string, text: string, attachment?: ChatAttachment): Promise<ChatSendState> {
+export async function sendChat(
+  baseUrl: string,
+  text: string,
+  attachment?: ChatAttachment
+): Promise<ChatSendState> {
   const res = await fetch(baseUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(attachment ? { text, attachment } : { text }),
-    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-  });
-  const raw: unknown = await res.json().catch(() => null);
+    signal: AbortSignal.timeout(SEND_TIMEOUT_MS)
+  })
+  const raw: unknown = await res.json().catch(() => null)
   if (!raw || typeof raw !== 'object') {
-    throw new Error('dsh-pet: 对话响应非法');
+    throw new Error('dsh-pet: 对话响应非法')
   }
-  const o = raw as Record<string, unknown>;
+  const o = raw as Record<string, unknown>
   if (o.ok !== true) {
     return {
       ok: false,
       reason:
-        o.reason === 'provider-missing' || o.reason === 'generate-error' || o.reason === 'config-error'
+        o.reason === 'provider-missing' ||
+        o.reason === 'generate-error' ||
+        o.reason === 'config-error'
           ? o.reason
           : 'bad-request',
-      message: typeof o.message === 'string' ? o.message : undefined,
-    };
+      message: typeof o.message === 'string' ? o.message : undefined
+    }
   }
-  return { ok: true };
+  return { ok: true }
 }

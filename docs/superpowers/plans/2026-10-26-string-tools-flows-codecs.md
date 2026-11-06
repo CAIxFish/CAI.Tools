@@ -19,6 +19,7 @@
 ### Task 1: 补足编解码转换
 
 **Files:**
+
 - Create: `internal-plugins/string-tools/public/codecs.mjs`
 - Create: `tests/main/stringToolsCodecs.test.ts`
 
@@ -32,6 +33,7 @@
 ### Task 2: 处理流模型与宿主存储
 
 **Files:**
+
 - Create: `internal-plugins/string-tools/public/flowModel.mjs`
 - Create: `internal-plugins/string-tools/public/flowStorage.mjs`
 - Create: `tests/main/stringToolsFlows.test.ts`
@@ -46,6 +48,7 @@
 ### Task 3: 接入统一工作台
 
 **Files:**
+
 - Modify: `internal-plugins/string-tools/public/index.html`
 - Modify: `internal-plugins/string-tools/public/style.css`
 - Modify: `internal-plugins/string-tools/public/app.mjs`
@@ -63,6 +66,7 @@
 ### Task 4: 重设计图标与更新文档
 
 **Files:**
+
 - Modify: `internal-plugins/string-tools/public/logo.svg`
 - Modify: `internal-plugins/string-tools/README.md`
 - Modify: `docs/string-tools-favorites-design.md`
@@ -76,6 +80,7 @@
 ### Task 5: 源码验证与交付
 
 **Files:**
+
 - Modify: `tests/e2e/string-tools.spec.ts`
 - Modify: `tests/main/stringTools.test.ts`（仅更新已过期的界面接入断言）
 
@@ -86,7 +91,6 @@
 - [x] 等待正文稳定特征后捕获插件 WebContentsView 的当前区域，截图输出到 `test-results/playwright`；核对布局和图标。
 - [x] 独立核对需求符合性，再检查错误、竞态、数据一致性和注释质量；修复后重跑对应验证。
 - [x] 最终报告实际测试结果、工作树路径和未验证边界，不把原型运行当作宿主接入成功。
-
 
 ## 本轮验证记录
 

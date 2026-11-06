@@ -4,10 +4,10 @@
  * 不放 client/chat 里：设置页也要用，而设置页不该反向依赖对话面板的数据访问模块。
  * @module dsh-pet/src/shared/avatar
  */
-import { ROUTE_PATH } from './constants.ts';
+import { ROUTE_PATH } from './constants.ts'
 
 /** 插件 logo 地址：没上传过头像时宿主回发的默认图。 */
-export const LOGO_URL = ROUTE_PATH + '/logo';
+export const LOGO_URL = ROUTE_PATH + '/logo'
 
 /**
  * 宠物头像地址：按素材根取，没上传过的由宿主回退默认 logo。
@@ -21,7 +21,7 @@ export const LOGO_URL = ROUTE_PATH + '/logo';
  * @param version - 本次渲染的版本号，打开面板 / 刷新 / 上传成功时换一个。
  */
 export function avatarUrl(assetRoot: string, version: number): string {
-  const root = assetRoot.trim();
-  const query = root === '' ? '' : 'root=' + encodeURIComponent(root) + '&';
-  return ROUTE_PATH + '/logo?' + query + 'v=' + version;
+  const root = assetRoot.trim()
+  const query = root === '' ? '' : 'root=' + encodeURIComponent(root) + '&'
+  return ROUTE_PATH + '/logo?' + query + 'v=' + version
 }

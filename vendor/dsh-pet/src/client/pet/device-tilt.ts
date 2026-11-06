@@ -5,47 +5,47 @@
  * 传感器只在安全上下文（HTTPS / localhost）可用——HTTP 下两个事件类型根本不存在，订阅直接空转。
  * @module dsh-pet/src/client/pet/device-tilt
  */
-import type { GravityVector } from '../../shared/physics.ts';
+import type { GravityVector } from '../../shared/physics.ts'
 
 /** 倾斜死区（度）：小于它视为没倾斜，免得手机本来就歪着时宠物一直滑。 */
-export const TILT_DEAD_ZONE_DEG = 2;
+export const TILT_DEAD_ZONE_DEG = 2
 
 /** 摇一摇触发阈值（m/s²，不含重力）：低于它不算摇。 */
-export const SHAKE_THRESHOLD = 18;
+export const SHAKE_THRESHOLD = 18
 
 /** 摇一摇去重窗口（ms）：一次甩动只给一个冲量。 */
-export const SHAKE_COOLDOWN_MS = 300;
+export const SHAKE_COOLDOWN_MS = 300
 
 /** 摇一摇基准：3600 px/s 起，随加速度线性加码，封顶 4800。 */
-const SHAKE_BASE_SPEED = 3600;
-const SHAKE_GAIN = 160;
-const SHAKE_MAX_BONUS = 4800;
+const SHAKE_BASE_SPEED = 3600
+const SHAKE_GAIN = 160
+const SHAKE_MAX_BONUS = 4800
 
 /** 一次姿态采样的平面分量（度）。 */
 export interface TiltSample {
   /** 前后倾：平放为 0，向自己倾斜为正。 */
-  readonly beta: number;
+  readonly beta: number
   /** 左右倾：平放为 0，向右倾为正。 */
-  readonly gamma: number;
+  readonly gamma: number
 }
 
 /** 摇一摇冲量（px/s）。 */
 export interface ShakeVector {
-  readonly vx: number;
-  readonly vy: number;
+  readonly vx: number
+  readonly vy: number
 }
 
 /** 屏幕方向角（0/90/180/270）：横屏时倾斜轴要换过来。 */
 const screenAngleDeg = (): number => {
-  if (typeof screen === 'undefined' || !screen.orientation) return 0;
-  return screen.orientation.angle || 0;
-};
+  if (typeof screen === 'undefined' || !screen.orientation) return 0
+  return screen.orientation.angle || 0
+}
 
 /** 把角度差折到最近的等价角，避免从 179° 跳到 -179° 时方向反转。 */
 const nearestDelta = (delta: number, period: number): number => {
-  const half = period / 2;
-  return ((((delta + half) % period) + period) % period) - half;
-};
+  const half = period / 2
+  return ((((delta + half) % period) + period) % period) - half
+}
 
 /**
  * 倾斜 → 重力向量：按三角函数投影，倾角 θ 的分量是 `gravity × sin(θ)`。
@@ -60,24 +60,25 @@ export function tiltGravity(
   sample: TiltSample,
   baseline: TiltSample,
   gravity: number,
-  screenAngle: number = screenAngleDeg(),
+  screenAngle: number = screenAngleDeg()
 ): GravityVector {
-  const dBeta = nearestDelta(sample.beta - baseline.beta, 360);
-  const dGamma = nearestDelta(sample.gamma - baseline.gamma, 180);
-  if (Math.abs(dBeta) < TILT_DEAD_ZONE_DEG && Math.abs(dGamma) < TILT_DEAD_ZONE_DEG) return { gx: 0, gy: 0 };
-  if (!Number.isFinite(gravity) || gravity <= 0) return { gx: 0, gy: 0 };
-  const rad = Math.PI / 180;
-  const ax = gravity * Math.sin(dGamma * rad);
-  const ay = gravity * Math.sin(dBeta * rad);
+  const dBeta = nearestDelta(sample.beta - baseline.beta, 360)
+  const dGamma = nearestDelta(sample.gamma - baseline.gamma, 180)
+  if (Math.abs(dBeta) < TILT_DEAD_ZONE_DEG && Math.abs(dGamma) < TILT_DEAD_ZONE_DEG)
+    return { gx: 0, gy: 0 }
+  if (!Number.isFinite(gravity) || gravity <= 0) return { gx: 0, gy: 0 }
+  const rad = Math.PI / 180
+  const ax = gravity * Math.sin(dGamma * rad)
+  const ay = gravity * Math.sin(dBeta * rad)
   switch (((screenAngle % 360) + 360) % 360) {
     case 90:
-      return { gx: ay, gy: -ax };
+      return { gx: ay, gy: -ax }
     case 180:
-      return { gx: -ax, gy: -ay };
+      return { gx: -ax, gy: -ay }
     case 270:
-      return { gx: -ay, gy: ax };
+      return { gx: -ay, gy: ax }
     default:
-      return { gx: ax, gy: ay };
+      return { gx: ax, gy: ay }
   }
 }
 
@@ -90,26 +91,32 @@ export function tiltGravity(
  * @param throwPower - 配置里的总力度倍率；`1` 即基准力度。
  * @returns 初速度；加速度不足阈值或横向/纵向都为 0（方向不可用）时返回 `null`。
  */
-export function shakeImpulse(ax: number, ay: number, az: number, throwPower: number): ShakeVector | null {
-  const mag = Math.hypot(ax, ay, az);
-  if (!Number.isFinite(mag) || mag < SHAKE_THRESHOLD) return null;
-  const lateral = Math.hypot(ax, ay);
-  if (lateral < 1e-6) return null;
-  const speed = (SHAKE_BASE_SPEED + Math.min(SHAKE_MAX_BONUS, mag * SHAKE_GAIN)) * Math.max(0, throwPower);
-  return { vx: (ax / lateral) * speed, vy: (ay / lateral) * speed };
+export function shakeImpulse(
+  ax: number,
+  ay: number,
+  az: number,
+  throwPower: number
+): ShakeVector | null {
+  const mag = Math.hypot(ax, ay, az)
+  if (!Number.isFinite(mag) || mag < SHAKE_THRESHOLD) return null
+  const lateral = Math.hypot(ax, ay)
+  if (lateral < 1e-6) return null
+  const speed =
+    (SHAKE_BASE_SPEED + Math.min(SHAKE_MAX_BONUS, mag * SHAKE_GAIN)) * Math.max(0, throwPower)
+  return { vx: (ax / lateral) * speed, vy: (ay / lateral) * speed }
 }
 
 /** 环境是否具备传感器 API：HTTP 下这两个全局类型不存在，不能靠事件是否到达来判断。 */
 export function canReadMotionSensors(): boolean {
-  return typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceMotionEvent !== 'undefined';
+  return typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceMotionEvent !== 'undefined'
 }
 
 /** 本次要申请授权的传感器种类：只问真正要用的那一个事件。 */
 export interface MotionSensorKinds {
   /** 倾斜（deviceorientation）。 */
-  readonly tilt: boolean;
+  readonly tilt: boolean
   /** 摇一摇（devicemotion）。 */
-  readonly shake: boolean;
+  readonly shake: boolean
 }
 
 /**
@@ -121,19 +128,19 @@ export interface MotionSensorKinds {
  */
 export async function requestMotionPermission(kinds: MotionSensorKinds): Promise<boolean> {
   const ask = async (ctor: unknown): Promise<boolean> => {
-    if (ctor === undefined) return false;
-    const fn = (ctor as { requestPermission?: () => Promise<string> }).requestPermission;
-    if (typeof fn !== 'function') return true; // 安卓 / 桌面没有这个 API，视为已授权
+    if (ctor === undefined) return false
+    const fn = (ctor as { requestPermission?: () => Promise<string> }).requestPermission
+    if (typeof fn !== 'function') return true // 安卓 / 桌面没有这个 API，视为已授权
     try {
-      return (await fn.call(ctor)) === 'granted';
+      return (await fn.call(ctor)) === 'granted'
     } catch {
-      return false;
+      return false
     }
-  };
-  const granted: boolean[] = [];
-  if (kinds.tilt) granted.push(await ask(globalThis.DeviceOrientationEvent));
-  if (kinds.shake) granted.push(await ask(globalThis.DeviceMotionEvent));
-  return granted.every(Boolean);
+  }
+  const granted: boolean[] = []
+  if (kinds.tilt) granted.push(await ask(globalThis.DeviceOrientationEvent))
+  if (kinds.shake) granted.push(await ask(globalThis.DeviceMotionEvent))
+  return granted.every(Boolean)
 }
 
 /**
@@ -143,13 +150,14 @@ export async function requestMotionPermission(kinds: MotionSensorKinds): Promise
  * @returns 取消订阅。
  */
 export function subscribeTilt(onSample: (sample: TiltSample) => void): () => void {
-  if (typeof window === 'undefined' || typeof DeviceOrientationEvent === 'undefined') return () => {};
+  if (typeof window === 'undefined' || typeof DeviceOrientationEvent === 'undefined')
+    return () => {}
   const handler = (e: DeviceOrientationEvent): void => {
-    if (e.beta === null || e.gamma === null) return;
-    onSample({ beta: e.beta, gamma: e.gamma });
-  };
-  window.addEventListener('deviceorientation', handler, true);
-  return () => window.removeEventListener('deviceorientation', handler, true);
+    if (e.beta === null || e.gamma === null) return
+    onSample({ beta: e.beta, gamma: e.gamma })
+  }
+  window.addEventListener('deviceorientation', handler, true)
+  return () => window.removeEventListener('deviceorientation', handler, true)
 }
 
 /**
@@ -164,23 +172,24 @@ export function subscribeTilt(onSample: (sample: TiltSample) => void): () => voi
  */
 export function subscribeShake(
   onShake: (ax: number, ay: number, az: number) => void,
-  now: () => number = () => performance.now(),
+  now: () => number = () => performance.now()
 ): () => void {
-  if (typeof window === 'undefined' || typeof DeviceMotionEvent === 'undefined') return () => {};
-  let lastAt = 0;
+  if (typeof window === 'undefined' || typeof DeviceMotionEvent === 'undefined') return () => {}
+  let lastAt = 0
   const handler = (e: DeviceMotionEvent): void => {
-    const a = e.acceleration;
-    const raw = a && (a.x !== null || a.y !== null || a.z !== null) ? a : e.accelerationIncludingGravity;
-    if (!raw) return;
-    const ax = raw.x ?? 0;
-    const ay = raw.y ?? 0;
-    const az = raw.z ?? 0;
-    if (Math.hypot(ax, ay, az) < SHAKE_THRESHOLD) return;
-    const at = now();
-    if (at - lastAt < SHAKE_COOLDOWN_MS) return;
-    lastAt = at;
-    onShake(ax, ay, az);
-  };
-  window.addEventListener('devicemotion', handler, true);
-  return () => window.removeEventListener('devicemotion', handler, true);
+    const a = e.acceleration
+    const raw =
+      a && (a.x !== null || a.y !== null || a.z !== null) ? a : e.accelerationIncludingGravity
+    if (!raw) return
+    const ax = raw.x ?? 0
+    const ay = raw.y ?? 0
+    const az = raw.z ?? 0
+    if (Math.hypot(ax, ay, az) < SHAKE_THRESHOLD) return
+    const at = now()
+    if (at - lastAt < SHAKE_COOLDOWN_MS) return
+    lastAt = at
+    onShake(ax, ay, az)
+  }
+  window.addEventListener('devicemotion', handler, true)
+  return () => window.removeEventListener('devicemotion', handler, true)
 }

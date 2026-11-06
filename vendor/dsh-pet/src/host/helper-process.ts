@@ -15,11 +15,11 @@ export {
   hasGraphicalDisplay,
   packageRoot,
   readElectronVersion,
-  resolveElectronPath,
-} from './helper/electron.ts';
-export type { ElectronDownloadLog, EnsureElectronOptions } from './helper/electron.ts';
-export { BRIDGE_PREFIX } from './helper/bridge.ts';
-export type { BridgeHandler, BridgeRequest, BridgeResponse } from './helper/bridge.ts';
+  resolveElectronPath
+} from './helper/electron.ts'
+export type { ElectronDownloadLog, EnsureElectronOptions } from './helper/electron.ts'
+export { BRIDGE_PREFIX } from './helper/bridge.ts'
+export type { BridgeHandler, BridgeRequest, BridgeResponse } from './helper/bridge.ts'
 export {
   HELPER_STABLE_MS,
   HELPER_STOP_GRACE_MS,
@@ -29,6 +29,6 @@ export {
   helperRunIsStable,
   restartBackoffDelayMs,
   shouldCircuitBreak,
-  shouldFallbackToNoSandbox,
-} from './helper/restart.ts';
-export { HelperProcess, helperLaunchArgs, helperSpawnEnv } from './helper/child.ts';
+  shouldFallbackToNoSandbox
+} from './helper/restart.ts'
+export { HelperProcess, helperLaunchArgs, helperSpawnEnv } from './helper/child.ts'

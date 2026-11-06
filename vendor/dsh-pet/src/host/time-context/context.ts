@@ -5,8 +5,8 @@
  * 必须始终成立：同一日期多次调用结果一致，不依赖调用顺序。
  * @module dsh-pet/src/host/time-context/context
  */
-import { MAX_AHEAD, MAX_LOOKBACK, SEASON_ENTRIES } from './entries.ts';
-import type { Candidate, Entry, RankedEntry } from './entries.ts';
+import { MAX_AHEAD, MAX_LOOKBACK, SEASON_ENTRIES } from './entries.ts'
+import type { Candidate, Entry, RankedEntry } from './entries.ts'
 import {
   DEFAULT_AFTER,
   DEFAULT_AHEAD,
@@ -17,9 +17,9 @@ import {
   WEEKDAYS,
   dayKindOf,
   pad2,
-  timeSlotOf,
-} from './constants.ts';
-import { dayOfYear, dayOfYearOf, entriesAt } from './lunar.ts';
+  timeSlotOf
+} from './constants.ts'
+import { dayOfYear, dayOfYearOf, entriesAt } from './lunar.ts'
 
 /**
  * 相位 → 从句措辞。
@@ -27,17 +27,17 @@ import { dayOfYear, dayOfYearOf, entriesAt } from './lunar.ts';
  * @param delta - 相对节日起始日的天数：> 0 = 还有这么多天；0 = 起始当天；< 0 = 已在节期内或过后。
  */
 function phraseOf(entry: Entry, delta: number): string {
-  const span = entry.span ?? DEFAULT_SPAN;
-  if (delta > 0) return delta === 1 ? '明天就是' + entry.name : '快要过' + entry.name + '了';
-  if (delta === 0) return '今天是' + (entry.spoken ?? entry.name);
+  const span = entry.span ?? DEFAULT_SPAN
+  if (delta > 0) return delta === 1 ? '明天就是' + entry.name : '快要过' + entry.name + '了'
+  if (delta === 0) return '今天是' + (entry.spoken ?? entry.name)
   // 节期内（长假分段说，避免十几天重复同一句）：进入节日体的第 daysIn + 1 天
-  const daysIn = -delta;
+  const daysIn = -delta
   if (daysIn < span) {
-    return span - daysIn === 1 ? entry.name + '假期最后一天了' : '还在' + entry.name + '假期里';
+    return span - daysIn === 1 ? entry.name + '假期最后一天了' : '还在' + entry.name + '假期里'
   }
   // 节后：rest 是「结束后第几天」（0 起）
-  const rest = daysIn - span;
-  return rest <= 1 ? entry.name + '刚过完' : entry.name + '这么快就过完了';
+  const rest = daysIn - span
+  return rest <= 1 ? entry.name + '刚过完' : entry.name + '这么快就过完了'
 }
 
 /**
@@ -46,43 +46,43 @@ function phraseOf(entry: Entry, delta: number): string {
  * @param delta - 相对节日起始日的天数。
  */
 function candidateOf(ranked: RankedEntry, delta: number): Candidate | undefined {
-  const { entry, priority } = ranked;
-  const ahead = entry.ahead ?? DEFAULT_AHEAD;
-  const span = entry.span ?? DEFAULT_SPAN;
-  const after = entry.after ?? DEFAULT_AFTER;
-  const daysIn = -delta;
+  const { entry, priority } = ranked
+  const ahead = entry.ahead ?? DEFAULT_AHEAD
+  const span = entry.span ?? DEFAULT_SPAN
+  const after = entry.after ?? DEFAULT_AFTER
+  const daysIn = -delta
   if (delta > 0) {
-    if (delta > ahead) return undefined;
+    if (delta > ahead) return undefined
   } else if (delta < 0) {
-    if (daysIn >= span + after) return undefined;
+    if (daysIn >= span + after) return undefined
   }
-  return { clause: phraseOf(entry, delta), priority };
+  return { clause: phraseOf(entry, delta), priority }
 }
 
 /** 假期区间 → 候选从句（不在窗口内返回 undefined）。 */
 function seasonCandidateOf(date: Date): Candidate | undefined {
-  const year = date.getFullYear();
-  const today = dayOfYear(date);
+  const year = date.getFullYear()
+  const today = dayOfYear(date)
   for (const ranked of SEASON_ENTRIES) {
-    const { entry, priority, from: fromMd, to: toMd } = ranked;
-    const name = entry.name;
-    const from = dayOfYearOf(year, fromMd);
-    const to = dayOfYearOf(year, toMd);
+    const { entry, priority, from: fromMd, to: toMd } = ranked
+    const name = entry.name
+    const from = dayOfYearOf(year, fromMd)
+    const to = dayOfYearOf(year, toMd)
     if (today < from) {
-      const ahead = from - today;
-      if (ahead > SEASON_AHEAD) continue;
-      return { clause: ahead === 1 ? '明天就放' + name + '了' : '快要放' + name + '了', priority };
+      const ahead = from - today
+      if (ahead > SEASON_AHEAD) continue
+      return { clause: ahead === 1 ? '明天就放' + name + '了' : '快要放' + name + '了', priority }
     }
     if (today <= to) {
-      if (today === from) return { clause: name + '开始了', priority };
-      if (to - today < SEASON_ENDING_AHEAD) return { clause: name + '快结束了', priority };
-      return { clause: '正在放' + name, priority };
+      if (today === from) return { clause: name + '开始了', priority }
+      if (to - today < SEASON_ENDING_AHEAD) return { clause: name + '快结束了', priority }
+      return { clause: '正在放' + name, priority }
     }
-    const rest = today - to - 1;
-    if (rest >= SEASON_AFTER) continue;
-    return { clause: rest <= 1 ? name + '刚结束' : name + '这么快就过完了', priority };
+    const rest = today - to - 1
+    if (rest >= SEASON_AFTER) continue
+    return { clause: rest <= 1 ? name + '刚结束' : name + '这么快就过完了', priority }
   }
-  return undefined;
+  return undefined
 }
 
 /**
@@ -90,16 +90,16 @@ function seasonCandidateOf(date: Date): Candidate | undefined {
  * @returns 如「今天是大年初一」「快要过国庆节了」「还在春节假期里」「正在放暑假」；无节日时 ''。
  */
 function holidayClauseOf(date: Date): string {
-  let best: Candidate | undefined;
+  let best: Candidate | undefined
   const keep = (candidate: Candidate | undefined): void => {
-    if (candidate && (!best || candidate.priority < best.priority)) best = candidate;
-  };
-  for (let delta = -MAX_LOOKBACK; delta <= MAX_AHEAD; delta++) {
-    const day = new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta);
-    for (const ranked of entriesAt(day)) keep(candidateOf(ranked, delta));
+    if (candidate && (!best || candidate.priority < best.priority)) best = candidate
   }
-  keep(seasonCandidateOf(date));
-  return best ? best.clause : '';
+  for (let delta = -MAX_LOOKBACK; delta <= MAX_AHEAD; delta++) {
+    const day = new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta)
+    for (const ranked of entriesAt(day)) keep(candidateOf(ranked, delta))
+  }
+  keep(seasonCandidateOf(date))
+  return best ? best.clause : ''
 }
 
 /**
@@ -111,10 +111,10 @@ function holidayClauseOf(date: Date): string {
  */
 export function timeContextOf(date: Date): string {
   // 非法 Date 的 getFullYear()/getDay() 都返回 NaN，直接拼会产出「NaN年NaN月」——显式挡掉
-  if (Number.isNaN(date.getTime())) return '';
-  const day = date.getDay();
-  const hour = date.getHours();
-  const holiday = holidayClauseOf(date);
+  if (Number.isNaN(date.getTime())) return ''
+  const day = date.getDay()
+  const hour = date.getHours()
+  const holiday = holidayClauseOf(date)
   return (
     '【当下】现在是' +
     date.getFullYear() +
@@ -134,7 +134,7 @@ export function timeContextOf(date: Date): string {
     dayKindOf(day) +
     (holiday ? '，' + holiday : '') +
     '。这只是背景，不必刻意报时，也别句句都提节日——多数时候正常说话就好，真贴切时才顺口带一句。'
-  );
+  )
 }
 
 /**
@@ -147,13 +147,13 @@ export function timeContextOf(date: Date): string {
  * @returns `ts` 或 `now` 非法时返回空串（调用方据此不加前缀，原样发送）。
  */
 export function historyStampOf(ts: number, now: Date): string {
-  const at = new Date(ts);
-  if (Number.isNaN(at.getTime()) || Number.isNaN(now.getTime())) return '';
+  const at = new Date(ts)
+  if (Number.isNaN(at.getTime()) || Number.isNaN(now.getTime())) return ''
   const date =
     (at.getFullYear() === now.getFullYear() ? '' : at.getFullYear() + '年') +
     (at.getMonth() + 1) +
     '月' +
     at.getDate() +
-    '日';
-  return date + ' ' + pad2(at.getHours()) + ':' + pad2(at.getMinutes());
+    '日'
+  return date + ' ' + pad2(at.getHours()) + ':' + pad2(at.getMinutes())
 }

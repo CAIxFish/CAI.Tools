@@ -10,36 +10,36 @@ import {
   pullAngle,
   slingshotPower,
   slingshotVelocity,
-  type DragSample,
-} from '../../../shared/physics.ts';
-import type { BoxPoint } from './geometry.ts';
-import type { PhysicsParams } from '../../../shared/types.ts';
+  type DragSample
+} from '../../../shared/physics.ts'
+import type { BoxPoint } from './geometry.ts'
+import type { PhysicsParams } from '../../../shared/types.ts'
 
 /** 松手结算的输入。 */
 export interface ReleaseInput {
   /** 松手时的包围盒左上角（取弹簧跟随的实时值，不是指针目标）。 */
-  box: BoxPoint;
+  box: BoxPoint
   /** 按下时的宠物中心（px），弹弓拉向量的起点。 */
-  anchor: { x: number; y: number };
+  anchor: { x: number; y: number }
   /** 盒半宽半高（px）。 */
-  half: { w: number; h: number };
+  half: { w: number; h: number }
   /** 宠物宽度（px），弹弓参考拉距按它缩放。 */
-  size: number;
+  size: number
   /** 本次是否为弹弓（按下间隔够短）。 */
-  sling: boolean;
+  sling: boolean
   /** 指针轨迹采样。 */
-  trail: readonly DragSample[];
+  trail: readonly DragSample[]
   /** 松手时刻（ms）。 */
-  now: number;
+  now: number
   /** 该宠物的物理参数。 */
-  physics: PhysicsParams;
+  physics: PhysicsParams
 }
 
 /** 松手去向。 */
 export type ReleaseDecision =
   | { kind: 'sling'; dist: number; power: number; velocity: { vx: number; vy: number } }
   | { kind: 'throw'; velocity: { vx: number; vy: number } }
-  | { kind: 'place' };
+  | { kind: 'place' }
 
 /**
  * 决定松手之后怎么落。
@@ -50,17 +50,17 @@ export type ReleaseDecision =
 export function decideRelease(input: ReleaseInput): ReleaseDecision {
   if (input.sling) {
     // 力度取拉距（与手速无关），方向与拉向相反；拉向量用宠物实际中心算。
-    const pullX = input.box.x + input.half.w - input.anchor.x;
-    const pullY = input.box.y + input.half.h - input.anchor.y;
-    const dist = Math.hypot(pullX, pullY);
-    const power = slingshotPower(dist, input.size);
+    const pullX = input.box.x + input.half.w - input.anchor.x
+    const pullY = input.box.y + input.half.h - input.anchor.y
+    const dist = Math.hypot(pullX, pullY)
+    const power = slingshotPower(dist, input.size)
     return {
       kind: 'sling',
       dist,
       power,
-      velocity: slingshotVelocity(pullAngle(pullX, pullY), power, input.physics.throwPower),
-    };
+      velocity: slingshotVelocity(pullAngle(pullX, pullY), power, input.physics.throwPower)
+    }
   }
-  const velocity = estimateReleaseVelocity(input.trail as DragSample[], input.now, input.physics);
-  return velocity ? { kind: 'throw', velocity } : { kind: 'place' };
+  const velocity = estimateReleaseVelocity(input.trail as DragSample[], input.now, input.physics)
+  return velocity ? { kind: 'throw', velocity } : { kind: 'place' }
 }

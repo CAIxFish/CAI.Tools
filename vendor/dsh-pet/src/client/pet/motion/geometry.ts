@@ -5,44 +5,44 @@
  * 换算本身不夹取；越界摆放的可见下限由 {@link clampReachableBox} 在提交位置时保证。
  * @module dsh-pet/src/client/pet/motion/geometry
  */
-import { CANVAS_H, FEET_Y, HIT_BOX } from '../../../shared/constants.ts';
-import { bodyPixelBox } from '../../../shared/physics.ts';
-import type { CSSProperties } from 'react';
+import { CANVAS_H, FEET_Y, HIT_BOX } from '../../../shared/constants.ts'
+import { bodyPixelBox } from '../../../shared/physics.ts'
+import type { CSSProperties } from 'react'
 
 /** 视口尺寸。 */
 export interface Viewport {
-  width: number;
-  height: number;
+  width: number
+  height: number
 }
 
 /** 宠物盒的半宽与半高（高度按 16:9 由宽度推出）。 */
 export interface HalfSize {
-  w: number;
-  h: number;
+  w: number
+  h: number
 }
 
 /** 归一化中心（0..1，相对视口）。 */
 export interface Center {
-  rx: number;
-  ry: number;
+  rx: number
+  ry: number
 }
 
 /** 包围盒左上角像素坐标。 */
 export interface BoxPoint {
-  x: number;
-  y: number;
+  x: number
+  y: number
 }
 
 /** 宠物盒的派生度量（px），全部由宽度按固定画布基准推出。 */
 export interface PetMetrics {
   /** 盒半宽。 */
-  halfW: number;
+  halfW: number
   /** 盒半高，按 16:9 由宽度推出。 */
-  halfH: number;
+  halfH: number
   /** 舞台脚底垫高：命中框与碰撞 body 框都按它上移。 */
-  bottomPad: number;
+  bottomPad: number
   /** 左右透明边余量：漫游夹取按身体贴边，宠物能走到屏幕边缘而身体不越界。 */
-  sideAllow: number;
+  sideAllow: number
 }
 
 /**
@@ -56,8 +56,8 @@ export function derivePetMetrics(size: number): PetMetrics {
     halfW: size / 2,
     halfH: (size * 9) / 16 / 2,
     bottomPad: (size * (9 / 16) * (CANVAS_H - FEET_Y)) / CANVAS_H,
-    sideAllow: (HIT_BOX.x0 / 640) * size,
-  };
+    sideAllow: (HIT_BOX.x0 / 640) * size
+  }
 }
 
 /**
@@ -69,7 +69,7 @@ export function derivePetMetrics(size: number): PetMetrics {
  * @returns 根节点 `left`/`top` 该写的像素值。
  */
 export function centerToBox(center: Center, viewport: Viewport, half: HalfSize): BoxPoint {
-  return { x: center.rx * viewport.width - half.w, y: center.ry * viewport.height - half.h };
+  return { x: center.rx * viewport.width - half.w, y: center.ry * viewport.height - half.h }
 }
 
 /**
@@ -81,11 +81,11 @@ export function centerToBox(center: Center, viewport: Viewport, half: HalfSize):
  * @returns 可提交给 `customPos` 的归一化中心。
  */
 export function boxToRatio(box: BoxPoint, viewport: Viewport, half: HalfSize): Center {
-  return { rx: (box.x + half.w) / viewport.width, ry: (box.y + half.h) / viewport.height };
+  return { rx: (box.x + half.w) / viewport.width, ry: (box.y + half.h) / viewport.height }
 }
 
 /** 越界摆放的可见下限（px）：命中区留在视口内至少这么多，右键才点得到。 */
-export const MIN_REACHABLE_PX = 24;
+export const MIN_REACHABLE_PX = 24
 
 /**
  * 把越界摆放的盒子收到「命中区至少还可见 {@link MIN_REACHABLE_PX}」。
@@ -100,19 +100,19 @@ export const MIN_REACHABLE_PX = 24;
 export function clampReachableBox(
   box: BoxPoint,
   viewport: Viewport,
-  body: { size: number; bottomPad: number },
+  body: { size: number; bottomPad: number }
 ): BoxPoint {
   // 命中区相对盒原点的偏移直接问 bodyPixelBox：本文件不重复 HIT_BOX 的比例换算。
-  const inset = bodyPixelBox({ x: 0, y: 0, size: body.size, bottomPad: body.bottomPad });
-  const minX = MIN_REACHABLE_PX - inset.right;
-  const maxX = viewport.width - inset.left - MIN_REACHABLE_PX;
-  const minY = MIN_REACHABLE_PX - inset.bottom;
-  const maxY = viewport.height - inset.top - MIN_REACHABLE_PX;
-  const height = (body.size * 9) / 16;
+  const inset = bodyPixelBox({ x: 0, y: 0, size: body.size, bottomPad: body.bottomPad })
+  const minX = MIN_REACHABLE_PX - inset.right
+  const maxX = viewport.width - inset.left - MIN_REACHABLE_PX
+  const minY = MIN_REACHABLE_PX - inset.bottom
+  const maxY = viewport.height - inset.top - MIN_REACHABLE_PX
+  const height = (body.size * 9) / 16
   return {
     x: clampAxis(box.x, minX, maxX, (viewport.width - body.size) / 2),
-    y: clampAxis(box.y, minY, maxY, (viewport.height - height) / 2),
-  };
+    y: clampAxis(box.y, minY, maxY, (viewport.height - height) / 2)
+  }
 }
 
 /**
@@ -125,12 +125,12 @@ export function clampReachableBox(
  * @returns 夹取后的坐标（px）。
  */
 function clampAxis(value: number, lo: number, hi: number, centered: number): number {
-  return lo > hi ? centered : Math.min(Math.max(value, lo), hi);
+  return lo > hi ? centered : Math.min(Math.max(value, lo), hi)
 }
 
 /** 舞台内联样式：拖拽中取消脚垫位移，让视频贴着指针走。 */
 export function petStageStyle(dragging: boolean, bottomPad: number): CSSProperties {
-  return dragging ? { transform: 'none' } : { transform: 'translateY(' + bottomPad + 'px)' };
+  return dragging ? { transform: 'none' } : { transform: 'translateY(' + bottomPad + 'px)' }
 }
 
 /**
@@ -144,15 +144,19 @@ export function petStageStyle(dragging: boolean, bottomPad: number): CSSProperti
  * @param half - 盒的半宽半高。
  * @returns 可直接并入根节点 style 的定位字段；未定位时为空对象。
  */
-export function petRootStyle(customPos: Center | null, viewport: Viewport, half: HalfSize): CSSProperties {
-  if (!customPos) return {};
+export function petRootStyle(
+  customPos: Center | null,
+  viewport: Viewport,
+  half: HalfSize
+): CSSProperties {
+  if (!customPos) return {}
   return {
     left: customPos.rx * viewport.width - half.w + 'px',
     top: customPos.ry * viewport.height - half.h + 'px',
     // 角落定位按 data-corner 写 left/right 与 top/bottom；另一侧不归零，两套定位会同时生效、位置跳回角落。
     right: 'auto',
-    bottom: 'auto',
-  };
+    bottom: 'auto'
+  }
 }
 
 /** 命中区样式：把 640×360 画布上的命中框换算成相对宠物盒的百分比。 */
@@ -160,5 +164,5 @@ export const PET_HIT_STYLE: CSSProperties = {
   left: (HIT_BOX.x0 / 640) * 100 + '%',
   top: (HIT_BOX.y0 / 360) * 100 + '%',
   width: ((HIT_BOX.x1 - HIT_BOX.x0) / 640) * 100 + '%',
-  height: ((HIT_BOX.y1 - HIT_BOX.y0) / 360) * 100 + '%',
-};
+  height: ((HIT_BOX.y1 - HIT_BOX.y0) / 360) * 100 + '%'
+}

@@ -5,7 +5,7 @@
  * 与 styles.ts 分开是因为这里是纯字符串：改样式时 diff 只落在这里。
  * @module dsh-pet/src/client/chat/panel-css
  */
-import { px, SIZE } from './metrics.ts';
+import { px, SIZE } from './metrics.ts'
 
 /** 面板样式（选择器前缀 `pet-chat`，避免与 DSH 或其它插件撞名）。 */
 export const PANEL_CSS = `
@@ -592,4 +592,4 @@ export const PANEL_CSS = `
 .pet-chat-tip.is-on {
   opacity: 1;
 }
-`;
+`

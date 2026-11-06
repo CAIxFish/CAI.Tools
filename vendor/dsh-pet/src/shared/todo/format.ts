@@ -5,31 +5,31 @@
  * 不负责取数与时区换算：`datetime-local` 的读写都按浏览器本地时区，与用户看到的一致。
  * @module dsh-pet/src/shared/todo/format
  */
-import type { TodoItem } from './types.ts';
+import type { TodoItem } from './types.ts'
 
-const MINUTE_MS = 60 * 1000;
-const HOUR_MS = 60 * MINUTE_MS;
-const DAY_MS = 24 * HOUR_MS;
+const MINUTE_MS = 60 * 1000
+const HOUR_MS = 60 * MINUTE_MS
+const DAY_MS = 24 * HOUR_MS
 
 /** 紧迫度：面板据此染色，overdue 最红、undated 最淡。 */
-export type TodoUrgency = 'overdue' | 'soon' | 'today' | 'later' | 'undated';
+export type TodoUrgency = 'overdue' | 'soon' | 'today' | 'later' | 'undated'
 
 /** 星期名，索引与 Date.getDay() 对齐。 */
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const
 
 /** 两位补零。 */
 function pad2(value: number): string {
-  return String(value).padStart(2, '0');
+  return String(value).padStart(2, '0')
 }
 
 /** 当天零点的时间戳：跨日比较用它，避开夏令时造成的 23/25 小时日。 */
 function startOfDay(date: Date): number {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
 }
 
 /** 两个时刻相差几个自然日（按本地日历，向前为负）。 */
 function dayDiff(target: Date, base: Date): number {
-  return Math.round((startOfDay(target) - startOfDay(base)) / DAY_MS);
+  return Math.round((startOfDay(target) - startOfDay(base)) / DAY_MS)
 }
 
 /**
@@ -39,11 +39,11 @@ function dayDiff(target: Date, base: Date): number {
  * @returns 例如「25分钟」「3小时」「2天」。
  */
 export function spanText(ms: number): string {
-  const minutes = Math.max(1, Math.round(Math.abs(ms) / MINUTE_MS));
-  if (minutes < 60) return `${minutes}分钟`;
-  const hours = Math.max(1, Math.round(minutes / 60));
-  if (hours < 24) return `${hours}小时`;
-  return `${Math.max(1, Math.round(hours / 24))}天`;
+  const minutes = Math.max(1, Math.round(Math.abs(ms) / MINUTE_MS))
+  if (minutes < 60) return `${minutes}分钟`
+  const hours = Math.max(1, Math.round(minutes / 60))
+  if (hours < 24) return `${hours}小时`
+  return `${Math.max(1, Math.round(hours / 24))}天`
 }
 
 /**
@@ -54,15 +54,15 @@ export function spanText(ms: number): string {
  * @returns 「今天 18:00」「明天 09:00」「周五 20:00」「11月3日 09:00」「无期限」。
  */
 export function dueLabel(dueAt: number | null, now: number): string {
-  if (dueAt === null) return '无期限';
-  const due = new Date(dueAt);
-  const clock = `${pad2(due.getHours())}:${pad2(due.getMinutes())}`;
-  const days = dayDiff(due, new Date(now));
-  if (days === 0) return `今天 ${clock}`;
-  if (days === 1) return `明天 ${clock}`;
-  if (days === 2) return `后天 ${clock}`;
-  if (days > 2 && days < 7) return `${WEEKDAYS[due.getDay()]} ${clock}`;
-  return `${due.getMonth() + 1}月${due.getDate()}日 ${clock}`;
+  if (dueAt === null) return '无期限'
+  const due = new Date(dueAt)
+  const clock = `${pad2(due.getHours())}:${pad2(due.getMinutes())}`
+  const days = dayDiff(due, new Date(now))
+  if (days === 0) return `今天 ${clock}`
+  if (days === 1) return `明天 ${clock}`
+  if (days === 2) return `后天 ${clock}`
+  if (days > 2 && days < 7) return `${WEEKDAYS[due.getDay()]} ${clock}`
+  return `${due.getMonth() + 1}月${due.getDate()}日 ${clock}`
 }
 
 /**
@@ -73,9 +73,9 @@ export function dueLabel(dueAt: number | null, now: number): string {
  * @returns 「还剩2小时」「已逾期3天」或 `''`。
  */
 export function remainingLabel(dueAt: number | null, now: number): string {
-  if (dueAt === null) return '';
-  if (dueAt <= now) return `已逾期${spanText(now - dueAt)}`;
-  return `还剩${spanText(dueAt - now)}`;
+  if (dueAt === null) return ''
+  if (dueAt <= now) return `已逾期${spanText(now - dueAt)}`
+  return `还剩${spanText(dueAt - now)}`
 }
 
 /**
@@ -86,12 +86,12 @@ export function remainingLabel(dueAt: number | null, now: number): string {
  * @returns 6 小时内为 soon，24 小时内为 today，更远为 later。
  */
 export function todoUrgency(dueAt: number | null, now: number): TodoUrgency {
-  if (dueAt === null) return 'undated';
-  const remaining = dueAt - now;
-  if (remaining <= 0) return 'overdue';
-  if (remaining <= 6 * HOUR_MS) return 'soon';
-  if (remaining <= DAY_MS) return 'today';
-  return 'later';
+  if (dueAt === null) return 'undated'
+  const remaining = dueAt - now
+  if (remaining <= 0) return 'overdue'
+  if (remaining <= 6 * HOUR_MS) return 'soon'
+  if (remaining <= DAY_MS) return 'today'
+  return 'later'
 }
 
 /**
@@ -103,12 +103,12 @@ export function todoUrgency(dueAt: number | null, now: number): TodoUrgency {
  */
 export function metaLabel(todo: TodoItem, now: number): string {
   if (todo.done) {
-    return todo.dueAt === null ? '已完成' : `已完成 · ${dueLabel(todo.dueAt, now)}`;
+    return todo.dueAt === null ? '已完成' : `已完成 · ${dueLabel(todo.dueAt, now)}`
   }
-  if (todo.dueAt === null) return '无期限';
-  const relative = remainingLabel(todo.dueAt, now);
-  if (todo.dueAt <= now) return relative;
-  return `${dueLabel(todo.dueAt, now)} · ${relative}`;
+  if (todo.dueAt === null) return '无期限'
+  const relative = remainingLabel(todo.dueAt, now)
+  if (todo.dueAt <= now) return relative
+  return `${dueLabel(todo.dueAt, now)} · ${relative}`
 }
 
 /**
@@ -118,11 +118,11 @@ export function metaLabel(todo: TodoItem, now: number): string {
  * @returns `YYYY-MM-DDTHH:mm`（本地时区）。
  */
 export function formatDateTimeLocal(ms: number): string {
-  const date = new Date(ms);
+  const date = new Date(ms)
   return (
     `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}` +
     `T${pad2(date.getHours())}:${pad2(date.getMinutes())}`
-  );
+  )
 }
 
 /**
@@ -132,16 +132,17 @@ export function formatDateTimeLocal(ms: number): string {
  * @returns epoch 毫秒；空串、格式非法或日期不存在（如 2 月 30 日）时返回 null。
  */
 export function parseDateTimeLocal(value: string): number | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value.trim());
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
-  const date = new Date(year, month - 1, day, hour, minute, 0, 0);
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value.trim())
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null
+  const date = new Date(year, month - 1, day, hour, minute, 0, 0)
   // 组件回读校验：2 月 30 日会被 Date 滚到 3 月，这里把它判成非法而不是悄悄改期。
-  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
-  return date.getTime();
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day)
+    return null
+  return date.getTime()
 }

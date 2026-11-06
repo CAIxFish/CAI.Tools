@@ -6,7 +6,7 @@
  */
 
 /** 播完（或失败）后再留这么久，让人看完最后一个字（ms）。 */
-export const BUBBLE_HOLD_TAIL_MS = 1_500;
+export const BUBBLE_HOLD_TAIL_MS = 1_500
 
 /**
  * 一句播报最多把气泡挂多久（ms）。
@@ -14,7 +14,7 @@ export const BUBBLE_HOLD_TAIL_MS = 1_500;
  * 口径是「合成超时 + 截断后可念的最长语音 + 尾巴」再留余量：超过它说明语音那条线
  * 已经断了，气泡不能跟着一起挂死。
  */
-export const BUBBLE_HOLD_MAX_MS = 50_000;
+export const BUBBLE_HOLD_MAX_MS = 50_000
 
 /** 收起计划的事件；`seq` 是播报序号，用来丢弃迟到的「上一句播完了」。 */
 export type BubbleHoldEvent =
@@ -22,19 +22,19 @@ export type BubbleHoldEvent =
   | { readonly kind: 'hold'; readonly seq: number }
   | { readonly kind: 'release'; readonly seq: number }
   | { readonly kind: 'hide' }
-  | { readonly kind: 'clear' };
+  | { readonly kind: 'clear' }
 
 /** 气泡的计时状态；`delayMs` 为 null 表示不设自动收起，等下一个事件。 */
 export interface BubbleHoldState {
-  readonly on: boolean;
+  readonly on: boolean
   /** 正在等的播报序号；null = 没在等语音。 */
-  readonly holdSeq: number | null;
+  readonly holdSeq: number | null
   /** 下一次自动收起还要等多久（ms）；null = 不设计时器。 */
-  readonly delayMs: number | null;
+  readonly delayMs: number | null
 }
 
 /** 收起状态的初值；两端都从这里开始。 */
-export const BUBBLE_HOLD_IDLE: BubbleHoldState = { on: false, delayMs: null, holdSeq: null };
+export const BUBBLE_HOLD_IDLE: BubbleHoldState = { on: false, delayMs: null, holdSeq: null }
 
 /**
  * 推进一步。
@@ -47,15 +47,16 @@ export const BUBBLE_HOLD_IDLE: BubbleHoldState = { on: false, delayMs: null, hol
  * @returns 新状态；无事发生时返回同一引用，调用方据此跳过重排计时器。
  */
 export function reduceBubbleHold(state: BubbleHoldState, event: BubbleHoldEvent): BubbleHoldState {
-  if (event.kind === 'show') return { delayMs: Math.max(0, event.durationMs), holdSeq: null, on: true };
-  if (event.kind === 'clear') return BUBBLE_HOLD_IDLE;
-  if (event.kind === 'hide') return state.on ? BUBBLE_HOLD_IDLE : state;
-  if (!state.on) return state;
+  if (event.kind === 'show')
+    return { delayMs: Math.max(0, event.durationMs), holdSeq: null, on: true }
+  if (event.kind === 'clear') return BUBBLE_HOLD_IDLE
+  if (event.kind === 'hide') return state.on ? BUBBLE_HOLD_IDLE : state
+  if (!state.on) return state
   if (event.kind === 'hold') {
-    if (state.holdSeq === event.seq) return state; // 同一句重复通知：不重置上限
-    return { delayMs: BUBBLE_HOLD_MAX_MS, holdSeq: event.seq, on: true };
+    if (state.holdSeq === event.seq) return state // 同一句重复通知：不重置上限
+    return { delayMs: BUBBLE_HOLD_MAX_MS, holdSeq: event.seq, on: true }
   }
   // release 只认当前这句：上一句迟到的收尾不能把这一句的等待提前结束。
-  if (state.holdSeq !== event.seq) return state;
-  return { delayMs: BUBBLE_HOLD_TAIL_MS, holdSeq: null, on: true };
+  if (state.holdSeq !== event.seq) return state
+  return { delayMs: BUBBLE_HOLD_TAIL_MS, holdSeq: null, on: true }
 }

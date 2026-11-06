@@ -4,20 +4,20 @@
  * 扩展名由调用方探测后传入（`thumbExt()` 读 UA），本模块不碰浏览器环境。
  * @module dsh-pet/src/client/pet/animation/assets
  */
-import { ROUTE_PATH } from '../../../shared/constants.ts';
+import { ROUTE_PATH } from '../../../shared/constants.ts'
 
 /** 素材地址的输入。 */
 export interface AssetSource {
   /** 第三方点播给的完整地址（已由宿主限 http/https）；给了就优先用它。 */
-  cueUrl?: string | null;
+  cueUrl?: string | null
   /** 素材根（= 配置文件前缀）；多实例共享同一素材目录。 */
-  assetRoot: string;
+  assetRoot: string
   /** 宠物 id，素材根缺失时的兜底。 */
-  id: string;
+  id: string
   /** 动画名。 */
-  anim: string;
+  anim: string
   /** 扩展名（含点，如 `.webm`）。 */
-  ext: string;
+  ext: string
 }
 
 /**
@@ -27,7 +27,14 @@ export interface AssetSource {
  * @returns 可直接 fetch 的地址；`cueUrl` 优先。
  */
 export function animationAssetUrl(source: AssetSource): string {
-  if (source.cueUrl) return source.cueUrl;
-  const root = source.assetRoot === '' ? source.id : source.assetRoot;
-  return ROUTE_PATH + '/thumb/' + encodeURIComponent(root) + '/' + encodeURIComponent(source.anim) + source.ext;
+  if (source.cueUrl) return source.cueUrl
+  const root = source.assetRoot === '' ? source.id : source.assetRoot
+  return (
+    ROUTE_PATH +
+    '/thumb/' +
+    encodeURIComponent(root) +
+    '/' +
+    encodeURIComponent(source.anim) +
+    source.ext
+  )
 }

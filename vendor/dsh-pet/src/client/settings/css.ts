@@ -150,19 +150,19 @@ const SETTINGS_CSS = [
   '.dsh-pet-cfg__note{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}',
   '.dsh-pet-cfg__path{font-size:12px;line-height:18px;word-break:break-all;user-select:text;color:var(--dsw-alias-label-secondary)}',
   '.dsh-pet-cfg__path b{color:var(--dsw-alias-label-primary);font-weight:400}',
-  '.dsh-pet-cfg__cmd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;font-size:12px;line-height:18px;word-break:break-all;user-select:text;padding:6px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-interactive-bg-active);color:var(--dsw-alias-label-primary)}',
-].join('\n');
+  '.dsh-pet-cfg__cmd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;font-size:12px;line-height:18px;word-break:break-all;user-select:text;padding:6px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-interactive-bg-active);color:var(--dsw-alias-label-primary)}'
+].join('\n')
 
 /** 注入去重用的标记值，写在 `<style>` 的 `data-plugin-css` 上。 */
-const settingsCssTag = 'dsh-pet/settings.css';
+const settingsCssTag = 'dsh-pet/settings.css'
 
 /** 把设置页样式注入 `document.head`：幂等，且没有 document（SSR 或单测）时直接返回。 */
 export function injectSettingsCss(): void {
-  if (typeof document === 'undefined') return;
-  if (document.querySelector('style[data-plugin-css="' + settingsCssTag + '"]') !== null) return;
-  const tag = document.createElement('style');
-  tag.dataset.plugin = 'dsh-pet';
-  tag.dataset.pluginCss = settingsCssTag;
-  tag.textContent = SETTINGS_CSS;
-  document.head.appendChild(tag);
+  if (typeof document === 'undefined') return
+  if (document.querySelector('style[data-plugin-css="' + settingsCssTag + '"]') !== null) return
+  const tag = document.createElement('style')
+  tag.dataset.plugin = 'dsh-pet'
+  tag.dataset.pluginCss = settingsCssTag
+  tag.textContent = SETTINGS_CSS
+  document.head.appendChild(tag)
 }

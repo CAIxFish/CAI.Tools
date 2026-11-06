@@ -235,5 +235,5 @@ function confirmDialog(options) {
     confirm.focus();
   });
 }
-`;
+`
 }

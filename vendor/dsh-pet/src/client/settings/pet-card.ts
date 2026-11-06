@@ -5,34 +5,39 @@
  * 头像格与两组字段在 ./pet-card-parts，本文件只做编排。
  * @module dsh-pet/src/client/settings/pet-card
  */
-import type { ChangeEvent, FunctionComponent } from 'react';
-import type { Pet } from '../../shared/types.ts';
-import type { SettingsRuntime } from './runtime.ts';
-import { INPUT_CLASS, makeUiKit } from './ui.ts';
-import { makePetAvatarCell, makePetIdentityFields, makePetPositionFields, type PetPatch } from './pet-card-parts.ts';
+import type { ChangeEvent, FunctionComponent } from 'react'
+import type { Pet } from '../../shared/types.ts'
+import type { SettingsRuntime } from './runtime.ts'
+import { INPUT_CLASS, makeUiKit } from './ui.ts'
+import {
+  makePetAvatarCell,
+  makePetIdentityFields,
+  makePetPositionFields,
+  type PetPatch
+} from './pet-card-parts.ts'
 
 /** 宠物卡的全部输入。 */
 export interface PetCardProps {
   /** 当前选中的宠物；`null` 表示列表为空。 */
-  pet: Pet | null;
+  pet: Pet | null
   /** 表单是否禁用（保存中或配置还没加载好）。 */
-  busy: boolean;
+  busy: boolean
   /** 保存 / 同步的最近一次反馈，就近显示在卡片右上角。 */
-  msg: { kind: 'ok' | 'err' | ''; text: string };
+  msg: { kind: 'ok' | 'err' | ''; text: string }
   /** 条目级人设正文，作为实例人设输入框的 placeholder。 */
-  entryPrompt: string;
+  entryPrompt: string
   /** 头像预览地址（已带破缓存版本号）；没上传过时宿主回的就是默认 logo。 */
-  avatarSrc: string;
+  avatarSrc: string
   /** 头像正在上传：遮罩常显且文件框禁用。 */
-  avatarBusy: boolean;
+  avatarBusy: boolean
   /** 选中一张新头像；内置条目没有这个能力，传 undefined 时只显示预览、不可点。 */
-  onAvatar?: (file: File) => void;
+  onAvatar?: (file: File) => void
   /** 改选中宠物的字段。 */
-  onChange: (patch: PetPatch) => void;
+  onChange: (patch: PetPatch) => void
   /** 就近保存。 */
-  onSave: () => void;
+  onSave: () => void
   /** 删除当前宠物（先弹确认）。 */
-  onRemove: () => void;
+  onRemove: () => void
 }
 
 /**
@@ -42,23 +47,27 @@ export interface PetCardProps {
  * @returns 卡片组件。
  */
 export function makePetCard(rt: SettingsRuntime): FunctionComponent<PetCardProps> {
-  const { h, t } = rt;
-  const { tip, q, field, toggleCell } = makeUiKit({ h, t });
+  const { h, t } = rt
+  const { tip, q, field, toggleCell } = makeUiKit({ h, t })
   // 部件工厂在装配时各调一次：组件类型跨渲染稳定，卡片重渲染不会重建它们。
-  const AvatarCell = makePetAvatarCell(rt);
-  const IdentityFields = makePetIdentityFields(rt);
-  const PositionFields = makePetPositionFields(rt);
+  const AvatarCell = makePetAvatarCell(rt)
+  const IdentityFields = makePetIdentityFields(rt)
+  const PositionFields = makePetPositionFields(rt)
 
   return function PetCard(props: PetCardProps) {
-    const { pet, busy, msg } = props;
-    if (pet === null) return h('p', { className: 'dsh-pet-cfg__note', children: t('emptyPets') });
+    const { pet, busy, msg } = props
+    if (pet === null) return h('p', { className: 'dsh-pet-cfg__note', children: t('emptyPets') })
     return h('div', {
       className: 'dsh-pet-cfg__card',
       children: [
         h('div', {
           className: 'dsh-pet-cfg__cardHead',
           children: [
-            h('span', { key: 't', className: 'dsh-pet-cfg__cardTitle', children: t('petCardTitle') }),
+            h('span', {
+              key: 't',
+              className: 'dsh-pet-cfg__cardTitle',
+              children: t('petCardTitle')
+            }),
             q(t('petCardHint')),
             // 右侧动作组：auto margin 挂在这层 wrapper 上，保存结果出现 / 消失时按钮位置不会跳。
             h('div', {
@@ -70,7 +79,7 @@ export function makePetCard(rt: SettingsRuntime): FunctionComponent<PetCardProps
                   ? h('span', {
                       key: 'msg',
                       className: 'dsh-pet-cfg__msg' + (msg.kind === 'err' ? ' is-err' : ''),
-                      children: msg.text,
+                      children: msg.text
                     })
                   : null,
                 // 就近保存：宠物这一块改完就地存盘，不必滚到底部的「保存」；悬浮按钮即出快捷键气泡。
@@ -81,7 +90,7 @@ export function makePetCard(rt: SettingsRuntime): FunctionComponent<PetCardProps
                   disabled: busy,
                   className: 'dsh-pet-cfg__btn is-primary is-sm',
                   ...tip(t('saveHotkey')),
-                  children: t('save'),
+                  children: t('save')
                 }),
                 h('button', {
                   key: 'rm',
@@ -89,11 +98,11 @@ export function makePetCard(rt: SettingsRuntime): FunctionComponent<PetCardProps
                   onClick: props.onRemove,
                   disabled: busy,
                   className: 'dsh-pet-cfg__btn is-danger is-sm',
-                  children: t('remove'),
-                }),
-              ],
-            }),
-          ],
+                  children: t('remove')
+                })
+              ]
+            })
+          ]
         }),
 
         // 顶部一行：头像作左列，右侧是 2×2 的输入网格。
@@ -104,10 +113,10 @@ export function makePetCard(rt: SettingsRuntime): FunctionComponent<PetCardProps
               avatarSrc: props.avatarSrc,
               avatarBusy: props.avatarBusy,
               busy,
-              onAvatar: props.onAvatar,
+              onAvatar: props.onAvatar
             }),
-            h(IdentityFields, { pet, busy, onChange: props.onChange }),
-          ],
+            h(IdentityFields, { pet, busy, onChange: props.onChange })
+          ]
         }),
 
         h(PositionFields, { pet, busy, onChange: props.onChange }),
@@ -115,13 +124,19 @@ export function makePetCard(rt: SettingsRuntime): FunctionComponent<PetCardProps
         h('div', {
           className: 'dsh-pet-cfg__grid4',
           children: [
-            toggleCell('balanceEnabled', !!pet.balanceEnabled, busy, (v) => props.onChange({ balanceEnabled: v })),
-            toggleCell('whisperEnabled', !!pet.whisperEnabled, busy, (v) => props.onChange({ whisperEnabled: v })),
-            toggleCell('workStatusEnabled', !!pet.workStatusEnabled, busy, (v) =>
-              props.onChange({ workStatusEnabled: v }),
+            toggleCell('balanceEnabled', !!pet.balanceEnabled, busy, (v) =>
+              props.onChange({ balanceEnabled: v })
             ),
-            toggleCell('fixedEnabled', !!pet.fixedEnabled, busy, (v) => props.onChange({ fixedEnabled: v })),
-          ],
+            toggleCell('whisperEnabled', !!pet.whisperEnabled, busy, (v) =>
+              props.onChange({ whisperEnabled: v })
+            ),
+            toggleCell('workStatusEnabled', !!pet.workStatusEnabled, busy, (v) =>
+              props.onChange({ workStatusEnabled: v })
+            ),
+            toggleCell('fixedEnabled', !!pet.fixedEnabled, busy, (v) =>
+              props.onChange({ fixedEnabled: v })
+            )
+          ]
         }),
 
         // 人设（可选，实例级）：写在这只宠物上的 whisperPrompt，空 = 跟随所属条目的人设。
@@ -138,17 +153,21 @@ export function makePetCard(rt: SettingsRuntime): FunctionComponent<PetCardProps
                 value: String(pet.whisperPrompt ?? ''),
                 disabled: busy,
                 placeholder: props.entryPrompt,
-                onChange: (e: ChangeEvent<HTMLTextAreaElement>) => props.onChange({ whisperPrompt: e.target.value }),
+                onChange: (e: ChangeEvent<HTMLTextAreaElement>) =>
+                  props.onChange({ whisperPrompt: e.target.value })
               }),
               h('span', {
                 className: 'dsh-pet-cfg__count',
-                children: t('personaCount').replace('{n}', String(String(pet.whisperPrompt ?? '').length)),
-              }),
-            ],
+                children: t('personaCount').replace(
+                  '{n}',
+                  String(String(pet.whisperPrompt ?? '').length)
+                )
+              })
+            ]
           }),
-          t('personaHint'),
-        ),
-      ],
-    });
-  };
+          t('personaHint')
+        )
+      ]
+    })
+  }
 }

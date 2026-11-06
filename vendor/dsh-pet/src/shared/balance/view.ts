@@ -7,8 +7,8 @@
  * @module dsh-pet/src/shared/balance/view
  */
 
-import { HANDLERS } from './handlers/index.ts';
-import type { BalanceBubbleRow, BalanceState, BalanceUnavailable, CustomNode } from './types.ts';
+import { HANDLERS } from './handlers/index.ts'
+import type { BalanceBubbleRow, BalanceState, BalanceUnavailable, CustomNode } from './types.ts'
 
 /**
  * 不可用状态的气泡行：显式给出原因，绝不伪造数字。
@@ -20,19 +20,19 @@ function unavailableRows(state: BalanceUnavailable): BalanceBubbleRow[] {
     state.reason === 'unsupported'
       ? [
           { role: 'error', text: '当前服务商暂不支持余额查询' },
-          { role: 'sub', text: '当前服务商：' + state.provider },
+          { role: 'sub', text: '当前服务商：' + state.provider }
         ]
       : state.reason === 'credential-missing'
         ? [
             // host 的 message 已自带「缺少凭证 X」前缀，这里原样展示，不再加前缀。
             { role: 'error', text: '缺少余额查询凭证' },
-            { role: 'sub', text: state.message ?? '' },
+            { role: 'sub', text: state.message ?? '' }
           ]
         : [
             { role: 'error', text: '余额查询失败' },
-            { role: 'sub', text: state.message ?? '' },
-          ];
-  return rows.filter((r) => r.role !== 'quota' && r.text !== '');
+            { role: 'sub', text: state.message ?? '' }
+          ]
+  return rows.filter((r) => r.role !== 'quota' && r.text !== '')
 }
 
 /**
@@ -42,8 +42,8 @@ function unavailableRows(state: BalanceUnavailable): BalanceBubbleRow[] {
  * 空数组只在误用行数据时兜底成空气泡。不可用时显式展示原因，绝不伪造数字。
  */
 export function balanceBubbleView(state: BalanceState): BalanceBubbleRow[] {
-  if (!state.ok) return unavailableRows(state);
-  return HANDLERS[state.shape].rows(state);
+  if (!state.ok) return unavailableRows(state)
+  return HANDLERS[state.shape].rows(state)
 }
 
 /**
@@ -53,9 +53,9 @@ export function balanceBubbleView(state: BalanceState): BalanceBubbleRow[] {
  * 回落到收起态视图，避免点了一下却什么都没变的空交互。
  */
 export function balanceDetailView(state: BalanceState): BalanceBubbleRow[] {
-  if (!state.ok) return unavailableRows(state);
-  const handler = HANDLERS[state.shape];
-  return handler.detail ? handler.detail(state) : handler.rows(state);
+  if (!state.ok) return unavailableRows(state)
+  const handler = HANDLERS[state.shape]
+  return handler.detail ? handler.detail(state) : handler.rows(state)
 }
 
 /**
@@ -65,10 +65,10 @@ export function balanceDetailView(state: BalanceState): BalanceBubbleRow[] {
  * 页数与 {@link balancePageView} 必须同源：两边各判一次就会翻出一页空白。
  */
 export function balancePageCount(state: BalanceState): number {
-  if (!state.ok) return 1;
-  if (state.shape === 'custom') return Math.max(1, customViews(state)?.length ?? 1);
-  if (state.shape !== 'windows') return 1;
-  return state.usage ? 3 : 2;
+  if (!state.ok) return 1
+  if (state.shape === 'custom') return Math.max(1, customViews(state)?.length ?? 1)
+  if (state.shape !== 'windows') return 1
+  return state.usage ? 3 : 2
 }
 
 /**
@@ -77,11 +77,11 @@ export function balancePageCount(state: BalanceState): number {
  * 越界页回落到最后一页有内容的页，不返回空数组——空白气泡比停在前一页更像坏了。
  */
 export function balancePageView(state: BalanceState, page: number): BalanceBubbleRow[] {
-  if (!state.ok) return unavailableRows(state);
-  const handler = HANDLERS[state.shape];
-  if (state.shape !== 'windows' || page <= 0) return handler.rows(state);
-  if (page === 1 || !state.usage) return balanceDetailView(state);
-  return handler.usage?.(state) ?? balanceDetailView(state);
+  if (!state.ok) return unavailableRows(state)
+  const handler = HANDLERS[state.shape]
+  if (state.shape !== 'windows' || page <= 0) return handler.rows(state)
+  if (page === 1 || !state.usage) return balanceDetailView(state)
+  return handler.usage?.(state) ?? balanceDetailView(state)
 }
 
 // 自定义气泡（custom 形态）走节点树这条并行通道：行数据由插件定好长什么样，只填文案；
@@ -92,9 +92,9 @@ export function balancePageView(state: BalanceState, page: number): BalanceBubbl
  * 第一项是初始页；多于一项时气泡可点，点一下切下一页，末页回第一页。
  */
 export function customViews(state: BalanceState): CustomNode[] | undefined {
-  if (!state.ok || state.shape !== 'custom') return undefined;
-  const views = HANDLERS[state.shape].views?.(state);
-  return views && views.length > 0 ? views : undefined;
+  if (!state.ok || state.shape !== 'custom') return undefined
+  const views = HANDLERS[state.shape].views?.(state)
+  return views && views.length > 0 ? views : undefined
 }
 
 /**
@@ -103,5 +103,5 @@ export function customViews(state: BalanceState): CustomNode[] | undefined {
  * 只有一页时点开也没有别的内容，保持不可点，气泡继续不挡页面。
  */
 export function customClickable(state: BalanceState): boolean {
-  return (customViews(state)?.length ?? 0) > 1;
+  return (customViews(state)?.length ?? 0) > 1
 }

@@ -6,16 +6,16 @@
  * 内联样式写不出 `:hover` / `:focus`，所以面板统一走这份 CSS。
  * @module dsh-pet/src/client/chat/styles
  */
-import { PANEL_CSS } from './panel-css.ts';
+import { PANEL_CSS } from './panel-css.ts'
 
 /** 样式标签的归属标记；同一 key 只注入一次。 */
-const STYLE_KEY = 'dsh-pet-chat-panel';
+const STYLE_KEY = 'dsh-pet-chat-panel'
 
 /** 当前挂载数：多个 pane 可能同时挂载面板，靠引用计数决定何时移除样式标签。 */
-let mountedCount = 0;
+let mountedCount = 0
 
 /** 已注入的 style 元素（第一个挂载时创建）。 */
-let styleTag: HTMLStyleElement | undefined;
+let styleTag: HTMLStyleElement | undefined
 
 /**
  * 注入面板样式（幂等，按引用计数释放）。
@@ -23,23 +23,23 @@ let styleTag: HTMLStyleElement | undefined;
  * @returns 释放函数：最后一次释放时才移除 style 标签；重复调用安全。
  */
 export function injectPanelCss(): () => void {
-  if (typeof document === 'undefined') return () => {};
-  mountedCount += 1;
+  if (typeof document === 'undefined') return () => {}
+  mountedCount += 1
   if (styleTag === undefined) {
-    const tag = document.createElement('style');
-    tag.dataset.dshPetCss = STYLE_KEY;
-    tag.textContent = PANEL_CSS;
-    document.head.appendChild(tag);
-    styleTag = tag;
+    const tag = document.createElement('style')
+    tag.dataset.dshPetCss = STYLE_KEY
+    tag.textContent = PANEL_CSS
+    document.head.appendChild(tag)
+    styleTag = tag
   }
-  let released = false;
+  let released = false
   return () => {
-    if (released) return;
-    released = true;
-    mountedCount -= 1;
+    if (released) return
+    released = true
+    mountedCount -= 1
     if (mountedCount === 0 && styleTag !== undefined) {
-      styleTag.remove();
-      styleTag = undefined;
+      styleTag.remove()
+      styleTag = undefined
     }
-  };
+  }
 }

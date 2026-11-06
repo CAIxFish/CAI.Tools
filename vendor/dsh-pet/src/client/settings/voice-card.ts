@@ -5,39 +5,39 @@
  * 音色选择器由外壳注入（与模型卡注入 picker 同构），卡片本身不硬编码任何音色 id。
  * @module dsh-pet/src/client/settings/voice-card
  */
-import type { FunctionComponent } from 'react';
-import type { VoiceOption, VoicePickerProps } from './picker/voice-picker.ts';
-import type { SettingsRuntime } from './runtime.ts';
-import { makeUiKit, numberInputProps } from './ui.ts';
+import type { FunctionComponent } from 'react'
+import type { VoiceOption, VoicePickerProps } from './picker/voice-picker.ts'
+import type { SettingsRuntime } from './runtime.ts'
+import { makeUiKit, numberInputProps } from './ui.ts'
 
-export type { VoiceOption } from './picker/voice-picker.ts';
+export type { VoiceOption } from './picker/voice-picker.ts'
 
 /** 语音卡的输入。 */
 export interface VoiceCardProps {
   /** 保存中或配置未就绪时禁用全部控件。 */
-  readonly busy: boolean;
+  readonly busy: boolean
   /** 播报总开关的当前值。 */
-  readonly enabled: boolean;
+  readonly enabled: boolean
   /** 当前音色 id。 */
-  readonly voiceName: string;
+  readonly voiceName: string
   /** 播放音量系数：0–1 的小数，1 = 最大音量。 */
-  readonly volume: number;
+  readonly volume: number
   /** 可选音色；为空时选择器只显示当前值（列表还没拉回来或拉取失败）。 */
-  readonly voices: readonly VoiceOption[];
+  readonly voices: readonly VoiceOption[]
   /** 周期碎碎念要不要念出来（受总开关约束）。 */
-  readonly whisperEnabled: boolean;
+  readonly whisperEnabled: boolean
   /** 待办提醒要不要念出来（受总开关约束）。 */
-  readonly todoEnabled: boolean;
+  readonly todoEnabled: boolean
   /** 切换播报开关。 */
-  readonly onToggle: (value: boolean) => void;
+  readonly onToggle: (value: boolean) => void
   /** 选择音色。 */
-  readonly onVoiceChange: (voiceName: string) => void;
+  readonly onVoiceChange: (voiceName: string) => void
   /** 调整播放音量。 */
-  readonly onVolumeChange: (volume: number) => void;
+  readonly onVolumeChange: (volume: number) => void
   /** 切换周期碎碎念的播报。 */
-  readonly onWhisperToggle: (value: boolean) => void;
+  readonly onWhisperToggle: (value: boolean) => void
   /** 切换待办提醒的播报。 */
-  readonly onTodoToggle: (value: boolean) => void;
+  readonly onTodoToggle: (value: boolean) => void
 }
 
 /**
@@ -49,10 +49,10 @@ export interface VoiceCardProps {
  */
 export function makeVoiceCard(
   rt: SettingsRuntime,
-  picker: FunctionComponent<VoicePickerProps>,
+  picker: FunctionComponent<VoicePickerProps>
 ): FunctionComponent<VoiceCardProps> {
-  const { h, t } = rt;
-  const { cardHead, field, toggleCell } = makeUiKit({ h, t });
+  const { h, t } = rt
+  const { cardHead, field, toggleCell } = makeUiKit({ h, t })
 
   return function VoiceCard(props: VoiceCardProps) {
     return h('div', {
@@ -65,9 +65,14 @@ export function makeVoiceCard(
           className: 'dsh-pet-cfg__grid3',
           children: [
             toggleCell('voiceEnabled', props.enabled, props.busy, props.onToggle),
-            toggleCell('voiceWhisperEnabled', props.whisperEnabled, props.busy, props.onWhisperToggle),
-            toggleCell('voiceTodoEnabled', props.todoEnabled, props.busy, props.onTodoToggle),
-          ],
+            toggleCell(
+              'voiceWhisperEnabled',
+              props.whisperEnabled,
+              props.busy,
+              props.onWhisperToggle
+            ),
+            toggleCell('voiceTodoEnabled', props.todoEnabled, props.busy, props.onTodoToggle)
+          ]
         }),
         h('div', {
           className: 'dsh-pet-cfg__grid2',
@@ -77,7 +82,7 @@ export function makeVoiceCard(
               value: props.voiceName,
               options: props.voices,
               disabled: props.busy,
-              onChange: props.onVoiceChange,
+              onChange: props.onVoiceChange
             }),
             field(
               t('voiceVolumeLabel'),
@@ -87,14 +92,14 @@ export function makeVoiceCard(
                   step: '0.05',
                   min: '0',
                   max: '1',
-                  disabled: props.busy,
-                }),
+                  disabled: props.busy
+                })
               ),
-              t('voiceVolumeHint'),
-            ),
-          ],
-        }),
-      ],
-    });
-  };
+              t('voiceVolumeHint')
+            )
+          ]
+        })
+      ]
+    })
+  }
 }

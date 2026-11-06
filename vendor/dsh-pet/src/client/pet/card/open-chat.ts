@@ -4,18 +4,18 @@
  * 菜单项那条入口由调用方直接接线，不在这里。
  * @module dsh-pet/src/client/pet/card/open-chat
  */
-import { isChatHotkey, isTypingTarget } from '../../../shared/chat/hotkey.ts';
-import { firstImageFromClipboard } from '../../../shared/chat/image-pick.ts';
-import { claimFileDragEnter, claimFileDragOver, claimFileDrop } from '../../file-drop.ts';
+import { isChatHotkey, isTypingTarget } from '../../../shared/chat/hotkey.ts'
+import { firstImageFromClipboard } from '../../../shared/chat/image-pick.ts'
+import { claimFileDragEnter, claimFileDragOver, claimFileDrop } from '../../file-drop.ts'
 
 /** 注册来源。 */
 export interface OpenChatInput {
   /** 宠物舞台节点；拖拽只在它上面生效，其它区域的 drop 留给页面自己。 */
-  readonly stage: HTMLElement | null;
+  readonly stage: HTMLElement | null
   /** 调用方持有的悬停标记：为 true 时才响应快捷键。 */
-  readonly isHovered: () => boolean;
+  readonly isHovered: () => boolean
   /** 打开对话；带图时直接进入待发送状态。 */
-  readonly openChat: (image?: File) => void;
+  readonly openChat: (image?: File) => void
 }
 
 /**
@@ -25,38 +25,38 @@ export interface OpenChatInput {
  * @returns 解绑函数，交给调用方的 effect 清理。
  */
 export function bindOpenChat(input: OpenChatInput): () => void {
-  const { stage, isHovered, openChat } = input;
+  const { stage, isHovered, openChat } = input
   const onKeyDown = (e: KeyboardEvent): void => {
-    if (!isHovered() || !isChatHotkey(e)) return;
-    e.preventDefault();
-    openChat();
-  };
+    if (!isHovered() || !isChatHotkey(e)) return
+    e.preventDefault()
+    openChat()
+  }
   const onPaste = (e: ClipboardEvent): void => {
     // 焦点在输入框里就是正常粘贴，抢了会把文字粘丢——那种情况有弹窗自己的处理器
-    if (!isHovered() || isTypingTarget(e.target)) return;
-    const file = firstImageFromClipboard(e.clipboardData);
-    if (file === undefined) return;
-    e.preventDefault();
-    openChat(file);
-  };
+    if (!isHovered() || isTypingTarget(e.target)) return
+    const file = firstImageFromClipboard(e.clipboardData)
+    if (file === undefined) return
+    e.preventDefault()
+    openChat(file)
+  }
   const onDragOver = (e: DragEvent): void => {
-    if (!claimFileDragOver(e)) return;
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-  };
+    if (!claimFileDragOver(e)) return
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+  }
   const onDrop = (e: DragEvent): void => {
-    const file = claimFileDrop(e);
-    if (file !== undefined) openChat(file);
-  };
-  document.addEventListener('keydown', onKeyDown, true);
-  document.addEventListener('paste', onPaste, true);
-  stage?.addEventListener('dragenter', claimFileDragEnter);
-  stage?.addEventListener('dragover', onDragOver);
-  stage?.addEventListener('drop', onDrop);
+    const file = claimFileDrop(e)
+    if (file !== undefined) openChat(file)
+  }
+  document.addEventListener('keydown', onKeyDown, true)
+  document.addEventListener('paste', onPaste, true)
+  stage?.addEventListener('dragenter', claimFileDragEnter)
+  stage?.addEventListener('dragover', onDragOver)
+  stage?.addEventListener('drop', onDrop)
   return () => {
-    document.removeEventListener('keydown', onKeyDown, true);
-    document.removeEventListener('paste', onPaste, true);
-    stage?.removeEventListener('dragenter', claimFileDragEnter);
-    stage?.removeEventListener('dragover', onDragOver);
-    stage?.removeEventListener('drop', onDrop);
-  };
+    document.removeEventListener('keydown', onKeyDown, true)
+    document.removeEventListener('paste', onPaste, true)
+    stage?.removeEventListener('dragenter', claimFileDragEnter)
+    stage?.removeEventListener('dragover', onDragOver)
+    stage?.removeEventListener('drop', onDrop)
+  }
 }

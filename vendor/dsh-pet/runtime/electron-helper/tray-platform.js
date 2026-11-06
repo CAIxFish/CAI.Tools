@@ -6,7 +6,7 @@
  * Linux 的 click 事件不可靠，原生 GNOME 默认不显示托盘图标。这些差异代码管不了，只能按平台分流。
  * @module dsh-pet/runtime/electron-helper/tray-platform
  */
-'use strict';
+'use strict'
 
 /**
  * 托盘的平台开关。
@@ -16,12 +16,12 @@
  *   hideDock 是否隐藏 Dock 图标（macOS 专有）。
  */
 function trayPlatform(platform) {
-  const mac = platform === 'darwin';
+  const mac = platform === 'darwin'
   return {
     templateImage: mac,
     leftClickPopsMenu: platform === 'win32',
-    hideDock: mac,
-  };
+    hideDock: mac
+  }
 }
 
-module.exports = { trayPlatform };
+module.exports = { trayPlatform }

@@ -5,10 +5,10 @@
  * 判断结果按会话缓存一次，扩展名不会在运行中来回变。
  * @module dsh-pet/src/client/pet/animation/media
  */
-import { ANIMATION_EXT } from '../../../shared/constants.ts';
+import { ANIMATION_EXT } from '../../../shared/constants.ts'
 
 /** 本次会话已定论的扩展名，`null` = 尚未判断。 */
-let resolvedExt: string | null = null;
+let resolvedExt: string | null = null
 
 /**
  * 是否优先要 mov：macOS 与 iOS 的 WebKit 才要；其余按 Chromium/Firefox 处理。
@@ -16,13 +16,13 @@ let resolvedExt: string | null = null;
  * @returns 需要 HEVC-alpha 时返回 true。
  */
 export function prefersMov(): boolean {
-  const ua = navigator.userAgent;
+  const ua = navigator.userAgent
   // iOS 上所有浏览器（含 CriOS / FxiOS / EdgiOS）都是 WebKit，同样丢弃 alpha；
   // 必须排在下面的排除之前，否则 FxiOS 会被误判成原生支持。
-  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  if (/iPhone|iPad|iPod/i.test(ua)) return true
   // Chromium 系（含 Electron 桌面端）与 Firefox 原生支持 VP9-alpha，不需要 mov。
-  if (/Chrome|Chromium|Edg|OPR|Firefox|FxiOS/i.test(ua)) return false;
-  return /Mac/i.test(navigator.platform || ua); // 余下按 WebKit 处理，且限定 macOS。
+  if (/Chrome|Chromium|Edg|OPR|Firefox|FxiOS/i.test(ua)) return false
+  return /Mac/i.test(navigator.platform || ua) // 余下按 WebKit 处理，且限定 macOS。
 }
 
 /**
@@ -35,8 +35,8 @@ export function thumbExt(): string {
   if (resolvedExt === null) {
     // ANIMATION_EXT 的静态类型被窄化为 '.webm'，但用户会把它改成 .mov；
     // 按 string 读才能表达这条显式意图，否则 TS 判为恒不相等。
-    const explicit: string = ANIMATION_EXT;
-    resolvedExt = explicit === '.mov' || prefersMov() ? '.mov' : '.webm';
+    const explicit: string = ANIMATION_EXT
+    resolvedExt = explicit === '.mov' || prefersMov() ? '.mov' : '.webm'
   }
-  return resolvedExt;
+  return resolvedExt
 }

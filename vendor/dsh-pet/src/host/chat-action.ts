@@ -15,20 +15,23 @@
  * @returns 按配置顺序排列的动作名；没配 categories 时是空数组。
  */
 export function chatActionNames(animations: unknown): string[] {
-  const a = (animations && typeof animations === 'object' ? animations : {}) as Record<string, unknown>;
-  if (!Array.isArray(a.categories)) return [];
-  const out: string[] = [];
+  const a = (animations && typeof animations === 'object' ? animations : {}) as Record<
+    string,
+    unknown
+  >
+  if (!Array.isArray(a.categories)) return []
+  const out: string[] = []
   for (const category of a.categories) {
-    if (!category || typeof category !== 'object') continue;
-    const actions = (category as { actions?: unknown }).actions;
-    if (!Array.isArray(actions)) continue;
+    if (!category || typeof category !== 'object') continue
+    const actions = (category as { actions?: unknown }).actions
+    if (!Array.isArray(actions)) continue
     for (const name of actions) {
       // 与 animationNames 同一口径：非字符串与空串一律丢弃
-      if (typeof name !== 'string' || name === '') continue;
-      if (!out.includes(name)) out.push(name);
+      if (typeof name !== 'string' || name === '') continue
+      if (!out.includes(name)) out.push(name)
     }
   }
-  return out;
+  return out
 }
 
 /**
@@ -43,7 +46,7 @@ export function actionInstruction(names: readonly string[]): string {
     '\n\n[动作] 回复结尾可选做一个动作给用户看，从下列清单里挑最贴合当前语境的：\n' +
     names.map((name) => '- ' + name).join('\n') +
     '\n挑中就在回复最后另起一行写 [动作:名称]（名称原样照抄）；没有合适的就完全不要写这个标记。'
-  );
+  )
 }
 
 /**
@@ -56,22 +59,25 @@ export function actionInstruction(names: readonly string[]): string {
  * @param names - 白名单（{@link chatActionNames}）；空名单 = 开关关闭，标记照剥但不采纳。
  * @returns 剥掉标记后的正文，以及命中白名单的第一个动作名。
  */
-export function extractChatAction(text: string, names: readonly string[]): { text: string; action?: string } {
+export function extractChatAction(
+  text: string,
+  names: readonly string[]
+): { text: string; action?: string } {
   // 全局正则带 lastIndex，复用会漏匹配：每次新建一个。
-  const tag = /\[动作[:：]\s*([^\]\n]+?)\s*\]/g;
-  let action: string | undefined;
-  let tagged = false;
+  const tag = /\[动作[:：]\s*([^\]\n]+?)\s*\]/g
+  let action: string | undefined
+  let tagged = false
   const cleaned = text.replace(tag, (_tag, raw: string) => {
-    tagged = true;
-    const name = raw.trim();
-    if (action === undefined && names.includes(name)) action = name;
-    return '';
-  });
-  if (!tagged) return { text };
+    tagged = true
+    const name = raw.trim()
+    if (action === undefined && names.includes(name)) action = name
+    return ''
+  })
+  if (!tagged) return { text }
   // 标记通常独占一行：剥完会留下空行，压掉它，否则气泡顶部多一截空白。
   const body = cleaned
     .replace(/[ \t]+$/gm, '')
     .replace(/\n{2,}/g, '\n')
-    .trim();
-  return action === undefined ? { text: body } : { text: body, action };
+    .trim()
+  return action === undefined ? { text: body } : { text: body, action }
 }

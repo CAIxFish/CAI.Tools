@@ -6,14 +6,14 @@
  * 编码与提交分成两个函数：编码要 canvas，测试环境没有，网络分支才能单独测。
  * @module dsh-pet/src/client/settings/avatar-upload
  */
-import { ROUTE_PATH } from '../../shared/constants.ts';
-import { bytesToBase64, loadImage } from '../../shared/chat/encode.ts';
+import { ROUTE_PATH } from '../../shared/constants.ts'
+import { bytesToBase64, loadImage } from '../../shared/chat/encode.ts'
 
 /** 头像长边上限（px）：聊天面板按 28px 显示，512 足够清晰，再大只是白占请求体。 */
-export const AVATAR_MAX_SIDE_PX = 512;
+export const AVATAR_MAX_SIDE_PX = 512
 
 /** 上传结果：成功，或可直接展示给用户的失败文案。 */
-export type AvatarUpload = { ok: true } | { ok: false; message: string };
+export type AvatarUpload = { ok: true } | { ok: false; message: string }
 
 /**
  * 把图片文件压进长边上限并转成规范 base64。
@@ -26,21 +26,24 @@ export type AvatarUpload = { ok: true } | { ok: false; message: string };
  * @throws 解不出图片，或浏览器拿不到 2D 画布时。
  */
 export async function encodeAvatarFile(file: File): Promise<{ base64: string; mediaType: string }> {
-  const img = await loadImage(file);
-  const width = img.naturalWidth || img.width;
-  const height = img.naturalHeight || img.height;
+  const img = await loadImage(file)
+  const width = img.naturalWidth || img.width
+  const height = img.naturalHeight || img.height
   if (Math.max(width, height) <= AVATAR_MAX_SIDE_PX) {
-    return { base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())), mediaType: file.type || 'image/png' };
+    return {
+      base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())),
+      mediaType: file.type || 'image/png'
+    }
   }
-  const scale = AVATAR_MAX_SIDE_PX / Math.max(width, height);
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  const ctx = canvas.getContext('2d');
-  if (ctx === null) throw new Error('浏览器不支持缩放这张图');
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  const dataUrl = canvas.toDataURL('image/png');
-  return { base64: dataUrl.slice(dataUrl.indexOf(',') + 1), mediaType: 'image/png' };
+  const scale = AVATAR_MAX_SIDE_PX / Math.max(width, height)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(width * scale))
+  canvas.height = Math.max(1, Math.round(height * scale))
+  const ctx = canvas.getContext('2d')
+  if (ctx === null) throw new Error('浏览器不支持缩放这张图')
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+  const dataUrl = canvas.toDataURL('image/png')
+  return { base64: dataUrl.slice(dataUrl.indexOf(',') + 1), mediaType: 'image/png' }
 }
 
 /**
@@ -54,17 +57,18 @@ export async function encodeAvatarFile(file: File): Promise<{ base64: string; me
 export async function postAvatar(
   assetRoot: string,
   base64: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = fetch
 ): Promise<AvatarUpload> {
   const res = await fetchImpl(ROUTE_PATH + '/pet-avatar?root=' + encodeURIComponent(assetRoot), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ base64 }),
-  });
-  const raw = (await res.json().catch(() => null)) as { ok?: unknown; message?: unknown } | null;
-  if (!res.ok || raw === null) return { ok: false, message: '上传失败（HTTP ' + res.status + '）' };
-  if (raw.ok !== true) return { ok: false, message: typeof raw.message === 'string' ? raw.message : '上传失败' };
-  return { ok: true };
+    body: JSON.stringify({ base64 })
+  })
+  const raw = (await res.json().catch(() => null)) as { ok?: unknown; message?: unknown } | null
+  if (!res.ok || raw === null) return { ok: false, message: '上传失败（HTTP ' + res.status + '）' }
+  if (raw.ok !== true)
+    return { ok: false, message: typeof raw.message === 'string' ? raw.message : '上传失败' }
+  return { ok: true }
 }
 
 /**
@@ -75,6 +79,6 @@ export async function postAvatar(
  * @returns 成功，或编码 / 宿主 / 网络给出的失败文案。
  */
 export async function uploadPetAvatar(assetRoot: string, file: File): Promise<AvatarUpload> {
-  const { base64 } = await encodeAvatarFile(file);
-  return postAvatar(assetRoot, base64);
+  const { base64 } = await encodeAvatarFile(file)
+  return postAvatar(assetRoot, base64)
 }

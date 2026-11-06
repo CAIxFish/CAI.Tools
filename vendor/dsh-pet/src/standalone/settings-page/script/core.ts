@@ -11,17 +11,17 @@
 /** 脚本片段需要的枚举与默认值，全部由装配入口从源码常量注入。 */
 export interface ScriptConsts {
   /** 音色白名单（来自 host/voice/voices.ts）。 */
-  readonly voices: readonly { readonly id: string; readonly name: string; readonly tag: string }[];
+  readonly voices: readonly { readonly id: string; readonly name: string; readonly tag: string }[]
   /** 字体预设 id（来自 shared/fonts.ts）。 */
-  readonly fonts: readonly string[];
+  readonly fonts: readonly string[]
   /** 显示档（来自 shared/config.ts）。 */
-  readonly displays: readonly string[];
+  readonly displays: readonly string[]
   /** 停靠角落（来自 host/config/constants.ts）。 */
-  readonly corners: readonly string[];
+  readonly corners: readonly string[]
   /** 物理默认值（来自 shared/physics）。 */
-  readonly physics: unknown;
+  readonly physics: unknown
   /** 字体默认值（来自 shared/fonts.ts）。 */
-  readonly font: unknown;
+  readonly font: unknown
 }
 
 /**
@@ -103,5 +103,5 @@ async function callApi(method, path, body) {
   }
   return data;
 }
-`;
+`
 }

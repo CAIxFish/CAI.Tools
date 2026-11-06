@@ -12,10 +12,10 @@ export {
   TERMINAL_STATUSES,
   isPlaybackStatus,
   isReportableStatus,
-  isTerminalStatus,
-} from './playback/status.ts';
-export type { PlaybackStatus } from './playback/status.ts';
-export { parsePlaybackPath, parseWaitQuery } from './playback/parse.ts';
-export type { WaitParse } from './playback/parse.ts';
-export { PlaybackStore } from './playback/store.ts';
-export type { PlaybackRecord, ReportOutcome, WaitArgs } from './playback/store.ts';
+  isTerminalStatus
+} from './playback/status.ts'
+export type { PlaybackStatus } from './playback/status.ts'
+export { parsePlaybackPath, parseWaitQuery } from './playback/parse.ts'
+export type { WaitParse } from './playback/parse.ts'
+export { PlaybackStore } from './playback/store.ts'
+export type { PlaybackRecord, ReportOutcome, WaitArgs } from './playback/store.ts'

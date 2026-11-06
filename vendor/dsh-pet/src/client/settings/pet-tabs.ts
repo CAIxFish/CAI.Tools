@@ -3,22 +3,22 @@
  * 只负责「选中谁」与「加一只」，增删的合法性由设置页外壳判断。
  * @module dsh-pet/src/client/settings/pet-tabs
  */
-import type { FunctionComponent } from 'react';
-import type { Pet } from '../../shared/types.ts';
-import type { SettingsRuntime } from './runtime.ts';
+import type { FunctionComponent } from 'react'
+import type { Pet } from '../../shared/types.ts'
+import type { SettingsRuntime } from './runtime.ts'
 
 /** 标签条的输入。 */
 export interface PetTabsProps {
   /** 当前种类的实例列表。 */
-  pets: readonly Pet[];
+  pets: readonly Pet[]
   /** 当前选中的宠物 id。 */
-  selId: string;
+  selId: string
   /** 保存中或配置未就绪时禁用「添加」。 */
-  busy: boolean;
+  busy: boolean
   /** 切到另一只宠物。 */
-  onSelect: (id: string) => void;
+  onSelect: (id: string) => void
   /** 往当前种类加一只新实例。 */
-  onAdd: () => void;
+  onAdd: () => void
 }
 
 /**
@@ -28,7 +28,7 @@ export interface PetTabsProps {
  * @returns 标签条组件。
  */
 export function makePetTabs(rt: Pick<SettingsRuntime, 'h' | 't'>): FunctionComponent<PetTabsProps> {
-  const { h, t } = rt;
+  const { h, t } = rt
 
   return function PetTabs(props: PetTabsProps) {
     return h('div', {
@@ -46,9 +46,11 @@ export function makePetTabs(rt: Pick<SettingsRuntime, 'h' | 't'>): FunctionCompo
               ' (' +
               pet.size +
               'px' +
-              (pet.sizePercent === undefined || pet.sizePercent >= 100 ? '' : ' / ' + pet.sizePercent + '%') +
-              ')',
-          }),
+              (pet.sizePercent === undefined || pet.sizePercent >= 100
+                ? ''
+                : ' / ' + pet.sizePercent + '%') +
+              ')'
+          })
         ),
         h('button', {
           key: 'add',
@@ -56,9 +58,9 @@ export function makePetTabs(rt: Pick<SettingsRuntime, 'h' | 't'>): FunctionCompo
           onClick: props.onAdd,
           disabled: props.busy,
           className: 'dsh-pet-cfg__tab is-ghost',
-          children: '+ ' + t('add'),
-        }),
-      ],
-    });
-  };
+          children: '+ ' + t('add')
+        })
+      ]
+    })
+  }
 }

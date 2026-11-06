@@ -6,47 +6,47 @@
  * 摆位复用 shared/tooltip 的 tooltipPlacement，外观在 ./panel-css 的 .pet-chat-tip。
  * @module dsh-pet/src/client/chat/tooltip
  */
-import { tooltipPlacement } from '../../shared/tooltip.ts';
-import { px } from './metrics.ts';
+import { tooltipPlacement } from '../../shared/tooltip.ts'
+import { px } from './metrics.ts'
 
 /** 气泡 class（外观见 ./panel-css）。 */
-export const TIP_CLASS = 'pet-chat-tip';
+export const TIP_CLASS = 'pet-chat-tip'
 
 /** 光标与气泡的间隙（px）：与设置页的 data-tip 气泡一致，视觉上不贴手。 */
-const TIP_GAP_PX = 10;
+const TIP_GAP_PX = 10
 
 /** 唯一的那个气泡；面板里悬停很频繁，反复建删会让气泡闪，所以复用。 */
-let tipEl: HTMLDivElement | undefined;
+let tipEl: HTMLDivElement | undefined
 
 /** 全局监听的解除函数；与气泡一起登记、一起回收。 */
-let unwatch: (() => void) | undefined;
+let unwatch: (() => void) | undefined
 
 /** 收起气泡：元素留着复用，只摘 `is-on`。 */
 function hideTip(): void {
-  tipEl?.classList.remove('is-on');
+  tipEl?.classList.remove('is-on')
 }
 
 /** 取气泡元素，没有就建一个并挂到 body（挂 body 才不会被子孙的 overflow 裁掉）。 */
 function ensureTip(): HTMLDivElement {
-  if (tipEl !== undefined && tipEl.parentNode === document.body) return tipEl;
-  const el = document.createElement('div');
-  el.setAttribute('class', TIP_CLASS);
-  el.setAttribute('role', 'tooltip');
-  document.body.appendChild(el);
-  tipEl = el;
+  if (tipEl !== undefined && tipEl.parentNode === document.body) return tipEl
+  const el = document.createElement('div')
+  el.setAttribute('class', TIP_CLASS)
+  el.setAttribute('role', 'tooltip')
+  document.body.appendChild(el)
+  tipEl = el
   // 监听目标当场捕获：回收时全局可能已经不在（宿主换页、测试拆环境），不能回头再读 window
-  const win = window;
-  const root = document;
+  const win = window
+  const root = document
   // 滚动或按下别处时气泡会僵在原地，立刻收掉；capture 才能收听到消息列表自身的滚动
-  const close = (): void => hideTip();
-  win.addEventListener('scroll', close, true);
-  root.addEventListener('pointerdown', close, true);
+  const close = (): void => hideTip()
+  win.addEventListener('scroll', close, true)
+  root.addEventListener('pointerdown', close, true)
   unwatch = () => {
-    win.removeEventListener('scroll', close, true);
-    root.removeEventListener('pointerdown', close, true);
-    unwatch = undefined;
-  };
-  return el;
+    win.removeEventListener('scroll', close, true)
+    root.removeEventListener('pointerdown', close, true)
+    unwatch = undefined
+  }
+  return el
 }
 
 /**
@@ -56,20 +56,20 @@ function ensureTip(): HTMLDivElement {
  * @param cursor - 光标位置（视口坐标）。
  */
 function showTip(text: string, cursor: { x: number; y: number }): void {
-  const el = ensureTip();
-  el.textContent = text;
+  const el = ensureTip()
+  el.textContent = text
   // 先归零再量：opacity:0 的元素已经能量到真实宽高，但位置不定，不归零会按上一处的坐标判断翻边
-  el.style.left = px(0);
-  el.style.top = px(0);
+  el.style.left = px(0)
+  el.style.top = px(0)
   const placed = tooltipPlacement(
     cursor,
     { w: el.offsetWidth, h: el.offsetHeight },
     { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight },
-    TIP_GAP_PX,
-  );
-  el.style.left = px(placed.x);
-  el.style.top = px(placed.y);
-  el.classList.add('is-on');
+    TIP_GAP_PX
+  )
+  el.style.left = px(placed.x)
+  el.style.top = px(placed.y)
+  el.classList.add('is-on')
 }
 
 /**
@@ -81,18 +81,18 @@ function showTip(text: string, cursor: { x: number; y: number }): void {
  * @param text - 气泡正文（已翻译）。
  */
 export function tipAttrs(text: string): {
-  onMouseEnter: (event: { clientX: number; clientY: number }) => void;
-  onMouseLeave: () => void;
+  onMouseEnter: (event: { clientX: number; clientY: number }) => void
+  onMouseLeave: () => void
 } {
   return {
     onMouseEnter: (event) => showTip(text, { x: event.clientX, y: event.clientY }),
-    onMouseLeave: () => hideTip(),
-  };
+    onMouseLeave: () => hideTip()
+  }
 }
 
 /** 卸载面板时回收气泡与全局监听；样式标签由 ./styles 释放。 */
 export function disposeTip(): void {
-  unwatch?.();
-  tipEl?.remove();
-  tipEl = undefined;
+  unwatch?.()
+  tipEl?.remove()
+  tipEl = undefined
 }

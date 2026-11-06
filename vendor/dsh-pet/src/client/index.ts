@@ -5,16 +5,16 @@
  * 必须始终成立：整个文件是普通副作用脚本，不能有顶层 ESM import / export（react 由 factory 的 require 取得）。
  * @module dsh-pet/src/client/index
  */
-import { makeFactory } from './app.ts';
+import { makeFactory } from './app.ts'
 
 declare const window: {
   __ModuleLoader__: {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- DSH 全局注入的模块系统契约（f(require) => module）
-    load(info: { id: string; factory: (require: (m: string) => any) => any }): void;
-  };
-};
+    load(info: { id: string; factory: (require: (m: string) => any) => any }): void
+  }
+}
 
 window.__ModuleLoader__.load({
   id: 'dsh-pet',
-  factory: makeFactory(),
-});
+  factory: makeFactory()
+})

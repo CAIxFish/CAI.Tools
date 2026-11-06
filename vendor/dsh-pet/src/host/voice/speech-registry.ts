@@ -9,14 +9,14 @@
  */
 
 /** 内置来源的名字：宿主自带的识别能力，第三方不能占用。 */
-export const BUILTIN_SPEECH_ID = 'dsh';
+export const BUILTIN_SPEECH_ID = 'dsh'
 
 /** 第三方识别实现：给一段 WAV，返回文字。 */
 export interface SpeechProvider {
   /** 唯一标识；参与排障输出，不能与内置来源同名。 */
-  readonly id: string;
+  readonly id: string
   /** 展示名，只用于排障。 */
-  readonly name: string;
+  readonly name: string
   /**
    * 把一段 WAV 识别成文字。
    *
@@ -24,11 +24,14 @@ export interface SpeechProvider {
    * 返回空串表示「这段没人说话」，是合法结果，不属于失败。
    * `signal` 是调用方的中止信号：可以不理，但宿主会立刻停止等待。
    */
-  transcribe(input: { readonly audio: Uint8Array; readonly language?: string }, signal?: AbortSignal): Promise<string>;
+  transcribe(
+    input: { readonly audio: Uint8Array; readonly language?: string },
+    signal?: AbortSignal
+  ): Promise<string>
 }
 
 /** 当前生效的第三方实现；`null` = 没注册，识别走宿主自带能力。 */
-let current: SpeechProvider | null = null;
+let current: SpeechProvider | null = null
 
 /**
  * 注册一个第三方识别实现，覆盖当前生效的那个。
@@ -38,15 +41,15 @@ let current: SpeechProvider | null = null;
  * @throws {TypeError} 定义非法、`transcribe` 不是函数或 id 与内置来源同名时。
  */
 export function registerSpeechProvider(def: SpeechProvider): () => void {
-  if (!def || typeof def !== 'object') throw new TypeError('speech provider 定义必须是对象');
-  if (typeof def.id !== 'string' || def.id.length === 0) throw new TypeError('id 必须是非空字符串');
-  if (def.id === BUILTIN_SPEECH_ID) throw new TypeError('不能与内置来源同名: ' + BUILTIN_SPEECH_ID);
-  if (typeof def.transcribe !== 'function') throw new TypeError('transcribe 必须是函数');
+  if (!def || typeof def !== 'object') throw new TypeError('speech provider 定义必须是对象')
+  if (typeof def.id !== 'string' || def.id.length === 0) throw new TypeError('id 必须是非空字符串')
+  if (def.id === BUILTIN_SPEECH_ID) throw new TypeError('不能与内置来源同名: ' + BUILTIN_SPEECH_ID)
+  if (typeof def.transcribe !== 'function') throw new TypeError('transcribe 必须是函数')
 
-  current = def;
+  current = def
   return () => {
-    if (current === def) current = null;
-  };
+    if (current === def) current = null
+  }
 }
 
 /**
@@ -54,7 +57,7 @@ export function registerSpeechProvider(def: SpeechProvider): () => void {
  * @returns 已注册的实现；没注册时返回 `null`，调用方据此回落到宿主自带能力。
  */
 export function activeSpeechProvider(): SpeechProvider | null {
-  return current;
+  return current
 }
 
 /**
@@ -62,7 +65,7 @@ export function activeSpeechProvider(): SpeechProvider | null {
  * @returns `builtin` 恒为宿主自带来源；`external` 是当前生效的第三方 id（没有则为空数组）。
  */
 export function listSpeechProviders(): { builtin: string[]; external: string[] } {
-  return { builtin: [BUILTIN_SPEECH_ID], external: current ? [current.id] : [] };
+  return { builtin: [BUILTIN_SPEECH_ID], external: current ? [current.id] : [] }
 }
 
 /**
@@ -70,5 +73,5 @@ export function listSpeechProviders(): { builtin: string[]; external: string[] }
  * @internal
  */
 export function resetSpeechProviders(): void {
-  current = null;
+  current = null
 }

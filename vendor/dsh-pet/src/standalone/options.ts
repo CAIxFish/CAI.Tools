@@ -6,16 +6,16 @@
  * 必须始终成立：--check 不 apply 也能算出 DSH 会读的配置路径。
  * @module dsh-pet/src/standalone/options
  */
-import { join } from 'node:path';
+import { join } from 'node:path'
 
-import type { ConfigPaths } from '../host/config.ts';
-import { DEFAULT_STANDALONE_PORT } from './server.ts';
+import type { ConfigPaths } from '../host/config.ts'
+import { DEFAULT_STANDALONE_PORT } from './server.ts'
 
 /** 解析后的命令行选项。 */
 export interface CliOptions {
-  port: number;
-  check: boolean;
-  help: boolean;
+  port: number
+  check: boolean
+  help: boolean
 }
 
 /** --help 正文。 */
@@ -32,7 +32,7 @@ export const USAGE = `dsh-pet 独立模式（不需要 DSH）
   桌宠在独立模式下以「透明置顶小窗」运行；浏览器内浮层需要有 DSH 网页，独立模式不提供。
   对话与碎碎念可在本机 AI 设置页配置 API 后显式启用；未配置时不发送模型请求。
   余额 / DSH 会话工作状态 / 系统通知仍需要 DSH 宿主。
-`;
+`
 
 /**
  * 解析 argv。
@@ -40,26 +40,26 @@ export const USAGE = `dsh-pet 独立模式（不需要 DSH）
  * @returns 选项，或带 error 的失败结果，由调用方打印用法并以 2 退出。
  */
 export function parseArgs(argv: string[]): { options: CliOptions } | { error: string } {
-  const options: CliOptions = { port: DEFAULT_STANDALONE_PORT, check: false, help: false };
+  const options: CliOptions = { port: DEFAULT_STANDALONE_PORT, check: false, help: false }
   for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index] ?? '';
+    const arg = argv[index] ?? ''
     if (arg === '--check') {
-      options.check = true;
+      options.check = true
     } else if (arg === '-h' || arg === '--help') {
-      options.help = true;
+      options.help = true
     } else if (arg === '--port' || arg.startsWith('--port=')) {
-      const raw = arg === '--port' ? String(argv[index + 1] ?? '') : arg.slice('--port='.length);
-      if (arg === '--port') index += 1;
-      const value = Number(raw);
+      const raw = arg === '--port' ? String(argv[index + 1] ?? '') : arg.slice('--port='.length)
+      if (arg === '--port') index += 1
+      const value = Number(raw)
       if (!Number.isInteger(value) || value < 1 || value > 65535) {
-        return { error: `--port 需要 1..65535 的整数端口，收到 ${JSON.stringify(raw)}` };
+        return { error: `--port 需要 1..65535 的整数端口，收到 ${JSON.stringify(raw)}` }
       }
-      options.port = value;
+      options.port = value
     } else {
-      return { error: `未知参数：${arg}` };
+      return { error: `未知参数：${arg}` }
     }
   }
-  return { options };
+  return { options }
 }
 
 /**
@@ -69,21 +69,24 @@ export function parseArgs(argv: string[]): { options: CliOptions } | { error: st
  * @returns 与宿主半侧一致的路径集。
  */
 export function configPathsFor(root: string, home: string): ConfigPaths {
-  const userRoot = join(home, 'dsh-pet');
+  const userRoot = join(home, 'dsh-pet')
   return {
     defaultFile: join(root, 'assets', 'config.jsonc'),
     userFile: join(userRoot, 'main-config.jsonc'),
     legacyUserFile: join(userRoot, 'main-config.json'),
-    petDir: join(userRoot, 'pet'),
-  };
+    petDir: join(userRoot, 'pet')
+  }
 }
 
 /** 宠物列表的展示串：display 原样打印，供用户确认。 */
 export function describePets(pets: Record<string, unknown>[]): string {
-  if (pets.length === 0) return '（没有宠物：配置里 pets 为空）';
+  if (pets.length === 0) return '（没有宠物：配置里 pets 为空）'
   return pets
-    .map((pet) => `${String(pet.id ?? '?')}(size=${String(pet.size ?? '?')}, display=${String(pet.display ?? '?')})`)
-    .join('  ');
+    .map(
+      (pet) =>
+        `${String(pet.id ?? '?')}(size=${String(pet.size ?? '?')}, display=${String(pet.display ?? '?')})`
+    )
+    .join('  ')
 }
 
 /**
@@ -92,6 +95,6 @@ export function describePets(pets: Record<string, unknown>[]): string {
  * @returns 是否会出现在桌面。
  */
 export function isDesktopVisible(pet: Record<string, unknown>): boolean {
-  const display = pet.display;
-  return display === 'desktop' || display === 'both';
+  const display = pet.display
+  return display === 'desktop' || display === 'both'
 }

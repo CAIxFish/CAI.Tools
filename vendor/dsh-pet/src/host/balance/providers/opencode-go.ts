@@ -7,34 +7,35 @@
  *
  * @module dsh-pet/src/host/balance/providers/opencode-go
  */
-import { fetchWithRetry, num, str } from '../internal.ts';
-import type { BalanceProvider } from '../types.ts';
+import { fetchWithRetry, num, str } from '../internal.ts'
+import type { BalanceProvider } from '../types.ts'
 
 /** 各窗口满额度（USD）：滚动 12、周 30、月 60；接口不回传，属业务常量。 */
 const QUOTA_USD = {
   rolling: 12,
   weekly: 30,
-  monthly: 60,
-} as const;
+  monthly: 60
+} as const
 
 /** 滚动窗的展示名：本服务商是 5 小时。 */
-const ROLLING_LABEL = '5h';
+const ROLLING_LABEL = '5h'
 
 /** OpenCode Go 的内置定义。 */
 export const opencodeGo: BalanceProvider = {
   id: 'opencode-go',
   credential: { mode: 'ref', ref: 'OPENCODE_GO_API_KEY' },
   async fetch({ key, provider }) {
-    const res = await fetchWithRetry('https://opencode.ai/zen/go/v1/usage', key);
-    if (!res.ok) throw new Error('opencode usage HTTP ' + res.status);
-    const body: unknown = await res.json();
-    const usage = (body as { usage?: unknown })?.usage;
-    if (!usage || typeof usage !== 'object') throw new Error('dsh-pet: opencode usage 响应缺少 usage');
-    const u = usage as Record<string, { percent?: unknown; resetsAt?: unknown }>;
+    const res = await fetchWithRetry('https://opencode.ai/zen/go/v1/usage', key)
+    if (!res.ok) throw new Error('opencode usage HTTP ' + res.status)
+    const body: unknown = await res.json()
+    const usage = (body as { usage?: unknown })?.usage
+    if (!usage || typeof usage !== 'object')
+      throw new Error('dsh-pet: opencode usage 响应缺少 usage')
+    const u = usage as Record<string, { percent?: unknown; resetsAt?: unknown }>
     const rolling = u.rolling,
       weekly = u.weekly,
-      monthly = u.monthly;
-    if (!rolling || !weekly || !monthly) throw new Error('dsh-pet: opencode usage 响应缺少窗口');
+      monthly = u.monthly
+    if (!rolling || !weekly || !monthly) throw new Error('dsh-pet: opencode usage 响应缺少窗口')
     return {
       ok: true,
       provider,
@@ -49,8 +50,8 @@ export const opencodeGo: BalanceProvider = {
         rollingLabel: ROLLING_LABEL,
         rollingResetsAt: str(rolling.resetsAt, 'rolling.resetsAt'),
         weeklyResetsAt: str(weekly.resetsAt, 'weekly.resetsAt'),
-        monthlyResetsAt: str(monthly.resetsAt, 'monthly.resetsAt'),
-      },
-    };
-  },
-};
+        monthlyResetsAt: str(monthly.resetsAt, 'monthly.resetsAt')
+      }
+    }
+  }
+}

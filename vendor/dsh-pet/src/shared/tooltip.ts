@@ -7,15 +7,15 @@
  * @module dsh-pet/src/shared/tooltip
  */
 /** 提示框 class（两端共用）。 */
-export const TOOLTIP_CLASS = 'pet-tooltip';
+export const TOOLTIP_CLASS = 'pet-tooltip'
 
 /** 光标与提示框之间的间隙（占宠物宽度比例）：462px 的宠物下约 10px，与原生提示的偏移观感接近。 */
-export const TOOLTIP_GAP_RATIO = 0.022;
+export const TOOLTIP_GAP_RATIO = 0.022
 
 /** 一个点（视口坐标）。 */
-export type TipPoint = { x: number; y: number };
+export type TipPoint = { x: number; y: number }
 /** 矩形（与 TipPoint 同坐标系）。 */
-export type TipRect = { x: number; y: number; w: number; h: number };
+export type TipRect = { x: number; y: number; w: number; h: number }
 
 /** 光标位置 + 提示框实测尺寸 + 允许范围 → 提示框左上角坐标。
  *  摆法与原生提示一致：优先放光标右下，右边装不下翻到左侧，下边装不下翻到上方，翻完仍越界就夹回范围内。
@@ -28,18 +28,19 @@ export function tooltipPlacement(
   cursor: TipPoint,
   tip: { w: number; h: number },
   bounds: TipRect,
-  gap: number,
+  gap: number
 ): TipPoint {
-  const clamp = (v: number, lo: number, hi: number): number => (hi < lo ? lo : Math.min(Math.max(v, lo), hi));
-  const rightMax = bounds.x + bounds.w;
-  const bottomMax = bounds.y + bounds.h;
-  let x = cursor.x + gap;
-  if (x + tip.w > rightMax) x = cursor.x - gap - tip.w;
-  x = clamp(x, bounds.x, rightMax - tip.w);
-  let y = cursor.y + gap;
-  if (y + tip.h > bottomMax) y = cursor.y - gap - tip.h;
-  y = clamp(y, bounds.y, bottomMax - tip.h);
-  return { x, y };
+  const clamp = (v: number, lo: number, hi: number): number =>
+    hi < lo ? lo : Math.min(Math.max(v, lo), hi)
+  const rightMax = bounds.x + bounds.w
+  const bottomMax = bounds.y + bounds.h
+  let x = cursor.x + gap
+  if (x + tip.w > rightMax) x = cursor.x - gap - tip.w
+  x = clamp(x, bounds.x, rightMax - tip.w)
+  let y = cursor.y + gap
+  if (y + tip.h > bottomMax) y = cursor.y - gap - tip.h
+  y = clamp(y, bounds.y, bottomMax - tip.h)
+  return { x, y }
 }
 
 /** 提示框样式 —— 两端注入同一份（浏览器并入插件 CSS，桌面由 renderer.js 建 style 标签）。 */
@@ -65,5 +66,5 @@ export const TOOLTIP_CSS = [
   'box-shadow:0 calc(var(--dsh-pet-size,var(--pet-size,462px))*0.004) calc(var(--dsh-pet-size,var(--pet-size,462px))*0.013) rgba(0,0,0,.18);',
   // 层级低于气泡：两者不抢同一块地方（提示跟光标、气泡在头顶），保留层序只是兜底
   'opacity:0;transition:opacity .12s ease;pointer-events:none;z-index:2}',
-  '.pet-tooltip.is-on{opacity:1}',
-].join('');
+  '.pet-tooltip.is-on{opacity:1}'
+].join('')

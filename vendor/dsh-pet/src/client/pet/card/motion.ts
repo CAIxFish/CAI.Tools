@@ -4,78 +4,84 @@
  * 三套驱动都只建一次，rAF 句柄与世代号在驱动内部，跨渲染存活。
  * @module dsh-pet/src/client/pet/card/motion
  */
-import { createFlight, type Flight, type FlightMetrics } from '../motion/flight.ts';
-import { createHaptics, type Haptics } from '../haptics.ts';
-import { canReadMotionSensors, shakeImpulse, subscribeShake, subscribeTilt, tiltGravity } from '../device-tilt.ts';
-import { createPositionFollow, type PositionFollow } from '../motion/position-follow.ts';
-import { createSquashDriver, type SquashDriver } from '../motion/squash.ts';
-import { createWalk, type Walk } from '../motion/walk.ts';
-import { landingSquash, throwVelocity } from '../../../shared/physics.ts';
-import type { CardLive } from './live.ts';
-import type { CardStateApi } from './state.ts';
-import type { MovesConfig } from '../../../shared/types.ts';
-import type { PetCollisionSlot } from '../../../shared/physics.ts';
-import type { RuntimePet } from '../types.ts';
-import type * as ReactNS from 'react';
+import { createFlight, type Flight, type FlightMetrics } from '../motion/flight.ts'
+import { createHaptics, type Haptics } from '../haptics.ts'
+import {
+  canReadMotionSensors,
+  shakeImpulse,
+  subscribeShake,
+  subscribeTilt,
+  tiltGravity
+} from '../device-tilt.ts'
+import { createPositionFollow, type PositionFollow } from '../motion/position-follow.ts'
+import { createSquashDriver, type SquashDriver } from '../motion/squash.ts'
+import { createWalk, type Walk } from '../motion/walk.ts'
+import { landingSquash, throwVelocity } from '../../../shared/physics.ts'
+import type { CardLive } from './live.ts'
+import type { CardStateApi } from './state.ts'
+import type { MovesConfig } from '../../../shared/types.ts'
+import type { PetCollisionSlot } from '../../../shared/physics.ts'
+import type { RuntimePet } from '../types.ts'
+import type * as ReactNS from 'react'
 
 /** 注入的 react 能力。 */
 export interface CardMotionRuntime {
   /** 副作用；碰撞站场注册与注销。 */
-  useEffect: (effect: ReactNS.EffectCallback, deps?: ReactNS.DependencyList) => void;
+  useEffect: (effect: ReactNS.EffectCallback, deps?: ReactNS.DependencyList) => void
   /** 引用；三套驱动只造一次。 */
-  useRef: <T>(initial: T) => ReactNS.MutableRefObject<T>;
+  useRef: <T>(initial: T) => ReactNS.MutableRefObject<T>
 }
 
 /** 运动装配的输入。 */
 export interface CardMotionInput {
   /** 卡状态：自定义位置、朝向与动画名的最新值。 */
-  card: CardStateApi;
+  card: CardStateApi
   /** 成品配置的最新值。 */
-  cfgRef: ReactNS.MutableRefObject<RuntimePet>;
+  cfgRef: ReactNS.MutableRefObject<RuntimePet>
   /** 宠物间碰撞站场。 */
-  arena: ReactNS.MutableRefObject<{ slots: Record<string, PetCollisionSlot> }>;
+  arena: ReactNS.MutableRefObject<{ slots: Record<string, PetCollisionSlot> }>
   /** 装配根迟绑槽。 */
-  live: ReactNS.MutableRefObject<CardLive>;
+  live: ReactNS.MutableRefObject<CardLive>
   /** 当帧几何（配置尺寸推出来）。 */
-  metrics: FlightMetrics;
+  metrics: FlightMetrics
   /** 该宠物的走位池。 */
-  moves: MovesConfig;
+  moves: MovesConfig
   /** 本宠物 id：碰撞槽键与飞行排除自己都用它。 */
-  petId: string;
+  petId: string
   /** 宠物根节点。 */
-  root: () => HTMLDivElement | null;
+  root: () => HTMLDivElement | null
   /** 落位后提交归一化中心，交给 React 重排。 */
-  setCustomPos: CardStateApi['actions']['setCustomPos'];
+  setCustomPos: CardStateApi['actions']['setCustomPos']
   /** 换成走路动作并播一次。 */
-  setOnce: (on: boolean) => void;
+  setOnce: (on: boolean) => void
   /** 换成指定动画。 */
-  setAnim: (anim: string) => void;
+  setAnim: (anim: string) => void
 }
 
 /** 运动装配的产物：其它模块按需取用，不缓存整份。 */
 export interface CardMotion {
   /** 当帧几何。 */
-  metrics: () => FlightMetrics;
+  metrics: () => FlightMetrics
   /** 当前宠物中心的视口坐标。 */
-  center: () => { x: number; y: number };
+  center: () => { x: number; y: number }
   /** 当前包围盒位置。 */
-  box: () => { x: number; y: number } | null;
+  box: () => { x: number; y: number } | null
   /** 写回包围盒位置。 */
-  setBox: (box: { x: number; y: number }) => void;
+  setBox: (box: { x: number; y: number }) => void
   /** 停走位与位置跟随。 */
-  stopMove: () => void;
+  stopMove: () => void
   /** 从给定左上角与初速起飞。 */
-  startThrow: (px: number, py: number, vx: number, vy: number) => void;
+  startThrow: (px: number, py: number, vx: number, vy: number) => void
   /** 抛掷指令：角度（度）与力度倍率。 */
-  applyThrow: (angleDeg: number, power: number) => void;
+  applyThrow: (angleDeg: number, power: number) => void
   /** 自主走位。 */
-  walk: Walk;
+  walk: Walk
   /** 抛掷飞行。 */
-  flight: Flight;
+  flight: Flight
   /** 位置跟随。 */
-  posFollow: PositionFollow;
+  posFollow: PositionFollow
   /** Q 弹挤压。 */
-  squash: SquashDriver;
+  squash: SquashDriver
 }
 
 /**
@@ -85,43 +91,55 @@ export interface CardMotion {
  * @returns 接收装配输入的 hook，返回本卡的运动驱动面。
  */
 export function createCardMotion(rt: CardMotionRuntime) {
-  const { useEffect, useRef } = rt;
+  const { useEffect, useRef } = rt
 
   return function useCardMotion(input: CardMotionInput): CardMotion {
-    const { arena, card, cfgRef, live, metrics, moves, petId, root, setAnim, setOnce, setCustomPos } = input;
+    const {
+      arena,
+      card,
+      cfgRef,
+      live,
+      metrics,
+      moves,
+      petId,
+      root,
+      setAnim,
+      setOnce,
+      setCustomPos
+    } = input
 
     /** 当帧走位参数：走位驱动长期持有，每渲染就地更新，避免把尺寸与动画池闭包进旧实例。 */
-    const motionRef = useRef<FlightMetrics>(metrics);
-    motionRef.current = metrics;
-    const movesRef = useRef<MovesConfig>(moves);
-    movesRef.current = moves;
+    const motionRef = useRef<FlightMetrics>(metrics)
+    motionRef.current = metrics
+    const movesRef = useRef<MovesConfig>(moves)
+    movesRef.current = moves
 
     /** 包围盒：与拖拽、飞行共享，谁动谁写回。 */
-    const boxRef = useRef<{ x: number; y: number } | null>(null);
+    const boxRef = useRef<{ x: number; y: number } | null>(null)
 
     // Q 弹挤压：rAF 句柄与世代号在驱动内部，镜像按当前朝向复原。
-    const squashRef = useRef<SquashDriver | null>(null);
-    squashRef.current ??= createSquashDriver({ facing: () => card.facingRef.current });
-    const squash = squashRef.current;
+    const squashRef = useRef<SquashDriver | null>(null)
+    squashRef.current ??= createSquashDriver({ facing: () => card.facingRef.current })
+    const squash = squashRef.current
 
     /** 当前宠物中心的视口 X 坐标。 */
     const currentCenterX = (): number => {
-      const cp = card.customPosRef.current;
-      if (cp) return cp.rx * window.innerWidth;
-      const rootEl = root();
-      if (rootEl) return rootEl.getBoundingClientRect().left + motionRef.current.halfW;
-      return window.innerWidth - 24 - motionRef.current.halfW;
-    };
+      const cp = card.customPosRef.current
+      if (cp) return cp.rx * window.innerWidth
+      const rootEl = root()
+      if (rootEl) return rootEl.getBoundingClientRect().left + motionRef.current.halfW
+      return window.innerWidth - 24 - motionRef.current.halfW
+    }
     /** 当前宠物中心的视口 Y 坐标。 */
     const currentCenterY = (): number => {
-      const cp = card.customPosRef.current;
-      if (cp) return cp.ry * window.innerHeight;
-      const rootEl = root();
-      if (rootEl) return rootEl.getBoundingClientRect().top + motionRef.current.halfH;
-      return window.innerHeight - 20 - motionRef.current.halfH;
-    };
+      const cp = card.customPosRef.current
+      if (cp) return cp.ry * window.innerHeight
+      const rootEl = root()
+      if (rootEl) return rootEl.getBoundingClientRect().top + motionRef.current.halfH
+      return window.innerHeight - 20 - motionRef.current.halfH
+    }
 
-    const walkRef = useRef<Walk | null>(null);
+    const walkRef = useRef<Walk | null>(null)
     walkRef.current ??= createWalk({
       root,
       center: () => ({ x: currentCenterX(), y: currentCenterY() }),
@@ -131,28 +149,30 @@ export function createCardMotion(rt: CardMotionRuntime) {
       viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
       isFlying: () => flightRef.current?.isFlying() ?? false,
       play: (name) => {
-        setOnce(true);
-        setAnim(name);
+        setOnce(true)
+        setAnim(name)
       },
       setBox: (box) => {
-        boxRef.current = box;
+        boxRef.current = box
       },
-      commit: setCustomPos,
-    });
-    const walk = walkRef.current;
+      commit: setCustomPos
+    })
+    const walk = walkRef.current
 
     /** 停止自主走位与位置跟随。 */
     const stopMove = (): void => {
-      walkRef.current?.stop();
+      walkRef.current?.stop()
       // 位置跟随的弹簧也是自主移动，停走路时必须一并停掉，否则两套运动同时改 DOM 位置。
-      posFollowRef.current?.stop();
-    };
+      posFollowRef.current?.stop()
+    }
 
-    const flightRef = useRef<Flight | null>(null);
+    const flightRef = useRef<Flight | null>(null)
     /** 触觉反馈：每张卡一个，冷却状态跟着卡片走；开关实时读配置。 */
-    const hapticsRef = useRef<Haptics | null>(null);
-    hapticsRef.current ??= createHaptics({ enabled: () => cfgRef.current.physics?.hapticEnabled !== false });
-    const haptics = hapticsRef.current;
+    const hapticsRef = useRef<Haptics | null>(null)
+    hapticsRef.current ??= createHaptics({
+      enabled: () => cfgRef.current.physics?.hapticEnabled !== false
+    })
+    const haptics = hapticsRef.current
     flightRef.current ??= createFlight({
       root,
       metrics: () => motionRef.current,
@@ -162,43 +182,43 @@ export function createCardMotion(rt: CardMotionRuntime) {
       petId,
       box: () => boxRef.current,
       setBox: (box) => {
-        boxRef.current = box;
+        boxRef.current = box
       },
       commitLive: (center) => {
-        card.customPosRef.current = center;
+        card.customPosRef.current = center
       },
       commitFinal: setCustomPos,
       onLanding: (impactVy) => {
         // 落地 Q 弹压的是新首帧：等前台视频就位后再压。
-        const frontEl = live.current.ownAnim.frontVideo();
-        if (frontEl) live.current.squash.start(frontEl, landingSquash(impactVy));
+        const frontEl = live.current.ownAnim.frontVideo()
+        if (frontEl) live.current.squash.start(frontEl, landingSquash(impactVy))
       },
       onImpact: (impact) => {
-        haptics.hit(impact.kind, impact.speed);
+        haptics.hit(impact.kind, impact.speed)
       },
       // 只在常驻（倾斜）模式被读：倾斜没开或还没有采样时退回竖直重力，行为与关掉体感一致。
       gravity: () => {
-        const physics = cfgRef.current.physics;
-        const gravity = physics?.gravity ?? 0;
-        if (physics?.tiltGravity !== true) return { gx: 0, gy: gravity };
-        const sample = tiltSampleRef.current;
-        const baseline = tiltBaselineRef.current;
-        if (sample === null || baseline === null) return { gx: 0, gy: gravity };
-        return tiltGravity(sample, baseline, gravity);
-      },
-    });
-    const flight = flightRef.current;
+        const physics = cfgRef.current.physics
+        const gravity = physics?.gravity ?? 0
+        if (physics?.tiltGravity !== true) return { gx: 0, gy: gravity }
+        const sample = tiltSampleRef.current
+        const baseline = tiltBaselineRef.current
+        if (sample === null || baseline === null) return { gx: 0, gy: gravity }
+        return tiltGravity(sample, baseline, gravity)
+      }
+    })
+    const flight = flightRef.current
 
     /** 体感：采样与中性姿态；关掉倾斜时两个都清空，下次再开重新标定。 */
-    const tiltSampleRef = useRef<{ beta: number; gamma: number } | null>(null);
-    const tiltBaselineRef = useRef<{ beta: number; gamma: number } | null>(null);
+    const tiltSampleRef = useRef<{ beta: number; gamma: number } | null>(null)
+    const tiltBaselineRef = useRef<{ beta: number; gamma: number } | null>(null)
 
     /** 从给定左上角与初速起飞；先停弹簧跟随与走位，免得两套运动同时改位置。 */
     const startThrow = (px: number, py: number, vx: number, vy: number): void => {
-      live.current.drag.stopFollow();
-      stopMove();
-      flight.start(px, py, vx, vy);
-    };
+      live.current.drag.stopFollow()
+      stopMove()
+      flight.start(px, py, vx, vy)
+    }
 
     /**
      * 把速度落到这只宠物身上：在跑就按给定口径处理，没跑就从落点起飞。
@@ -212,62 +232,62 @@ export function createCardMotion(rt: CardMotionRuntime) {
      */
     const applyVelocity = (vx: number, vy: number, mode: 'set' | 'add'): void => {
       if (flight.isFlying()) {
-        if (mode === 'set') flight.setVelocity(vx, vy);
-        else flight.impulse(vx, vy);
-        return;
+        if (mode === 'set') flight.setVelocity(vx, vy)
+        else flight.impulse(vx, vy)
+        return
       }
-      const at = boxRef.current ?? root()?.getBoundingClientRect() ?? null;
-      if (at === null) return;
-      startThrow(at.x, at.y, vx, vy);
-    };
+      const at = boxRef.current ?? root()?.getBoundingClientRect() ?? null
+      if (at === null) return
+      startThrow(at.x, at.y, vx, vy)
+    }
     /** 最新的 applyVelocity 引用，供碰撞槽与传感器回调转发，避免陈旧闭包。 */
-    const applyVelocityRef = useRef<(vx: number, vy: number, mode: 'set' | 'add') => void>(() => {});
-    applyVelocityRef.current = applyVelocity;
+    const applyVelocityRef = useRef<(vx: number, vy: number, mode: 'set' | 'add') => void>(() => {})
+    applyVelocityRef.current = applyVelocity
 
     // 传感器订阅只建一次：两个开关与物理参数每次回调现读，避免重订阅。
     useEffect(() => {
-      if (!canReadMotionSensors()) return;
+      if (!canReadMotionSensors()) return
       const offTilt = subscribeTilt((sample) => {
         if (cfgRef.current.physics?.tiltGravity !== true) {
-          tiltSampleRef.current = null;
-          tiltBaselineRef.current = null;
+          tiltSampleRef.current = null
+          tiltBaselineRef.current = null
           // 关掉开关时立刻收手：常驻模式若还在跑，会继续按朝下的重力往下掉。
           // 只停常驻——无条件 stop 会把正在飞的抛掷一起按掉，而传感器采样是持续不断的。
-          if (flight.isHeld()) flight.stop();
-          return;
+          if (flight.isHeld()) flight.stop()
+          return
         }
-        if (tiltBaselineRef.current === null) tiltBaselineRef.current = sample;
-        tiltSampleRef.current = sample;
-        if (live.current.drag.isActive() || flight.isFlying()) return;
+        if (tiltBaselineRef.current === null) tiltBaselineRef.current = sample
+        tiltSampleRef.current = sample
+        if (live.current.drag.isActive() || flight.isFlying()) return
         // 只有真的倾斜了才起步：平放时每帧都起/停会长跑一个停不下来的空循环。
-        const gravity = cfgRef.current.physics?.gravity ?? 0;
-        const vector = tiltGravity(sample, tiltBaselineRef.current, gravity);
-        if (vector.gx === 0 && vector.gy === 0) return;
+        const gravity = cfgRef.current.physics?.gravity ?? 0
+        const vector = tiltGravity(sample, tiltBaselineRef.current, gravity)
+        if (vector.gx === 0 && vector.gy === 0) return
         // 起步前先让走位与跟随松手：两套驱动同时写 left/top 会抖，互撞读的盒子也会被写乱。
-        stopMove();
-        flight.startHeld();
-      });
+        stopMove()
+        flight.startHeld()
+      })
       const offShake = subscribeShake((ax, ay, az) => {
-        const physics = cfgRef.current.physics;
-        if (physics?.shakeThrow !== true) return;
-        if (live.current.drag.isActive()) return;
-        const impulse = shakeImpulse(ax, ay, az, physics.throwPower ?? 1);
-        if (impulse !== null) applyVelocityRef.current(impulse.vx, impulse.vy, 'add');
-      });
+        const physics = cfgRef.current.physics
+        if (physics?.shakeThrow !== true) return
+        if (live.current.drag.isActive()) return
+        const impulse = shakeImpulse(ax, ay, az, physics.throwPower ?? 1)
+        if (impulse !== null) applyVelocityRef.current(impulse.vx, impulse.vy, 'add')
+      })
       return () => {
-        offTilt();
-        offShake();
-        flight.stop();
-      };
+        offTilt()
+        offShake()
+        flight.stop()
+      }
       // eslint-disable-next-line react-hooks/exhaustive-deps -- 订阅只建一次；开关、物理参数与驱动实例都经 ref 现读
-    }, []);
+    }, [])
 
-    const posFollowRef = useRef<PositionFollow | null>(null);
+    const posFollowRef = useRef<PositionFollow | null>(null)
     posFollowRef.current ??= createPositionFollow({
       root,
       box: () => boxRef.current,
       setBox: (box) => {
-        boxRef.current = box;
+        boxRef.current = box
       },
       commit: setCustomPos,
       viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
@@ -275,56 +295,56 @@ export function createCardMotion(rt: CardMotionRuntime) {
       spring: () => cfgRef.current.physics.throwPower,
       isDragging: () => live.current.drag.isActive(),
       takeOver: () => {
-        flightRef.current?.stop();
-        walkRef.current?.stop();
-        posFollowRef.current?.stop();
-      },
-    });
-    const posFollow = posFollowRef.current;
+        flightRef.current?.stop()
+        walkRef.current?.stop()
+        posFollowRef.current?.stop()
+      }
+    })
+    const posFollow = posFollowRef.current
 
     // 位置与抛掷指令：seq 变化即执行，复用既有运动路径，不新写运动学。
     /** 执行抛掷指令：角度（度，0 为正右，逆时针为正）与力度倍率换算成初速度，交给 startThrow。
      *  下游物理全部复用，不设死区。
      */
     const applyThrow = (angleDeg: number, power: number): void => {
-      if (live.current.drag.isActive()) return; // 用户交互优先。
-      const { vx, vy } = throwVelocity(angleDeg, power);
+      if (live.current.drag.isActive()) return // 用户交互优先。
+      const { vx, vy } = throwVelocity(angleDeg, power)
       const box = boxRef.current ?? {
         x: currentCenterX() - motionRef.current.halfW,
-        y: currentCenterY() - motionRef.current.halfH,
-      };
-      startThrow(box.x, box.y, vx, vy);
-    };
+        y: currentCenterY() - motionRef.current.halfH
+      }
+      startThrow(box.x, box.y, vx, vy)
+    }
 
     // 碰撞站场注册：getVel 取最新速度，applyVelocity 经 ref 转发，避免陈旧闭包。
-    const { size, bottomPad } = metrics;
+    const { size, bottomPad } = metrics
     useEffect(() => {
-      const arenaSlots = arena.current.slots;
+      const arenaSlots = arena.current.slots
       arenaSlots[petId] = {
         size,
         bottomPad,
         getBox: () => {
-          if (boxRef.current) return boxRef.current;
-          const r = root()?.getBoundingClientRect();
-          return r ? { x: r.left, y: r.top } : null;
+          if (boxRef.current) return boxRef.current
+          const r = root()?.getBoundingClientRect()
+          return r ? { x: r.left, y: r.top } : null
         },
         getVel: () => flight.velocity(),
-        applyVelocity: (vx, vy) => applyVelocityRef.current(vx, vy, 'set'),
-      };
+        applyVelocity: (vx, vy) => applyVelocityRef.current(vx, vy, 'set')
+      }
       return () => {
-        delete arenaSlots[petId];
-      };
+        delete arenaSlots[petId]
+      }
       // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖由碰撞注册身份 petId/size/bottomPad/arena 决定：applyVelocity 只经 applyVelocityRef 转发、不捕获渲染期状态；补上它会让碰撞槽每渲染注销重注册
-    }, [petId, size, bottomPad, arena]);
+    }, [petId, size, bottomPad, arena])
 
-    const center = (): { x: number; y: number } => ({ x: currentCenterX(), y: currentCenterY() });
+    const center = (): { x: number; y: number } => ({ x: currentCenterX(), y: currentCenterY() })
 
-    live.current.walk = walk;
-    live.current.flight = flight;
-    live.current.posFollow = posFollow;
-    live.current.squash = squash;
-    live.current.center = center;
-    live.current.stopMove = stopMove;
+    live.current.walk = walk
+    live.current.flight = flight
+    live.current.posFollow = posFollow
+    live.current.squash = squash
+    live.current.center = center
+    live.current.stopMove = stopMove
 
     return {
       applyThrow,
@@ -334,12 +354,12 @@ export function createCardMotion(rt: CardMotionRuntime) {
       metrics: () => motionRef.current,
       posFollow,
       setBox: (box) => {
-        boxRef.current = box;
+        boxRef.current = box
       },
       squash,
       startThrow,
       stopMove,
-      walk,
-    };
-  };
+      walk
+    }
+  }
 }

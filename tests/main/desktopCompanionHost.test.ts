@@ -181,7 +181,9 @@ beforeEach(() => {
   }
   m.reactions = undefined
   m.idleOrigin = 0
-  m.idleRead.mockReset().mockImplementation(() => Math.max(0, Math.floor(Date.now() / 1000) - m.idleOrigin))
+  m.idleRead
+    .mockReset()
+    .mockImplementation(() => Math.max(0, Math.floor(Date.now() / 1000) - m.idleOrigin))
   m.autoSleepAdapter = null
   m.copyFile.mockReset()
   m.copyFile.mockResolvedValue(undefined)
@@ -321,7 +323,11 @@ describe('桌面伙伴宿主回归', () => {
         expect(input.revision).toBe('r1')
         revision = 'r2'
         await fs.writeFile(userConfig, '{"pets":[{"id":"concurrent"}]}')
-        return { ok: false, code: 'conflict', error: '伙伴配置在此期间已被修改，恢复已取消。请重试。' }
+        return {
+          ok: false,
+          code: 'conflict',
+          error: '伙伴配置在此期间已被修改，恢复已取消。请重试。'
+        }
       })
       const h = await host()
       await h.init()
@@ -330,13 +336,12 @@ describe('桌面伙伴宿主回归', () => {
       expect(m.runtime.restoreConfiguration).toHaveBeenCalledOnce()
       expect(m.runtime.restoreConfiguration.mock.calls[0][0].revision).toBe('r1')
       expect(await fs.readFile(userConfig, 'utf8')).toBe('{"pets":[{"id":"concurrent"}]}')
-      const backups = (await fs.readdir(configDir)).filter((name) => name.startsWith('main-config.jsonc.bak-'))
+      const backups = (await fs.readdir(configDir)).filter((name) =>
+        name.startsWith('main-config.jsonc.bak-')
+      )
       expect(backups.length).toBeGreaterThan(1)
       expect(
-        await fs.readFile(
-          path.join(configDir, backups.find((name) => name !== snapshot)!),
-          'utf8'
-        )
+        await fs.readFile(path.join(configDir, backups.find((name) => name !== snapshot)!), 'utf8')
       ).toBe('{"pets":[{"id":"current"}]}')
       expect(await fs.readFile(path.join(configDir, snapshot), 'utf8')).toBe(
         '{"pets":[{"id":"old"}]}'
@@ -560,102 +565,96 @@ describe('桌面伙伴宿主回归', () => {
     expect(pets[1]).toMatchObject({ id: 'two', display: 'desktop' })
     expect(pets[0].display).toBeUndefined()
   })
-  it(
-    '定时空闲采样遵守显示、暂停、锁屏、游戏与退出门控',
-    /**
-     * 验证宿主定时采样不会越过生命周期或可见性边界。
-     * @returns 用例完成后的 Promise。
-     */
-    async () => {
-      vi.useFakeTimers({ now: 0 })
-      m.idleRead.mockImplementation(
-        () => Math.max(0, Math.floor(Date.now() / 1000) - m.idleOrigin)
-      )
-      const ids = ['one', 'two']
-      const { adapter, sleeping } = sleepAdapter(ids)
-      m.autoSleepAdapter = adapter
-      const h = await host()
-      await h.init()
+  it('定时空闲采样遵守显示、暂停、锁屏、游戏与退出门控' /**
+   * 验证宿主定时采样不会越过生命周期或可见性边界。
+   * @returns 用例完成后的 Promise。
+   */, async () => {
+    vi.useFakeTimers({ now: 0 })
+    m.idleRead.mockImplementation(() => Math.max(0, Math.floor(Date.now() / 1000) - m.idleOrigin))
+    const ids = ['one', 'two']
+    const { adapter, sleeping } = sleepAdapter(ids)
+    m.autoSleepAdapter = adapter
+    const h = await host()
+    await h.init()
 
-      // 隐藏期间的定时采样不能触发新的自动入睡。
-      await advanceHost(31)
-      expect(adapter.enter).not.toHaveBeenCalled()
-      await h.setEnabled(true)
-      await advanceHost(31)
-      expect([...sleeping.keys()]).toEqual(['one', 'two'])
+    // 隐藏期间的定时采样不能触发新的自动入睡。
+    await advanceHost(31)
+    expect(adapter.enter).not.toHaveBeenCalled()
+    await h.setEnabled(true)
+    await advanceHost(31)
+    expect([...sleeping.keys()]).toEqual(['one', 'two'])
 
-      // 手动接管 one 后，宿主不得用旧 token 唤醒它。
-      const autoOne = sleeping.get('one')
-      const autoTwo = sleeping.get('two')
-      sleeping.set('one', 'manual-token')
-      // 隐藏期间发生输入时保留剩余自动睡眠，重新显示后再条件唤醒。
-      m.idleOrigin = Math.floor(Date.now() / 1000)
-      await h.setEnabled(false)
-      await advanceHost(2)
-      expect(sleeping.get('one')).toBe('manual-token')
-      expect(sleeping.get('two')).toEqual(expect.any(String))
-      await h.setEnabled(true)
-      expect([...sleeping.keys()]).toEqual(['one'])
-      expect(adapter.wake).toHaveBeenCalledOnce()
-      expect(adapter.wake).toHaveBeenCalledWith('two', autoTwo)
-      expect(adapter.wake).not.toHaveBeenCalledWith('one', autoOne)
+    // 手动接管 one 后，宿主不得用旧 token 唤醒它。
+    const autoOne = sleeping.get('one')
+    const autoTwo = sleeping.get('two')
+    sleeping.set('one', 'manual-token')
+    // 隐藏期间发生输入时保留剩余自动睡眠，重新显示后再条件唤醒。
+    m.idleOrigin = Math.floor(Date.now() / 1000)
+    await h.setEnabled(false)
+    await advanceHost(2)
+    expect(sleeping.get('one')).toBe('manual-token')
+    expect(sleeping.get('two')).toEqual(expect.any(String))
+    await h.setEnabled(true)
+    expect([...sleeping.keys()]).toEqual(['one'])
+    expect(adapter.wake).toHaveBeenCalledOnce()
+    expect(adapter.wake).toHaveBeenCalledWith('two', autoTwo)
+    expect(adapter.wake).not.toHaveBeenCalledWith('one', autoOne)
 
-      // 暂停时不创建新睡眠；恢复后仍可按空闲阈值继续采样。
-      ids.push('three')
-      const paused = {
-        version: 1,
-        mode: 'pet',
-        petId: 'dsh-pet',
-        size: 'medium',
-        paused: true,
-        lookEnabled: false
-      }
-      h.setPetConfig(paused)
-      await flush()
-      const callsBeforePause = adapter.enter.mock.calls.length
-      await advanceHost(31)
-      expect(adapter.enter).toHaveBeenCalledTimes(callsBeforePause)
-      h.setPetConfig({ ...paused, paused: false })
-      await flush()
-      await advanceHost(31)
-      expect(sleeping.has('three')).toBe(true)
-
-      // 锁屏和独立游戏都暂停新入睡，回到桌面后计时才继续。
-      ids.push('four')
-      m.listeners.get('lock-screen')!()
-      await flush()
-      const callsBeforeLock = adapter.enter.mock.calls.length
-      await advanceHost(31)
-      expect(adapter.enter).toHaveBeenCalledTimes(callsBeforeLock)
-      m.listeners.get('unlock-screen')!()
-      await flush()
-      await advanceHost(1)
-      expect(sleeping.has('four')).toBe(true)
-
-      ids.push('five')
-      m.runner.isActive.mockReturnValue(true)
-      m.runnerOptions.hide()
-      await flush()
-      const callsBeforeGame = adapter.enter.mock.calls.length
-      await advanceHost(31)
-      expect(adapter.enter).toHaveBeenCalledTimes(callsBeforeGame)
-      m.runner.isActive.mockReturnValue(false)
-      m.runnerOptions.restore()
-      await flush()
-      await advanceHost(1)
-      expect(sleeping.has('five')).toBe(true)
-
-      // 退出会释放本代 token 并清除间隔器，后续虚拟时间不得再采样或入睡。
-      ids.push('six')
-      await h.cleanup()
-      const readsAtExit = m.idleRead.mock.calls.length
-      const entersAtExit = adapter.enter.mock.calls.length
-      await advanceHost(31)
-      expect(m.idleRead).toHaveBeenCalledTimes(readsAtExit)
-      expect(adapter.enter).toHaveBeenCalledTimes(entersAtExit)
-      expect([...sleeping.entries()]).toEqual([['one', 'manual-token']])
+    // 暂停时不创建新睡眠；恢复后仍可按空闲阈值继续采样。
+    ids.push('three')
+    const paused = {
+      version: 1,
+      mode: 'pet',
+      petId: 'dsh-pet',
+      size: 'medium',
+      paused: true,
+      lookEnabled: false
     }
-  )
+    h.setPetConfig(paused)
+    await flush()
+    const callsBeforePause = adapter.enter.mock.calls.length
+    await advanceHost(31)
+    expect(adapter.enter).toHaveBeenCalledTimes(callsBeforePause)
+    h.setPetConfig({ ...paused, paused: false })
+    await flush()
+    await advanceHost(31)
+    expect(sleeping.has('three')).toBe(true)
+
+    // 锁屏和独立游戏都暂停新入睡，回到桌面后计时才继续。
+    ids.push('four')
+    m.listeners.get('lock-screen')!()
+    await flush()
+    const callsBeforeLock = adapter.enter.mock.calls.length
+    await advanceHost(31)
+    expect(adapter.enter).toHaveBeenCalledTimes(callsBeforeLock)
+    m.listeners.get('unlock-screen')!()
+    await flush()
+    await advanceHost(1)
+    expect(sleeping.has('four')).toBe(true)
+
+    ids.push('five')
+    m.runner.isActive.mockReturnValue(true)
+    m.runnerOptions.hide()
+    await flush()
+    const callsBeforeGame = adapter.enter.mock.calls.length
+    await advanceHost(31)
+    expect(adapter.enter).toHaveBeenCalledTimes(callsBeforeGame)
+    m.runner.isActive.mockReturnValue(false)
+    m.runnerOptions.restore()
+    await flush()
+    await advanceHost(1)
+    expect(sleeping.has('five')).toBe(true)
+
+    // 退出会释放本代 token 并清除间隔器，后续虚拟时间不得再采样或入睡。
+    ids.push('six')
+    await h.cleanup()
+    const readsAtExit = m.idleRead.mock.calls.length
+    const entersAtExit = adapter.enter.mock.calls.length
+    await advanceHost(31)
+    expect(m.idleRead).toHaveBeenCalledTimes(readsAtExit)
+    expect(adapter.enter).toHaveBeenCalledTimes(entersAtExit)
+    expect([...sleeping.entries()]).toEqual([['one', 'manual-token']])
+  })
   it('锁屏和挂起独立门控，恢复一项不会解除另一项', async () => {
     const h = await host()
     await h.init()

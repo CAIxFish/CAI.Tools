@@ -12,14 +12,14 @@
 
 /** 通知帧（与 shared/notify.ts 的 NotifyFrame 同形状；宿主半侧自包含定义，避免跨端 import）。 */
 export interface HostNotifyFrame {
-  type: string;
-  [key: string]: unknown;
+  type: string
+  [key: string]: unknown
 }
 
 /** 会话参数（`ctx.on('session/event')` 第一个实参）里与本判定相关的字段，全部宽松读取。 */
 interface NotifySessionLike {
-  id?: unknown;
-  header?: { id?: unknown; origin?: unknown; delegationDepth?: unknown } | null;
+  id?: unknown
+  header?: { id?: unknown; origin?: unknown; delegationDepth?: unknown } | null
 }
 
 /**
@@ -32,19 +32,19 @@ interface NotifySessionLike {
  * 判据不可用（session / header 缺失或形状不对）→ 放行：宿主换字段形状不该让通知整体失效。
  */
 export function shouldNotifySession(session: unknown): boolean {
-  const header = (session as NotifySessionLike | null)?.header;
-  if (!header || typeof header !== 'object') return true;
-  if (header.origin === 'subagent') return false;
-  const depth = header.delegationDepth;
-  if (typeof depth === 'number' && Number.isFinite(depth) && depth > 0) return false;
-  return true;
+  const header = (session as NotifySessionLike | null)?.header
+  if (!header || typeof header !== 'object') return true
+  if (header.origin === 'subagent') return false
+  const depth = header.delegationDepth
+  if (typeof depth === 'number' && Number.isFinite(depth) && depth > 0) return false
+  return true
 }
 
 /** 会话 id（活动门的定时器以它为键）：`header.id` 优先，回落顶层 `id`，都取不到用 'unknown'
  *  （与 index.ts work-status 侧的取法一致）。 */
 export function sessionIdOf(session: unknown): string {
-  const s = session as { id?: unknown; header?: { id?: unknown } | null } | null;
-  return String(s?.header?.id ?? s?.id ?? 'unknown');
+  const s = session as { id?: unknown; header?: { id?: unknown } | null } | null
+  return String(s?.header?.id ?? s?.id ?? 'unknown')
 }
 
 /**
@@ -54,7 +54,7 @@ export function sessionIdOf(session: unknown): string {
  * 「只把窗口叫回前台」。`'unknown'` 仍是活动门定时器的 Map 键，必须存在。
  */
 export function withSessionId(frame: HostNotifyFrame, sessionId: string): HostNotifyFrame {
-  return sessionId === 'unknown' ? frame : { ...frame, sessionId };
+  return sessionId === 'unknown' ? frame : { ...frame, sessionId }
 }
 
 /**
@@ -64,8 +64,8 @@ export function withSessionId(frame: HostNotifyFrame, sessionId: string): HostNo
  * 用户选择是在等人操作，都不该因为还有活在跑而静默。
  */
 export function isCompletionTurnEnd(event: unknown): boolean {
-  const e = event as { type?: unknown; data?: { reason?: { kind?: unknown } } } | null;
-  return e?.type === 'turn/end' && e.data?.reason?.kind === 'completed';
+  const e = event as { type?: unknown; data?: { reason?: { kind?: unknown } } } | null
+  return e?.type === 'turn/end' && e.data?.reason?.kind === 'completed'
 }
 
 /**
@@ -78,16 +78,16 @@ export function isCompletionTurnEnd(event: unknown): boolean {
  * 形状不对 / 空 / 非数组 / 未知族 → 放行：宿主加一族或改字段不该让通知整体失效。
  */
 export function hasBlockingActivity(activity: unknown): boolean {
-  if (!Array.isArray(activity)) return false;
+  if (!Array.isArray(activity)) return false
   for (const item of activity) {
-    const kind = (item as { kind?: unknown } | null)?.kind;
-    if (kind === 'job' || kind === 'subagent' || kind === 'schedule') return true;
+    const kind = (item as { kind?: unknown } | null)?.kind
+    if (kind === 'job' || kind === 'subagent' || kind === 'schedule') return true
   }
-  return false;
+  return false
 }
 
 /** 回复开头在会话状态里的缓存上限：只用于一条 toast，留太长没有意义。 */
-const MAX_REPLY_TEXT = 200;
+const MAX_REPLY_TEXT = 200
 
 /**
  * 从一条 `assistant/message` 事件里取最后一段文本，压平空白并截断。
@@ -95,41 +95,46 @@ const MAX_REPLY_TEXT = 200;
  * 只认 `data.message.content[]` 里最后一个 `{ type: 'text' }` 块：reasoning 块与工具块不是给用户看的，
  * 混进来只会把内部过程推上锁屏。取不到、形状不对一律返回 null（放行而不是报错）。
  */
-export function lastAssistantText(event: { type?: string; data?: Record<string, unknown> }): string | null {
-  if (event?.type !== 'assistant/message') return null;
-  const content = (event.data as { message?: { content?: unknown } } | undefined)?.message?.content;
-  if (!Array.isArray(content)) return null;
+export function lastAssistantText(event: {
+  type?: string
+  data?: Record<string, unknown>
+}): string | null {
+  if (event?.type !== 'assistant/message') return null
+  const content = (event.data as { message?: { content?: unknown } } | undefined)?.message?.content
+  if (!Array.isArray(content)) return null
   for (let i = content.length - 1; i >= 0; i -= 1) {
-    const block = content[i] as { type?: unknown; text?: unknown } | null;
-    if (block?.type !== 'text' || typeof block.text !== 'string') continue;
-    const text = block.text.replace(/\s+/g, ' ').trim();
-    if (text === '') continue;
-    return text.length > MAX_REPLY_TEXT ? text.slice(0, MAX_REPLY_TEXT) : text;
+    const block = content[i] as { type?: unknown; text?: unknown } | null
+    if (block?.type !== 'text' || typeof block.text !== 'string') continue
+    const text = block.text.replace(/\s+/g, ' ').trim()
+    if (text === '') continue
+    return text.length > MAX_REPLY_TEXT ? text.slice(0, MAX_REPLY_TEXT) : text
   }
-  return null;
+  return null
 }
 
 /** turn/end reason.kind → 通知类别；不弹的分支返回 null（与 shared/notify.ts 过滤一致）。 */
-export function turnEndNotifyKind(kind: string | undefined): 'completed' | 'error' | 'max-tokens' | null {
-  if (kind === 'completed') return 'completed';
-  if (kind === 'error' || kind === 'max-tokens') return kind;
+export function turnEndNotifyKind(
+  kind: string | undefined
+): 'completed' | 'error' | 'max-tokens' | null {
+  if (kind === 'completed') return 'completed'
+  if (kind === 'error' || kind === 'max-tokens') return kind
   // aborted（用户/父代理取消）、interrupted（崩溃恢复）、blocked（等确认）等不弹
-  return null;
+  return null
 }
 
 /** ask_user_question 工具名（与 work-status.ts 同源；该工具触发时模型在等用户答复）。 */
-const USER_QUESTION_TOOL = 'ask_user_question';
+const USER_QUESTION_TOOL = 'ask_user_question'
 
 /** 解析 tool/call 的 arguments（JSON 字符串）→ questions 数组；解析失败或非数组 → null。 */
 export function parseToolQuestions(args: unknown): Array<{ question?: string }> | null {
-  if (typeof args !== 'string') return null;
+  if (typeof args !== 'string') return null
   try {
-    const parsed = JSON.parse(args) as { questions?: unknown } | null;
-    const questions = parsed?.questions;
-    if (!Array.isArray(questions)) return null;
-    return questions as Array<{ question?: string }>;
+    const parsed = JSON.parse(args) as { questions?: unknown } | null
+    const questions = parsed?.questions
+    if (!Array.isArray(questions)) return null
+    return questions as Array<{ question?: string }>
   } catch {
-    return null;
+    return null
   }
 }
 
@@ -143,39 +148,41 @@ export function parseToolQuestions(args: unknown): Array<{ question?: string }> 
  */
 export function reduceNotifyFrame(
   event: { type?: string; data?: Record<string, unknown> },
-  replyText?: string,
+  replyText?: string
 ): HostNotifyFrame | null {
-  if (!event?.type) return null;
+  if (!event?.type) return null
   switch (event.type) {
     case 'turn/end': {
-      const reason = event.data?.reason as { kind?: string; error?: { message?: string } } | undefined;
-      const kind = turnEndNotifyKind(reason?.kind);
-      if (!kind) return null;
+      const reason = event.data?.reason as
+        | { kind?: string; error?: { message?: string } }
+        | undefined
+      const kind = turnEndNotifyKind(reason?.kind)
+      if (!kind) return null
       return {
         type: 'session/event',
         event: {
           type: 'turn/end',
           // 完成时把最后一条回复的开头一并带走：通知正文因此能显示内容而不是只有状态。
-          data: kind === 'completed' && replyText ? { reason, text: replyText } : { reason },
-        },
-      };
+          data: kind === 'completed' && replyText ? { reason, text: replyText } : { reason }
+        }
+      }
     }
     case 'approval/asked': {
-      const data = event.data ?? {};
+      const data = event.data ?? {}
       return {
         type: 'approval/requested',
         ...(typeof data.toolName === 'string' && data.toolName ? { toolName: data.toolName } : {}),
-        ...(typeof data.reason === 'string' && data.reason ? { reason: data.reason } : {}),
-      };
+        ...(typeof data.reason === 'string' && data.reason ? { reason: data.reason } : {})
+      }
     }
     case 'tool/call': {
-      if (String(event.data?.name ?? '') !== USER_QUESTION_TOOL) return null;
-      const questions = parseToolQuestions(event.data?.arguments);
-      if (!questions || questions.length === 0) return null;
-      return { type: 'question/requested', questions };
+      if (String(event.data?.name ?? '') !== USER_QUESTION_TOOL) return null
+      const questions = parseToolQuestions(event.data?.arguments)
+      if (!questions || questions.length === 0) return null
+      return { type: 'question/requested', questions }
     }
     default:
-      return null;
+      return null
   }
 }
 
@@ -185,6 +192,7 @@ export function reduceNotifyFrame(
  * 要根治得让宿主把会话带进载荷。
  */
 export function agentErrorFrame(error: unknown): HostNotifyFrame {
-  const message = typeof error === 'string' ? error : error instanceof Error ? error.message : String(error ?? '');
-  return { type: 'host/agent-error', message };
+  const message =
+    typeof error === 'string' ? error : error instanceof Error ? error.message : String(error ?? '')
+  return { type: 'host/agent-error', message }
 }

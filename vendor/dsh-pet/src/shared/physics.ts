@@ -36,9 +36,9 @@ export {
   SUBSTEP_MAX,
   SUBSTEP_PX,
   THROW_SPEED_ANCHOR,
-  TRAIL_KEEP_MS,
-} from './physics/constants.ts';
-export { landingSquash, squashScale } from './physics/squash.ts';
+  TRAIL_KEEP_MS
+} from './physics/constants.ts'
+export { landingSquash, squashScale } from './physics/squash.ts'
 export {
   screenOfBox,
   throwBounds,
@@ -46,10 +46,16 @@ export {
   throwSpace,
   throwStep,
   throwStepRegion,
-  throwSubsteps,
-} from './physics/throw.ts';
-export type { DragSample, GravityVector, ThrowBounds, ThrowSpace, ThrowState } from './physics/throw.ts';
-export type { ContactEdge } from './physics/contact.ts';
+  throwSubsteps
+} from './physics/throw.ts'
+export type {
+  DragSample,
+  GravityVector,
+  ThrowBounds,
+  ThrowSpace,
+  ThrowState
+} from './physics/throw.ts'
+export type { ContactEdge } from './physics/contact.ts'
 export {
   estimateReleaseVelocity,
   pullAngle,
@@ -57,8 +63,8 @@ export {
   slingshotRefDist,
   slingshotVelocity,
   throwVelocity,
-  trimTrail,
-} from './physics/release.ts';
-export { softClampSpeed, springStep } from './physics/spring.ts';
-export { bodyPixelBox, collidePet, overlapPush, rectsOverlap } from './physics/collide.ts';
-export type { PetCollider, PetCollisionSlot } from './physics/collide.ts';
+  trimTrail
+} from './physics/release.ts'
+export { softClampSpeed, springStep } from './physics/spring.ts'
+export { bodyPixelBox, collidePet, overlapPush, rectsOverlap } from './physics/collide.ts'
+export type { PetCollider, PetCollisionSlot } from './physics/collide.ts'

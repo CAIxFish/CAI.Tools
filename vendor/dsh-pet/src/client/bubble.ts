@@ -11,19 +11,19 @@ import {
   customViews,
   type BalanceBubbleRow,
   type BalanceState,
-  type CustomNode,
-} from '../shared/balance/index.ts';
+  type CustomNode
+} from '../shared/balance/index.ts'
 import {
   MEME_BUBBLE_CLASS,
   MEME_IMG_CLASS,
   injectMemeBubbleCss,
   memeImageUrl,
-  whisperBubbleView,
-} from '../shared/whisper.ts';
-import type { Dispatch, ReactNode, SetStateAction } from 'react';
-import type * as ReactNS from 'react';
-import type { jsx } from 'react/jsx-runtime';
-import { ROUTE_PATH } from '../shared/constants.ts';
+  whisperBubbleView
+} from '../shared/whisper.ts'
+import type { Dispatch, ReactNode, SetStateAction } from 'react'
+import type * as ReactNS from 'react'
+import type { jsx } from 'react/jsx-runtime'
+import { ROUTE_PATH } from '../shared/constants.ts'
 
 /** 气泡内联样式：白色半透明圆泡加底部小尾巴，盒子尺寸锚字号 `--f`，位置锚宠物尺寸。
  *  width:max-content 不可省：left:50% 的绝对定位盒可用宽度只有包含块一半，shrink-to-fit
@@ -98,17 +98,20 @@ const bubbleCss = [
   // 进出比例条：两段按真实占比分宽，颜色与下面的数字一一对应；占比极小时只留一条细线，不放大。
   '.dsh-pet-bubble .pet-bub-usage-bar{display:flex;height:calc(var(--f)*0.3);border-radius:calc(var(--f)*0.15);overflow:hidden;background:rgba(43,43,43,.1);margin:calc(var(--f)*0.05) 0}',
   '.dsh-pet-bubble .pet-bub-usage-bar-in{display:block;height:100%;background:#3f6ea8}',
-  '.dsh-pet-bubble .pet-bub-usage-bar-out{display:block;height:100%;background:#b4703c}',
-].join('\n');
+  '.dsh-pet-bubble .pet-bub-usage-bar-out{display:block;height:100%;background:#b4703c}'
+].join('\n')
 
 /** 注入气泡样式，每页只注入一次。 */
 function injectBubbleCss(): void {
-  if (typeof document !== 'undefined' && document.querySelector('style[data-plugin-css="dsh-pet/bubble"]') === null) {
-    const tag = document.createElement('style');
-    tag.dataset.plugin = 'dsh-pet';
-    tag.dataset.pluginCss = 'dsh-pet/bubble';
-    tag.textContent = bubbleCss;
-    document.head.appendChild(tag);
+  if (
+    typeof document !== 'undefined' &&
+    document.querySelector('style[data-plugin-css="dsh-pet/bubble"]') === null
+  ) {
+    const tag = document.createElement('style')
+    tag.dataset.plugin = 'dsh-pet'
+    tag.dataset.pluginCss = 'dsh-pet/bubble'
+    tag.textContent = bubbleCss
+    document.head.appendChild(tag)
   }
 }
 
@@ -120,17 +123,17 @@ function rowsToNodes(h: typeof jsx, rows: BalanceBubbleRow[]): ReactNode {
       className: 'pet-bub-row',
       children: rows.map((r, i) => {
         // 进度条行不会与档位段同现。
-        if (r.role === 'quota') return null;
+        if (r.role === 'quota') return null
         if (r.role === 'tier') {
           return h('span', {
             key: i,
             className: 'pet-bub-tier pet-bub-tier-' + r.tier,
-            children: r.text,
-          });
+            children: r.text
+          })
         }
-        return h('span', { key: i, children: r.text });
-      }),
-    });
+        return h('span', { key: i, children: r.text })
+      })
+    })
   }
   // 其余每行一个块：label、sub、error、quota。
   return rows.map((r, i) => {
@@ -146,13 +149,13 @@ function rowsToNodes(h: typeof jsx, rows: BalanceBubbleRow[]): ReactNode {
             className: 'pet-bub-quota-bar',
             children: h('i', {
               className: 'pet-bub-quota-fill pet-bub-quota-' + r.tone,
-              style: { width: Math.max(0, Math.min(100, r.percent)) + '%' },
-            }),
+              style: { width: Math.max(0, Math.min(100, r.percent)) + '%' }
+            })
           }),
           h('span', { key: 'used', className: 'pet-bub-quota-used', children: r.usedText }),
-          h('span', { key: 'reset', className: 'pet-bub-quota-reset', children: r.resetText }),
-        ],
-      });
+          h('span', { key: 'reset', className: 'pet-bub-quota-reset', children: r.resetText })
+        ]
+      })
     }
     // 用量页：三行两列，总量是整卡唯一的大字；进/出各一处强调色，其余保持次级灰。
     if (r.role === 'usage') {
@@ -165,8 +168,8 @@ function rowsToNodes(h: typeof jsx, rows: BalanceBubbleRow[]): ReactNode {
             className: 'pet-bub-usage-line',
             children: [
               h('span', { key: 'title', className: 'pet-bub-usage-title', children: r.title }),
-              h('span', { key: 'total', className: 'pet-bub-usage-total', children: r.total }),
-            ],
+              h('span', { key: 'total', className: 'pet-bub-usage-total', children: r.total })
+            ]
           }),
           // 进出比例条：宽度即真实占比，输入通常压倒性占多数，条偏单色属正常。
           r.inputPercent === undefined
@@ -175,37 +178,42 @@ function rowsToNodes(h: typeof jsx, rows: BalanceBubbleRow[]): ReactNode {
                 key: 'bar',
                 className: 'pet-bub-usage-bar',
                 children: [
-                  h('i', { key: 'in', className: 'pet-bub-usage-bar-in', style: { width: r.inputPercent + '%' } }),
+                  h('i', {
+                    key: 'in',
+                    className: 'pet-bub-usage-bar-in',
+                    style: { width: r.inputPercent + '%' }
+                  }),
                   h('i', {
                     key: 'out',
                     className: 'pet-bub-usage-bar-out',
-                    style: { width: 100 - r.inputPercent + '%' },
-                  }),
-                ],
+                    style: { width: 100 - r.inputPercent + '%' }
+                  })
+                ]
               }),
           h('div', {
             key: 'io',
             className: 'pet-bub-usage-line',
             children: [
               h('span', { key: 'in', className: 'pet-bub-usage-in', children: r.input }),
-              h('span', { key: 'out', className: 'pet-bub-usage-out', children: r.output }),
-            ],
+              h('span', { key: 'out', className: 'pet-bub-usage-out', children: r.output })
+            ]
           }),
           h('div', {
             key: 'foot',
             className: 'pet-bub-usage-line',
             children: [
               h('span', { key: 'period', className: 'pet-bub-usage-period', children: r.period }),
-              h('span', { key: 'spend', className: 'pet-bub-usage-spend', children: r.spend }),
-            ],
-          }),
-        ],
-      });
+              h('span', { key: 'spend', className: 'pet-bub-usage-spend', children: r.spend })
+            ]
+          })
+        ]
+      })
     }
-    if (r.role === 'error') return h('div', { key: i, className: 'pet-bub-err', children: r.text });
-    if (r.role === 'sub') return h('div', { key: i, className: 'pet-bub-row pet-bub-sub', children: r.text });
-    return h('div', { key: i, className: 'pet-bub-row', children: r.text });
-  });
+    if (r.role === 'error') return h('div', { key: i, className: 'pet-bub-err', children: r.text })
+    if (r.role === 'sub')
+      return h('div', { key: i, className: 'pet-bub-row pet-bub-sub', children: r.text })
+    return h('div', { key: i, className: 'pet-bub-row', children: r.text })
+  })
 }
 
 /** 把自定义节点树映射成 React 节点，与 rowsToNodes 并列。
@@ -214,79 +222,80 @@ function rowsToNodes(h: typeof jsx, rows: BalanceBubbleRow[]): ReactNode {
  *  先文本后子节点，与 DOM 的 textContent + appendChild 顺序一致。
  */
 function treeToNodes(h: typeof jsx, node: CustomNode, key: string | number): ReactNode {
-  const props: Record<string, unknown> = { key };
-  if (node.style) props.style = node.style;
+  const props: Record<string, unknown> = { key }
+  if (node.style) props.style = node.style
   if (node.tag === 'img') {
     // 配图地址只来自解析层的 http/https 白名单；alt 留空由周围文本承担。
-    props.src = node.src ?? '';
-    props.alt = '';
-    return h('img', props);
+    props.src = node.src ?? ''
+    props.alt = ''
+    return h('img', props)
   }
-  const children: ReactNode[] = [];
-  if (node.text) children.push(node.text);
+  const children: ReactNode[] = []
+  if (node.text) children.push(node.text)
   for (let i = 0; i < (node.children?.length ?? 0); i++) {
-    children.push(treeToNodes(h, node.children![i]!, i));
+    children.push(treeToNodes(h, node.children![i]!, i))
   }
-  props.children = children;
-  return h(node.tag, props);
+  props.children = children
+  return h(node.tag, props)
 }
 
 /** 换内容前的淡出等待（ms），与 opacity 过渡同为 250ms。 */
-const BALANCE_FADE_MS = 250;
+const BALANCE_FADE_MS = 250
 
 /** 制造余额气泡组件（工厂），注入样式一次。
  *  内容来自 shared 的 balancePageView（按页取行数据）；内置形态走行数据，
  *  custom 走第三方节点树。切页是淡出 → 换内容 → 淡入，显隐与 10s 计时归 pet.ts 管。
  */
 export function makeBalanceBubble(rt: {
-  h: typeof jsx;
-  useState: <T>(init: T) => [T, Dispatch<SetStateAction<T>>];
+  h: typeof jsx
+  useState: <T>(init: T) => [T, Dispatch<SetStateAction<T>>]
   // 用 React 命名空间类型而非 typeof：type-only import 的 hook 无法进入声明导出（TS4078）。
-  useEffect: (effect: ReactNS.EffectCallback, deps?: ReactNS.DependencyList) => void;
+  useEffect: (effect: ReactNS.EffectCallback, deps?: ReactNS.DependencyList) => void
 }): (props: {
-  state: BalanceState;
-  on: boolean;
+  state: BalanceState
+  on: boolean
   /** 目标页：0 为初始页；内置 windows 形态下 0 收起、1 窗口明细、2 区间用量。 */
-  index: number;
+  index: number
   /** 点击气泡：上层切到下一页并重置 10s 计时器。 */
-  onCycle: () => void;
+  onCycle: () => void
 }) => ReactNode {
-  const { h, useState, useEffect } = rt;
-  injectBubbleCss();
+  const { h, useState, useEffect } = rt
+  injectBubbleCss()
 
   return function BalanceBubble({
     state,
     on,
     index,
-    onCycle,
+    onCycle
   }: {
-    state: BalanceState;
-    on: boolean;
-    index: number;
-    onCycle: () => void;
+    state: BalanceState
+    on: boolean
+    index: number
+    onCycle: () => void
   }) {
     // shown 是实际显示页，index 是目标页；分开是为了留出淡出换内容的 250ms。
-    const [shown, setShown] = useState(0);
-    const [fading, setFading] = useState(false);
+    const [shown, setShown] = useState(0)
+    const [fading, setFading] = useState(false)
     useEffect(() => {
-      if (index === shown) return;
-      setFading(true);
+      if (index === shown) return
+      setFading(true)
       const timer = window.setTimeout(() => {
-        setShown(index);
-        setFading(false);
-      }, BALANCE_FADE_MS);
-      return () => window.clearTimeout(timer);
-    }, [index, shown]);
+        setShown(index)
+        setFading(false)
+      }, BALANCE_FADE_MS)
+      return () => window.clearTimeout(timer)
+    }, [index, shown])
 
     // 行数据与第三方节点树二选一；custom 页索引越界时夹到最后一页，避免显示残页。
-    const isCustom = state.ok && state.shape === 'custom';
-    const views = isCustom ? customViews(state) : undefined;
-    const tree = views ? views[Math.min(shown, views.length - 1)] : undefined;
-    const rows = isCustom ? [] : balancePageView(state, shown);
+    const isCustom = state.ok && state.shape === 'custom'
+    const views = isCustom ? customViews(state) : undefined
+    const tree = views ? views[Math.min(shown, views.length - 1)] : undefined
+    const rows = isCustom ? [] : balancePageView(state, shown)
     // 可点：windows 可展开；custom 只有多于 1 页才可点；其余形态点开没有新内容。
-    const clickable = state.ok && (state.shape === 'windows' || (isCustom && customClickable(state)));
+    const clickable =
+      state.ok && (state.shape === 'windows' || (isCustom && customClickable(state)))
     // 不可用状态是多行说明，套用碎碎念的窄字号变体。
-    const wrap = state.ok ? '' : ' dsh-pet-whisper';
+    const wrap = state.ok ? '' : ' dsh-pet-whisper'
     // 展开态字号只属于内置 windows 的窗口明细与用量两页；custom 各页是对等页面，翻页不该切紧凑字号。
     return h('div', {
       className:
@@ -299,13 +308,13 @@ export function makeBalanceBubble(rt: {
       // 就地吞掉，避免触发宠物本体的点击与拖拽。
       onClick: clickable
         ? (e: ReactNS.MouseEvent<HTMLDivElement>) => {
-            e.stopPropagation();
-            onCycle();
+            e.stopPropagation()
+            onCycle()
           }
         : undefined,
-      children: tree ? treeToNodes(h, tree, 'tree') : rowsToNodes(h, rows),
-    });
-  };
+      children: tree ? treeToNodes(h, tree, 'tree') : rowsToNodes(h, rows)
+    })
+  }
 }
 
 /** 制造碎碎念气泡组件（工厂），与余额气泡共用样式与行渲染。
@@ -313,18 +322,18 @@ export function makeBalanceBubble(rt: {
  *  有配图时渲染在文字上方，图片样式取自 shared 的 MEME_BUBBLE_CSS。
  */
 export function makeWhisperBubble(rt: { h: typeof jsx }): (props: {
-  text: string;
-  image?: string;
-  url?: string;
-  assetRoot?: string;
-  on: boolean;
-  voiceState?: 'idle' | 'loading' | 'ready' | 'failed';
+  text: string
+  image?: string
+  url?: string
+  assetRoot?: string
+  on: boolean
+  voiceState?: 'idle' | 'loading' | 'ready' | 'failed'
   /** 可点时的回调；工作状态气泡用它跳会话，缺省即不可点。 */
-  onClick?: (e: ReactNS.MouseEvent<HTMLDivElement>) => void;
+  onClick?: (e: ReactNS.MouseEvent<HTMLDivElement>) => void
 }) => ReactNode {
-  const { h } = rt;
-  injectBubbleCss();
-  injectMemeBubbleCss();
+  const { h } = rt
+  injectBubbleCss()
+  injectMemeBubbleCss()
 
   return function WhisperBubble({
     text,
@@ -333,21 +342,21 @@ export function makeWhisperBubble(rt: { h: typeof jsx }): (props: {
     assetRoot,
     on,
     voiceState = 'idle',
-    onClick,
+    onClick
   }: {
-    text: string;
-    image?: string;
-    url?: string;
-    assetRoot?: string;
-    on: boolean;
-    voiceState?: 'idle' | 'loading' | 'ready' | 'failed';
-    onClick?: (e: ReactNS.MouseEvent<HTMLDivElement>) => void;
+    text: string
+    image?: string
+    url?: string
+    assetRoot?: string
+    on: boolean
+    voiceState?: 'idle' | 'loading' | 'ready' | 'failed'
+    onClick?: (e: ReactNS.MouseEvent<HTMLDivElement>) => void
   }) {
-    const rows = whisperBubbleView({ ok: true, text, ts: 0 });
-    const key = String(image ?? '').trim();
-    const href = String(url ?? '').trim();
+    const rows = whisperBubbleView({ ok: true, text, ts: 0 })
+    const key = String(image ?? '').trim()
+    const href = String(url ?? '').trim()
     // 配图二选一：url 直接用，image 按素材根拼路径；判别位在字段名上，不靠 startsWith 嗅探。
-    const src = href || (key ? memeImageUrl(key, ROUTE_PATH, assetRoot) : '');
+    const src = href || (key ? memeImageUrl(key, ROUTE_PATH, assetRoot) : '')
     const body = src
       ? [
           h('img', {
@@ -355,11 +364,11 @@ export function makeWhisperBubble(rt: { h: typeof jsx }): (props: {
             className: MEME_IMG_CLASS,
             // 名称形态拼本页路由前缀；url 形态是完整地址，与本页 origin 无关。
             src,
-            alt: key || href,
+            alt: key || href
           }),
-          rowsToNodes(h, rows),
+          rowsToNodes(h, rows)
         ]
-      : rowsToNodes(h, rows);
+      : rowsToNodes(h, rows)
     return h('div', {
       className:
         'dsh-pet-bubble dsh-pet-whisper' +
@@ -369,13 +378,13 @@ export function makeWhisperBubble(rt: { h: typeof jsx }): (props: {
       // 点在气泡上不能漏到底下的宠物本体：那里是拖拽与「摸一下」的命中区。
       onClick: onClick
         ? (e: ReactNS.MouseEvent<HTMLDivElement>) => {
-            e.stopPropagation();
-            onClick(e);
+            e.stopPropagation()
+            onClick(e)
           }
         : undefined,
-      children: voiceState === 'idle' ? body : [body, voiceBadgeNode(h, voiceState)],
-    });
-  };
+      children: voiceState === 'idle' ? body : [body, voiceBadgeNode(h, voiceState)]
+    })
+  }
 }
 
 /** 语音状态角标：只在手动触发的播报上出现，右下角绝对定位，不参与文字排版。
@@ -384,8 +393,10 @@ function voiceBadgeNode(h: typeof jsx, state: 'loading' | 'ready' | 'failed'): R
   return h('span', {
     key: 'voice',
     className:
-      'dsh-pet-voice-badge' + (state === 'loading' ? ' is-loading' : '') + (state === 'failed' ? ' is-failed' : ''),
+      'dsh-pet-voice-badge' +
+      (state === 'loading' ? ' is-loading' : '') +
+      (state === 'failed' ? ' is-failed' : ''),
     'aria-hidden': 'true',
-    children: state === 'loading' ? null : state === 'failed' ? '🔇' : '🔊',
-  });
+    children: state === 'loading' ? null : state === 'failed' ? '🔇' : '🔊'
+  })
 }

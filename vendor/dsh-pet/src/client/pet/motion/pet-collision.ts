@@ -12,29 +12,29 @@ import {
   overlapPush,
   rectsOverlap,
   type PetCollisionSlot,
-  type ThrowState,
-} from '../../../shared/physics.ts';
+  type ThrowState
+} from '../../../shared/physics.ts'
 
 /** 结算需要的当帧几何。 */
 export interface CollisionMetrics {
   /** 宠物宽度（px，质量 ∝ size²）。 */
-  size: number;
+  size: number
   /** 舞台脚底垫高：身体框按它上移。 */
-  bottomPad: number;
+  bottomPad: number
 }
 
 /** 结算依赖。 */
 export interface PetCollisionDeps {
   /** 碰撞站场。 */
-  arena(): { slots: Record<string, PetCollisionSlot> };
+  arena(): { slots: Record<string, PetCollisionSlot> }
   /** 本宠物 id：跳过自己。 */
-  petId: string;
+  petId: string
   /** 撞到别的宠物：入参是法向相对速度（px/s），供触觉反馈换算强度。 */
-  onPetImpact(speed: number): void;
+  onPetImpact(speed: number): void
 }
 
 /** 结算函数：入参是本帧积分后的状态，返回结算后的状态。 */
-export type PetCollisionResolver = (state: ThrowState, metrics: CollisionMetrics) => ThrowState;
+export type PetCollisionResolver = (state: ThrowState, metrics: CollisionMetrics) => ThrowState
 
 /**
  * 把重叠推开：{@link overlapPush} 给的是「各让一半」，这里取整段——
@@ -45,7 +45,7 @@ export type PetCollisionResolver = (state: ThrowState, metrics: CollisionMetrics
  * @returns 推开后的状态（速度不动）。
  */
 const separate = (state: ThrowState, push: { dx: number; dy: number } | null): ThrowState =>
-  push === null ? state : { ...state, x: state.x + push.dx * 2, y: state.y + push.dy * 2 };
+  push === null ? state : { ...state, x: state.x + push.dx * 2, y: state.y + push.dy * 2 }
 
 /**
  * 造互撞结算器。
@@ -55,27 +55,37 @@ const separate = (state: ThrowState, push: { dx: number; dy: number } | null): T
  */
 export function createPetCollision(deps: PetCollisionDeps): PetCollisionResolver {
   return (state, metrics) => {
-    const slots = deps.arena().slots;
-    const myBody = bodyPixelBox({ x: state.x, y: state.y, size: metrics.size, bottomPad: metrics.bottomPad });
+    const slots = deps.arena().slots
+    const myBody = bodyPixelBox({
+      x: state.x,
+      y: state.y,
+      size: metrics.size,
+      bottomPad: metrics.bottomPad
+    })
     for (const slotId of Object.keys(slots)) {
-      if (slotId === deps.petId) continue;
-      const slot = slots[slotId];
-      const otherBox = slot.getBox();
-      if (!otherBox) continue;
-      const otherBody = bodyPixelBox({ x: otherBox.x, y: otherBox.y, size: slot.size, bottomPad: slot.bottomPad });
-      if (!rectsOverlap(myBody, otherBody)) continue;
-      const separated = separate(state, overlapPush(myBody, otherBody));
-      const vel = slot.getVel();
+      if (slotId === deps.petId) continue
+      const slot = slots[slotId]
+      const otherBox = slot.getBox()
+      if (!otherBox) continue
+      const otherBody = bodyPixelBox({
+        x: otherBox.x,
+        y: otherBox.y,
+        size: slot.size,
+        bottomPad: slot.bottomPad
+      })
+      if (!rectsOverlap(myBody, otherBody)) continue
+      const separated = separate(state, overlapPush(myBody, otherBody))
+      const vel = slot.getVel()
       const hit = collidePet(
         { x: state.x, y: state.y, vx: state.vx, vy: state.vy, size: metrics.size },
-        { x: otherBox.x, y: otherBox.y, vx: vel.vx, vy: vel.vy, size: slot.size },
-      );
+        { x: otherBox.x, y: otherBox.y, vx: vel.vx, vy: vel.vy, size: slot.size }
+      )
       // 正在分离（重叠之后的那几帧）只推位置、不改速度，否则同一对碰撞会被反复注入动量。
-      if (hit === null) return separated;
-      deps.onPetImpact(hit.impactSpeed);
-      slot.applyVelocity(hit.hvx, hit.hvy);
-      return { ...separated, vx: hit.fvx, vy: hit.fvy };
+      if (hit === null) return separated
+      deps.onPetImpact(hit.impactSpeed)
+      slot.applyVelocity(hit.hvx, hit.hvy)
+      return { ...separated, vx: hit.fvx, vy: hit.fvy }
     }
-    return state;
-  };
+    return state
+  }
 }

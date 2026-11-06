@@ -4,16 +4,16 @@
  * 失败只 warn 不抛：回执丢了不影响用户看动画。
  * @module dsh-pet/src/client/pet/playback-report
  */
-import { ROUTE_PATH } from '../../shared/constants.ts';
-import type { ReportableStatus } from '../../shared/playback.ts';
-import { postAction } from '../../shared/state.ts';
+import { ROUTE_PATH } from '../../shared/constants.ts'
+import type { ReportableStatus } from '../../shared/playback.ts'
+import { postAction } from '../../shared/state.ts'
 
 /** 点播状态：渲染端只报这四种之一，词汇表在 `shared/playback.ts`。 */
 
 /** 一次回执的请求形状。 */
 export interface PlaybackReportRequest {
-  url: string;
-  body: Record<string, unknown>;
+  url: string
+  body: Record<string, unknown>
 }
 
 /**
@@ -27,12 +27,12 @@ export interface PlaybackReportRequest {
 export function playbackReportRequest(
   playbackId: string,
   status: ReportableStatus,
-  reason?: string,
+  reason?: string
 ): PlaybackReportRequest {
   return {
     url: ROUTE_PATH + '/playback/' + encodeURIComponent(playbackId) + '/report',
-    body: reason === undefined ? { status } : { status, reason },
-  };
+    body: reason === undefined ? { status } : { status, reason }
+  }
 }
 
 /**
@@ -43,11 +43,13 @@ export function playbackReportRequest(
  */
 export function makePlaybackReporter(o: { petId: string }) {
   return (playbackId: string, status: ReportableStatus, reason?: string): void => {
-    const request = playbackReportRequest(playbackId, status, reason);
+    const request = playbackReportRequest(playbackId, status, reason)
     void postAction(request.url, request.body).then((ok: boolean) => {
       if (!ok) {
-        console.warn('[dsh-pet] 播放回执未送达 pet=' + o.petId + ' id=' + playbackId + ' status=' + status);
+        console.warn(
+          '[dsh-pet] 播放回执未送达 pet=' + o.petId + ' id=' + playbackId + ' status=' + status
+        )
       }
-    });
-  };
+    })
+  }
 }

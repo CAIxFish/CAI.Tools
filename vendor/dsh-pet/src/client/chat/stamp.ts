@@ -7,17 +7,18 @@
  */
 
 /** 一天的毫秒数；只用于算「差几天」，日界按本地时区取整。 */
-const DAY_MS = 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000
 
 /** 两位补零。 */
-const pad = (value: number): string => String(value).padStart(2, '0');
+const pad = (value: number): string => String(value).padStart(2, '0')
 
 /** 时:分:秒。 */
 const clockOf = (date: Date): string =>
-  pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
+  pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds())
 
 /** 本地日界的时间戳（当天 00:00）。 */
-const startOfDay = (date: Date): number => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+const startOfDay = (date: Date): number =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
 
 /**
  * 时间戳 → 展示文本。
@@ -27,14 +28,14 @@ const startOfDay = (date: Date): number => new Date(date.getFullYear(), date.get
  * @returns 今天 `HH:mm:ss`；昨天 `昨天 HH:mm:ss`；同年 `M月D日 HH:mm:ss`；跨年 `YYYY年M月D日 HH:mm:ss`。
  */
 export function formatStamp(ts: number, now: number): string {
-  if (!Number.isFinite(ts) || ts <= 0) return '';
-  const date = new Date(ts);
-  const today = new Date(now);
-  const days = Math.round((startOfDay(today) - startOfDay(date)) / DAY_MS);
-  const clock = clockOf(date);
-  if (days <= 0) return clock; // 今天（以及时钟偏差导致的「未来」都按今天处理）
-  if (days === 1) return '昨天 ' + clock;
-  const monthDay = date.getMonth() + 1 + '月' + date.getDate() + '日';
-  if (date.getFullYear() === today.getFullYear()) return monthDay + ' ' + clock;
-  return date.getFullYear() + '年' + monthDay + ' ' + clock;
+  if (!Number.isFinite(ts) || ts <= 0) return ''
+  const date = new Date(ts)
+  const today = new Date(now)
+  const days = Math.round((startOfDay(today) - startOfDay(date)) / DAY_MS)
+  const clock = clockOf(date)
+  if (days <= 0) return clock // 今天（以及时钟偏差导致的「未来」都按今天处理）
+  if (days === 1) return '昨天 ' + clock
+  const monthDay = date.getMonth() + 1 + '月' + date.getDate() + '日'
+  if (date.getFullYear() === today.getFullYear()) return monthDay + ' ' + clock
+  return date.getFullYear() + '年' + monthDay + ' ' + clock
 }

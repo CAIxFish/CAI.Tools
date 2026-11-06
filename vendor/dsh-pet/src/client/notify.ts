@@ -8,39 +8,44 @@
  * @module dsh-pet/src/client/notify
  */
 
-import { frameToToast, truncate, NOTIFY_ICONS as ICON_NAMES, type NotifyFrame } from '../shared/notify.ts';
-import { ROUTE_PATH } from '../shared/constants.ts';
+import {
+  frameToToast,
+  truncate,
+  NOTIFY_ICONS as ICON_NAMES,
+  type NotifyFrame
+} from '../shared/notify.ts'
+import { ROUTE_PATH } from '../shared/constants.ts'
 
-let pageVisible = typeof document !== 'undefined' && !document.hidden;
-let pageFocused = typeof document !== 'undefined' && document.hasFocus();
+let pageVisible = typeof document !== 'undefined' && !document.hidden
+let pageFocused = typeof document !== 'undefined' && document.hasFocus()
 
 function refreshVisible(): void {
-  pageVisible = !document.hidden;
+  pageVisible = !document.hidden
 }
 function refreshFocused(): void {
-  pageFocused = document.hasFocus();
+  pageFocused = document.hasFocus()
 }
 
 /** 注册聚焦与可见性监听，返回解绑函数。 */
 function initFocusTracking(): () => void {
-  if (typeof document === 'undefined') return () => {};
-  document.addEventListener('visibilitychange', refreshVisible);
-  window.addEventListener('focus', refreshFocused);
-  window.addEventListener('blur', refreshFocused);
+  if (typeof document === 'undefined') return () => {}
+  document.addEventListener('visibilitychange', refreshVisible)
+  window.addEventListener('focus', refreshFocused)
+  window.addEventListener('blur', refreshFocused)
   return () => {
-    document.removeEventListener('visibilitychange', refreshVisible);
-    window.removeEventListener('focus', refreshFocused);
-    window.removeEventListener('blur', refreshFocused);
-  };
+    document.removeEventListener('visibilitychange', refreshVisible)
+    window.removeEventListener('focus', refreshFocused)
+    window.removeEventListener('blur', refreshFocused)
+  }
 }
 
 /** 用户是否在看本页（页面可见且持有焦点）；是则跳过通知。 */
 function isPageActive(): boolean {
-  return pageVisible && pageFocused;
+  return pageVisible && pageFocused
 }
 
 /** 图标 URL；pic 路由由宿主提供（`assets/pic` → `/dsh-pet-7340/pic/<file>`）。 */
-const PIC = (name: string): string => `${ROUTE_PATH}/pic/${name}.png`;
+const PIC = (name: string): string => `${ROUTE_PATH}/pic/${name}.png`
 
 /** 图标 URL 表；文件名以 shared 为单一来源，设置页的测试通知也用它。 */
 export const NOTIFY_ICONS = {
@@ -49,21 +54,21 @@ export const NOTIFY_ICONS = {
   truncated: PIC(ICON_NAMES.truncated),
   approval: PIC(ICON_NAMES.approval),
   question: PIC(ICON_NAMES.question),
-  test: PIC(ICON_NAMES.test),
-} as const;
+  test: PIC(ICON_NAMES.test)
+} as const
 
 /** 当前生效的总开关；运行中可被 reloadNotifications 更新，设置页保存后即时生效。 */
-let notifyEnabled = true;
+let notifyEnabled = true
 
 /** 会话跳转与命名：由 app.ts 注入，取不到服务时退化为不跳会话、不认会话名。 */
 export interface SessionNavigator {
-  openSession(sessionId: string): void;
+  openSession(sessionId: string): void
   /** 该会话的显示名（通知标题用）；没有名字、会话不在列表里或取不到时返回 undefined。 */
-  sessionTitle?(sessionId: string): string | undefined;
+  sessionTitle?(sessionId: string): string | undefined
 }
 
 /** 当前生效的会话跳转器（app.ts 注入；旧版 DSH 没有 uiWorkspace 时为 undefined）。 */
-let sessionNavigator: SessionNavigator | undefined;
+let sessionNavigator: SessionNavigator | undefined
 
 /**
  * 取某条会话的显示名（通知标题用）。
@@ -74,14 +79,14 @@ let sessionNavigator: SessionNavigator | undefined;
  */
 export function sessionTitleFrom(
   navigator: SessionNavigator | undefined,
-  sessionId: string | undefined,
+  sessionId: string | undefined
 ): string | undefined {
-  if (sessionId === undefined) return undefined;
+  if (sessionId === undefined) return undefined
   try {
-    return navigator?.sessionTitle?.(sessionId);
+    return navigator?.sessionTitle?.(sessionId)
   } catch {
     // 宿主 store 的 getSnapshot 在首屏列表仍 pending 时可能抛；取不到名字只回落标题，绝不能连累弹窗。
-    return undefined;
+    return undefined
   }
 }
 
@@ -97,42 +102,42 @@ export function jumpToSession(sessionId?: string): void {
   if (sessionId !== undefined) {
     // 跳转失败（会话已删 / 旧版没有该服务）绝不能连累「把窗口叫回来」那条腿。
     try {
-      sessionNavigator?.openSession(sessionId);
+      sessionNavigator?.openSession(sessionId)
     } catch {
       /* 不跳会话而已，继续叫窗口。 */
     }
   }
-  window.focus();
-  if (!/electron/i.test(navigator.userAgent)) return;
-  const frame = document.createElement('iframe');
-  frame.style.display = 'none';
-  frame.src = 'dsh://open';
-  document.body.append(frame);
-  setTimeout(() => frame.remove(), 1000);
+  window.focus()
+  if (!/electron/i.test(navigator.userAgent)) return
+  const frame = document.createElement('iframe')
+  frame.style.display = 'none'
+  frame.src = 'dsh://open'
+  document.body.append(frame)
+  setTimeout(() => frame.remove(), 1000)
 }
 
 /** 点通知：收起弹窗并跳到它指的那条会话（跳转细化见 {@link jumpToSession}）。 */
 export function wireNotificationClick(n: Notification, sessionId?: string): void {
   n.onclick = () => {
-    n.close();
-    jumpToSession(sessionId);
-  };
+    n.close()
+    jumpToSession(sessionId)
+  }
 }
 
 /** 发一条系统通知；总开关关闭、环境不支持、未授权或本页正在看时静默跳过。
  * 日志只在门之后记录：被拦下的触发不产生「弹窗」日志。 */
 function toast(title: string, body?: string, icon?: string, sessionId?: string): void {
-  if (!notifyEnabled) return;
-  if (isPageActive()) return;
-  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-  console.log('[dsh-pet] 【弹窗】' + title + (body ? '：' + body : ''));
+  if (!notifyEnabled) return
+  if (isPageActive()) return
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+  console.log('[dsh-pet] 【弹窗】' + title + (body ? '：' + body : ''))
   try {
-    const opts: NotificationOptions = {};
-    if (body) opts.body = truncate(body);
-    if (icon) opts.icon = icon;
+    const opts: NotificationOptions = {}
+    if (body) opts.body = truncate(body)
+    if (icon) opts.icon = icon
     // 点击行为与真实事件通知共用 wireNotificationClick；图标加载失败只降级为无图标，不会关闭弹窗。
-    const n = new Notification(title, opts);
-    wireNotificationClick(n, sessionId);
+    const n = new Notification(title, opts)
+    wireNotificationClick(n, sessionId)
   } catch {
     /* 个别桌面壳在构造时抛错：忽略，不打断业务。 */
   }
@@ -143,55 +148,58 @@ function toast(title: string, body?: string, icon?: string, sessionId?: string):
  * 标题优先用会话名：同一个宿主上可以并行跑多条会话，通知里必须能认出是哪一条回来了。
  */
 function toastFrame(frame: NotifyFrame): void {
-  const sessionId = typeof frame.sessionId === 'string' ? frame.sessionId : undefined;
-  const t = frameToToast(frame, sessionTitleFrom(sessionNavigator, sessionId));
-  if (!t) return;
-  toast(t.title, t.body, PIC(t.icon), sessionId);
+  const sessionId = typeof frame.sessionId === 'string' ? frame.sessionId : undefined
+  const t = frameToToast(frame, sessionTitleFrom(sessionNavigator, sessionId))
+  if (!t) return
+  toast(t.title, t.body, PIC(t.icon), sessionId)
 }
 
 /** 申请通知权限的结果；失败时带原因与可选文案，供设置页红字展示。 */
 export type PermissionResult =
-  { ok: true } | { ok: false; reason: 'unsupported' | 'denied' | 'rejected' | 'error'; message?: string };
+  | { ok: true }
+  | { ok: false; reason: 'unsupported' | 'denied' | 'rejected' | 'error'; message?: string }
 
 /**
  * 申请浏览器通知权限，必须在用户手势（点击）下调用，否则可能被静默压制。
  * 失败原因：`unsupported` 无 Notification、`denied` 已被阻止、`rejected` 询问时选了阻止、`error` 申请异常。
  */
 export async function requestNotificationPermission(): Promise<PermissionResult> {
-  if (typeof Notification === 'undefined') return { ok: false, reason: 'unsupported' };
-  if (Notification.permission === 'granted') return { ok: true };
-  if (Notification.permission === 'denied') return { ok: false, reason: 'denied' };
+  if (typeof Notification === 'undefined') return { ok: false, reason: 'unsupported' }
+  if (Notification.permission === 'granted') return { ok: true }
+  if (Notification.permission === 'denied') return { ok: false, reason: 'denied' }
   try {
-    const p = await Notification.requestPermission();
-    if (p === 'granted') return { ok: true };
-    if (p === 'denied') return { ok: false, reason: 'rejected' };
+    const p = await Notification.requestPermission()
+    if (p === 'granted') return { ok: true }
+    if (p === 'denied') return { ok: false, reason: 'rejected' }
     // 弹窗被直接关掉 / 未选择：浏览器仍是 default。
-    return { ok: false, reason: 'error', message: '权限未授予（' + p + '）' };
+    return { ok: false, reason: 'error', message: '权限未授予（' + p + '）' }
   } catch (e) {
-    return { ok: false, reason: 'error', message: e instanceof Error ? e.message : String(e) };
+    return { ok: false, reason: 'error', message: e instanceof Error ? e.message : String(e) }
   }
 }
 
 /** 读系统通知总开关（成品配置 main 条目）；拉取或解析失败时按开启处理，不阻塞。 */
 async function readNotificationsEnabled(): Promise<boolean> {
   try {
-    const r = await fetch(ROUTE_PATH + '/config');
-    if (!r.ok) return true;
-    const d = (await r.json().catch(() => null)) as { main?: { notificationsEnabled?: unknown } } | null;
-    return typeof d?.main?.notificationsEnabled === 'boolean' ? d.main.notificationsEnabled : true;
+    const r = await fetch(ROUTE_PATH + '/config')
+    if (!r.ok) return true
+    const d = (await r.json().catch(() => null)) as {
+      main?: { notificationsEnabled?: unknown }
+    } | null
+    return typeof d?.main?.notificationsEnabled === 'boolean' ? d.main.notificationsEnabled : true
   } catch {
-    return true;
+    return true
   }
 }
 
 /** 重读总开关（设置页保存开关后调用）；之后新触发的通知按新值执行，无需刷新页面。 */
 export async function reloadNotifications(): Promise<void> {
-  notifyEnabled = await readNotificationsEnabled();
+  notifyEnabled = await readNotificationsEnabled()
 }
 
 /** 一帧通知 → toast；由容器统一轮询 `/state` 发现 `sections.notify` 变化后调用。 */
 export function notifyFromFrame(frame: unknown): void {
-  toastFrame(frame as NotifyFrame);
+  toastFrame(frame as NotifyFrame)
 }
 
 /**
@@ -200,14 +208,14 @@ export function notifyFromFrame(frame: unknown): void {
  * @returns 释放函数，摘掉聚焦监听。
  */
 export function initNotify(navigator?: SessionNavigator): () => void {
-  sessionNavigator = navigator;
+  sessionNavigator = navigator
   // 总开关读成品配置（拉取失败不阻塞，默认开启）；之后由设置页保存后 reloadNotifications 重读。
   void readNotificationsEnabled().then((enabled) => {
-    notifyEnabled = enabled;
+    notifyEnabled = enabled
     if (typeof Notification !== 'undefined' && enabled && Notification.permission === 'default') {
       // 兜底申请；无手势时浏览器可能压制，真正的申请在设置页开关或按钮点击处。
-      void requestNotificationPermission();
+      void requestNotificationPermission()
     }
-  });
-  return initFocusTracking();
+  })
+  return initFocusTracking()
 }

@@ -7,33 +7,36 @@
  * 不校验配置形状（归 ../../config）；依赖由 PetRouteDeps 显式传入，模块内不读全局、不建状态。
  * @module dsh-pet/src/host/routes/config/index
  */
-import { readAllConfig } from '../../config.ts';
-import { type RouteResult } from '../../http.ts';
-import { join } from 'node:path';
-import { PACKAGE_ROOT } from '../../paths.ts';
-import { profileNameFrom, storageEntries } from '../../storage-paths.ts';
-import { electronLandingDir } from '../../helper-process.ts';
-import { TODO_FILE_NAME } from '../../todo/store.ts';
-import { homedir } from 'node:os';
-import type { PetRouteDeps, RouteInput } from '../types.ts';
-import { failResult, okResult } from '../result.ts';
-import { saveConfigRoute } from './save.ts';
-import { setPetDisplay } from './display.ts';
-import { savePetLayer } from './entry.ts';
+import { readAllConfig } from '../../config.ts'
+import { type RouteResult } from '../../http.ts'
+import { join } from 'node:path'
+import { PACKAGE_ROOT } from '../../paths.ts'
+import { profileNameFrom, storageEntries } from '../../storage-paths.ts'
+import { electronLandingDir } from '../../helper-process.ts'
+import { TODO_FILE_NAME } from '../../todo/store.ts'
+import { homedir } from 'node:os'
+import type { PetRouteDeps, RouteInput } from '../types.ts'
+import { failResult, okResult } from '../result.ts'
+import { saveConfigRoute } from './save.ts'
+import { setPetDisplay } from './display.ts'
+import { savePetLayer } from './entry.ts'
 
 /** 内容配置领域：未命中返回 undefined，命中返回应答。 */
-export async function handleConfigRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleConfigRoutes(
+  deps: PetRouteDeps,
+  input: RouteInput
+): Promise<RouteResult | undefined> {
   // 成品配置：GET 读合并成品，其余方法交给写入路径（PUT 保存 / POST 同步默认 / 其它 405）
   if (input.rest === 'config') {
-    return input.method === 'GET' ? getConfig(deps) : saveConfigRoute(deps, input);
+    return input.method === 'GET' ? getConfig(deps) : saveConfigRoute(deps, input)
   }
   // 单只宠物的显示位置（桌面端右键「关闭桌面显示」→ POST /pet-display）
-  if (input.rest === 'pet-display') return setPetDisplay(deps, input);
+  if (input.rest === 'pet-display') return setPetDisplay(deps, input)
   // 整个种类层的实例写回（设置页改文件宠物的配置 → POST /pet-config）
-  if (input.rest === 'pet-config') return savePetLayer(deps, input);
+  if (input.rest === 'pet-config') return savePetLayer(deps, input)
   // 配置文件路径 + 存储位置清单（设置页「高级配置」与「卸载与存储」展示用）
-  if (input.rest === 'config/meta') return getMeta(deps);
-  return undefined;
+  if (input.rest === 'config/meta') return getMeta(deps)
+  return undefined
 }
 
 /** 合并成品：唯一配置入口，浏览器 / 桌面 / 设置页直接消费，无需任何校验或兜底。 */
@@ -41,15 +44,15 @@ function getConfig(deps: PetRouteDeps): RouteResult {
   try {
     // 动态配置必须杀缓存（与 /state 同口径）：消费端会「发现配置版本变化 → 重拉 /config」，
     // 这一次 GET 若命中缓存就会拿回旧配置，那套机制直接失效。
-    return okResult(readAllConfig(deps.configPaths), { 'cache-control': 'no-cache, no-store' });
+    return okResult(readAllConfig(deps.configPaths), { 'cache-control': 'no-cache, no-store' })
   } catch (e) {
-    return failResult('generate-error', e instanceof Error ? e.message : String(e));
+    return failResult('generate-error', e instanceof Error ? e.message : String(e))
   }
 }
 
 /** 路径与存储清单：只读环境与路径，不做业务判断，因此没有失败实体。 */
 function getMeta(deps: PetRouteDeps): RouteResult {
-  const { log, memesUserRoot, thumbUserRoot, userConfigPath, userRoot } = deps;
+  const { log, memesUserRoot, thumbUserRoot, userConfigPath, userRoot } = deps
   return okResult({
     user: userConfigPath,
     default: join(PACKAGE_ROOT, 'assets', 'config.jsonc'),
@@ -66,9 +69,9 @@ function getMeta(deps: PetRouteDeps): RouteResult {
       userDataRoot: userRoot,
       electronDir: electronLandingDir(),
       home: homedir(),
-      packageRoot: PACKAGE_ROOT,
+      packageRoot: PACKAGE_ROOT
     }),
     // profile 名（拼卸载命令 dsh plugin --profile <名> remove dsh-pet；反推不出时为空串）
-    profile: profileNameFrom(PACKAGE_ROOT) ?? '',
-  });
+    profile: profileNameFrom(PACKAGE_ROOT) ?? ''
+  })
 }

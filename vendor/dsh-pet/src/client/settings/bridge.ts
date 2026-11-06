@@ -4,15 +4,15 @@
  * `template` 是 main 条目的首只宠物，给「添加宠物」当新实例的初值。
  * @module dsh-pet/src/client/settings/bridge
  */
-import type { Pet } from '../../shared/types.ts';
+import type { Pet } from '../../shared/types.ts'
 
 /** 桥的唯一实例；字段是可变的，写入方各自固定（容器写 current / reload，设置页只读）。 */
 export const petBridge: {
-  current: Pet[];
-  reload: (merged?: Record<string, Record<string, unknown>>) => void;
-  template: Pet | undefined;
+  current: Pet[]
+  reload: (merged?: Record<string, Record<string, unknown>>) => void
+  template: Pet | undefined
 } = {
   current: [],
   reload: () => {},
-  template: undefined,
-};
+  template: undefined
+}

@@ -6,17 +6,17 @@
  *
  * @module dsh-pet/src/host/balance/deepseek-common
  */
-import type { PricingTier } from './types.ts';
+import type { PricingTier } from './types.ts'
 
 /**
  * 余额档位基准（按币种）：余额 ≥ 该值视为未消耗，据此折算已用百分比。
  * CNY 20 / USD 5 是余量充足的参照（DeepSeek 充值以 10 元为最小档）；币种不同不能换算。
  */
-export const DEEPSEEK_FULL_BALANCE: Record<string, string> = { CNY: '20', USD: '5' };
+export const DEEPSEEK_FULL_BALANCE: Record<string, string> = { CNY: '20', USD: '5' }
 
 /** 取某币种的档位基准；没有基准时返回 undefined，不替它猜一个。 */
 export function deepseekFullBalance(currency: string): string | undefined {
-  return DEEPSEEK_FULL_BALANCE[currency];
+  return DEEPSEEK_FULL_BALANCE[currency]
 }
 
 /**
@@ -29,11 +29,12 @@ export function deepseekPricingTier(now: Date = new Date()): PricingTier {
     timeZone: 'Asia/Shanghai',
     weekday: 'short',
     hour: '2-digit',
-    hourCycle: 'h23', // 避免午夜被格式化为 24:00。
-  }).formatToParts(now);
-  const pick = (type: Intl.DateTimeFormatPartTypes): string | undefined => parts.find((p) => p.type === type)?.value;
-  const weekday = pick('weekday');
-  const hour = Number(pick('hour'));
-  if (weekday === 'Sat' || weekday === 'Sun') return 'idle';
-  return (hour >= 9 && hour < 12) || (hour >= 14 && hour < 18) ? 'peak' : 'idle';
+    hourCycle: 'h23' // 避免午夜被格式化为 24:00。
+  }).formatToParts(now)
+  const pick = (type: Intl.DateTimeFormatPartTypes): string | undefined =>
+    parts.find((p) => p.type === type)?.value
+  const weekday = pick('weekday')
+  const hour = Number(pick('hour'))
+  if (weekday === 'Sat' || weekday === 'Sun') return 'idle'
+  return (hour >= 9 && hour < 12) || (hour >= 14 && hour < 18) ? 'peak' : 'idle'
 }

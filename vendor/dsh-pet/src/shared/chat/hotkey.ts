@@ -3,17 +3,17 @@
  * 按键规则归 shared/hotkey，本模块只绑定「哪个键 + 菜单文案」。
  * @module dsh-pet/src/shared/chat/hotkey
  */
-import { isBareKey } from '../hotkey.ts';
-import type { HotkeyEvent } from '../hotkey.ts';
+import { isBareKey } from '../hotkey.ts'
+import type { HotkeyEvent } from '../hotkey.ts'
 
-export { isTypingTarget } from '../hotkey.ts';
-export type { HotkeyEvent } from '../hotkey.ts';
+export { isTypingTarget } from '../hotkey.ts'
+export type { HotkeyEvent } from '../hotkey.ts'
 
 /** 快捷键的显示文案（菜单项右侧灰字）。与 {@link isChatHotkey} 的按键保持同一份事实。 */
-export const CHAT_HOTKEY_HINT = 'L 键';
+export const CHAT_HOTKEY_HINT = 'L 键'
 
 /** 截图的显示文案；没有菜单项，只给设置页那张卡用。 */
-export const CAPTURE_HOTKEY_HINT = 'S 键';
+export const CAPTURE_HOTKEY_HINT = 'S 键'
 
 /**
  * 这次按键该不该打开对话。
@@ -22,7 +22,7 @@ export const CAPTURE_HOTKEY_HINT = 'S 键';
  * @returns 裸按 `L`（含大写）时为 true，输入框里打字则为 false。
  */
 export function isChatHotkey(e: HotkeyEvent): boolean {
-  return isBareKey(e, 'l');
+  return isBareKey(e, 'l')
 }
 
 /**
@@ -32,5 +32,5 @@ export function isChatHotkey(e: HotkeyEvent): boolean {
  * @returns 裸按 `S`（含大写）时为 true，输入框里打字则为 false。
  */
 export function isCaptureHotkey(e: HotkeyEvent): boolean {
-  return isBareKey(e, 's');
+  return isBareKey(e, 's')
 }

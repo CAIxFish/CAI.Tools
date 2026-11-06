@@ -3,8 +3,8 @@
  * 只拷贝条目级之外的实例字段——条目级字段（人设之外的全局值）由成品配置回落，不在这里抄一份。
  * @module dsh-pet/src/client/settings/pet-draft
  */
-import type { Pet } from '../../shared/types.ts';
-import { SIZE_PERCENT_DEFAULT } from '../../shared/pet-size.ts';
+import type { Pet } from '../../shared/types.ts'
+import { SIZE_PERCENT_DEFAULT } from '../../shared/pet-size.ts'
 
 /**
  * 生成一个未占用的宠物 id。
@@ -18,10 +18,10 @@ import { SIZE_PERCENT_DEFAULT } from '../../shared/pet-size.ts';
  * @returns 形如 `pet-2` / `daily-2` 的空闲 id。
  */
 export function nextPetId(list: readonly Pet[], kind = 'main'): string {
-  const prefix = kind === 'main' ? 'pet' : kind;
+  const prefix = kind === 'main' ? 'pet' : kind
   for (let n = 2; ; n += 1) {
-    const id = prefix + '-' + n;
-    if (!list.some((pet) => pet.id === id)) return id;
+    const id = prefix + '-' + n
+    if (!list.some((pet) => pet.id === id)) return id
   }
 }
 
@@ -44,6 +44,6 @@ export function draftPet(template: Pet, id: string): Pet {
     workStatusEnabled: template.workStatusEnabled,
     fixedEnabled: template.fixedEnabled,
     display: template.display,
-    position: { ...template.position },
-  } as Pet;
+    position: { ...template.position }
+  } as Pet
 }
