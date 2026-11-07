@@ -116,6 +116,8 @@ jobs:
 
       - name: Upload context menu verification evidence
         if: always()
+        # The source Electron test step itself gates publication.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: context-menu-verification
@@ -184,6 +186,8 @@ jobs:
           "Windows x64 build: v$version ($env:GITHUB_SHA)" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Upload Windows artifacts
+        # Published packages are stored as GitHub Release assets.
+        if: ${{ !inputs.publish_release }}
         uses: actions/upload-artifact@v4
         with:
           name: CAI-windows-x64
