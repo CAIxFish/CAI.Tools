@@ -81,6 +81,79 @@ async function saveLock(root: string, lock: unknown) {
 }
 
 describe('replayable desktop pet source generations', () => {
+  it('compares raw candidates with original digests and does not inherit snapshot transformations', /**
+   * 验证候选比较使用原始来源而非本地格式化结果。
+   * @returns {Promise<void>} 断言完成的 Promise。
+   */ async () => {
+    const f = await fixture()
+    const candidate = join(f.root, 'candidate')
+    await cp(f.vendor, candidate, { recursive: true })
+    await writeFile(join(candidate, 'config.txt'), 'raw upstream')
+    const lock = {
+      ...f.lock,
+      source: {
+        ...f.lock.source,
+        snapshotTransformation: {
+          kind: 'prettier',
+          version: '3.7.4',
+          config: {},
+          configSha256: 'b'.repeat(64),
+          originalEvidenceCommit: 'c'.repeat(40)
+        }
+      },
+      files: f.lock.files.map(
+        /**
+         * 创建原始字节不同于当前快照的来源记录。
+         * @param file 夹具文件记录。
+         * @returns 带原始摘要的记录。
+         */ (file) => ({
+          ...file,
+          originalBytes: file.file === 'config.txt' ? 12 : file.bytes,
+          originalSha256: file.file === 'config.txt' ? sha256('raw upstream') : file.sha256
+        })
+      )
+    }
+    await saveLock(f.root, lock)
+    const review = await reviewCandidate(f.root, candidate, 'b'.repeat(40))
+    expect(review.diff.modified).toEqual([])
+    expect(review.source).not.toHaveProperty('snapshotTransformation')
+  })
+  it('requires original provenance on every transformed file and still rejects current byte drift', /**
+   * 验证转换来源完整性与当前字节漂移均受到校验。
+   * @returns {Promise<void>} 断言完成的 Promise。
+   */ async () => {
+    const f = await fixture()
+    const lock = {
+      ...f.lock,
+      source: {
+        ...f.lock.source,
+        snapshotTransformation: {
+          kind: 'prettier',
+          version: '3.7.4',
+          config: {},
+          configSha256: 'b'.repeat(64),
+          originalEvidenceCommit: 'c'.repeat(40)
+        }
+      },
+      files: f.lock.files.map(
+        /**
+         * 为夹具添加原始来源字段。
+         * @param file 夹具文件记录。
+         * @returns 带原始摘要的记录。
+         */ (file) => ({
+          ...file,
+          originalBytes: file.bytes,
+          originalSha256: file.sha256
+        })
+      )
+    }
+    await expect(verifySnapshot(f.root, lock)).resolves.toBeUndefined()
+    lock.files[0].originalSha256 = 'invalid'
+    await expect(verifySnapshot(f.root, lock)).rejects.toThrow('transformation provenance')
+    lock.files[0].originalSha256 = f.lock.files[0].sha256
+    await writeFile(join(f.vendor, 'config.txt'), 'unrecorded change')
+    await expect(verifySnapshot(f.root, lock)).rejects.toThrow('Digest mismatch')
+  })
   it('actually applies patches in a nested checkout and replaces stale outputs', async () => {
     const f = await fixture()
     await buildFromSnapshot(f.root, async (source: string, staging: string) => {

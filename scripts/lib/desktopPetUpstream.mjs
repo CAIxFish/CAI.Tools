@@ -181,6 +181,30 @@ export async function verifySnapshot(root, lock) {
   )
     throw new Error('Invalid upstream lock')
   const vendor = await containedPath(root, 'vendor/dsh-pet')
+  // 格式化后的快照仍保留原始来源证据；禁止将本地摘要冒充上游原始摘要。
+  const transformation = lock.source.snapshotTransformation
+  if (transformation) {
+    if (
+      transformation.kind !== 'prettier' ||
+      !/^\d+\.\d+\.\d+$/.test(transformation.version ?? '') ||
+      !/^[a-f0-9]{64}$/.test(transformation.configSha256 ?? '') ||
+      !/^[a-f0-9]{40}$/.test(transformation.originalEvidenceCommit ?? '') ||
+      !transformation.config ||
+      typeof transformation.config !== 'object' ||
+      lock.files.some(
+        /**
+         * 检查当前快照记录是否缺少可审查的原始摘要和长度。
+         * @param {object} file 当前来源锁记录。
+         * @returns {boolean} 原始来源证据非法时为真。
+         */
+        (file) =>
+          !/^[a-f0-9]{64}$/.test(file.originalSha256 ?? '') ||
+          !Number.isSafeInteger(file.originalBytes) ||
+          file.originalBytes < 0
+      )
+    )
+      throw new Error('Invalid snapshot transformation provenance')
+  }
   const inventory = lock.files.map((file) => portablePath(file.snapshotPath ?? file.file)).sort()
   if (new Set(inventory.map((file) => file.toLowerCase())).size !== inventory.length)
     throw new Error('Duplicate snapshot paths')

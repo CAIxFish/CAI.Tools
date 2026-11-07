@@ -1,10 +1,12 @@
 # dsh-pet 上游维护
 
-固定来源为 PC2005-cloud/dsh-pet 的 `86d9a9341c874c8155e7b90687374783fb37f910`（0.4.0）。`vendor/dsh-pet.lock.json` 记录原始551文件及其原仓库路径、摘要和长度；仓库根 README 作为 supplemental 来源单列。vendor 内只保留原始字节，CAI 管理元数据位于 `patches/dsh-pet/`。
+固定来源为 PC2005-cloud/dsh-pet 的 `86d9a9341c874c8155e7b90687374783fb37f910`（0.4.0）。`vendor/dsh-pet.lock.json` 记录当前 555 个快照文件及原仓库路径，仓库根 README 作为 supplemental 来源单列。vendor 保留已提交的项目格式化结果；每项 `originalBytes`、`originalSha256` 保留原始来源证据，`bytes`、`sha256` 校验当前快照。`source.snapshotTransformation` 记录 Prettier 版本、配置与原始证据提交，CAI 管理元数据位于 `patches/dsh-pet/`。vendor 内上游自带的 provenance 仍描述原始来源，不用本地摘要冒充原始摘要。
 
-`node scripts/build-full-pet.mjs` 先核验完整原始清单和五份补丁，再在干净目录执行标准 unified diff 检查/重放与最终摘要检查，完整构建 staging 后才替换 `resources/dsh-pet`。失败保留旧资源；不向旧目录递归覆盖，也不执行上游 CLI、main 或安装脚本。依赖由 CAI 锁文件管理；离线重建要求依赖已就绪。
+`node scripts/build-full-pet.mjs` 先核验完整快照、来源记录和十一份补丁，再在干净目录执行标准 unified diff 检查/重放与最终摘要检查，完整构建 staging 后才替换 `resources/dsh-pet`。失败保留旧资源；不向旧目录递归覆盖，也不执行上游 CLI、main 或安装脚本。依赖由 CAI 锁文件管理；离线重建要求依赖已就绪。
 
-五个顺序补丁：默认角色、隔离数据目录、OS 文件投递、自主生成门控、统一持久化。宿主提供可选能力，旧 DSH 未提供时保持原路径；CAI 下主动聊天与自主生成分离，配置与记忆分别使用唯一队列。
+十一个顺序补丁及格式化基线重制证据见 `patches/dsh-pet/PATCHES.md`。宿主提供可选能力，旧 DSH 未提供时保持原路径；CAI 下主动聊天与自主生成分离，配置与记忆分别使用唯一队列。vendor、锁和补丁目录均排除自动格式化。
+
+重制流程：先按原始锁核验上游字节及原补丁终态；逐阶段使用记录的格式化器/配置转换，重制各阶段之间的补丁，再校验完整新补丁链和最终摘要。不得仅重算快照摘要后跳过补丁效果核验。候选研究对原始上游使用 `originalSha256` 和 `originalBytes` 比较，候选新 revision 不继承旧快照的转换声明。
 
 候选研究使用：
 

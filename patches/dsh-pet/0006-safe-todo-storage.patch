@@ -1,10 +1,10 @@
 diff --git a/src/host/index.ts b/src/host/index.ts
-index 2c94cbca..b63c6540 100644
+index 5bfe522..b4dc8ab 100644
 --- a/src/host/index.ts
 +++ b/src/host/index.ts
-@@ -31,7 +31,11 @@ export const name = 'pet';
- /** 需要注入的服务：webServer（路由）+ agentDefaultModel（当前服务商）+ credentials（凭证）+ llm（对话模型调用）+ commands（/balance 斜杠命令）+ connection（桌面 Helper「打开 AI 设置」用的已鉴权站点 URL） */
- export const inject = ['webServer', 'agentDefaultModel', 'credentials', 'llm', 'commands', 'connection'];
+@@ -38,7 +38,11 @@ export const inject = [
+   'connection'
+ ]
  
 -/** 宿主插件主体：注册 `/dsh-pet-7340` 前缀路由与斜杠命令（/balance /pet /chat）；ctx 暂用 any（peer 类型包本地不可解析）。 */
 +/**
@@ -14,33 +14,33 @@ index 2c94cbca..b63c6540 100644
 + */
  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- DSH 注入的 ctx（webServer/locale 等 service 无静态类型）
  export function apply(ctx: any): void {
-   const setup = createHostSetup(ctx);
-@@ -82,6 +86,8 @@ export function apply(ctx: any): void {
+   const setup = createHostSetup(ctx)
+@@ -117,6 +121,8 @@ export function apply(ctx: any): void {
  
    // 待办清单：一份用户级数据（不分宠物），落盘在插件数据根；提醒循环与 /todos 路由共用同一个实例。
-   const todos = new TodoStore({ file: join(userRoot, TODO_FILE_NAME), log });
+   const todos = new TodoStore({ file: join(userRoot, TODO_FILE_NAME), log })
 +  // CAI 自主管理退出顺序，并在关闭服务器前停止接收待办操作。
-+  if (ctx.caiPetStorage) ctx.caiTodoStorage = todos;
++  if (ctx.caiPetStorage) ctx.caiTodoStorage = todos
  
    const desktopHelper = createDesktopHelper({
      ctx,
 diff --git a/src/host/todo/store.ts b/src/host/todo/store.ts
-index 135f14ad..fa8bd547 100644
+index 26e2af8..97a1282 100644
 --- a/src/host/todo/store.ts
 +++ b/src/host/todo/store.ts
 @@ -6,7 +6,9 @@
   * 任何一步失败都原样抛出，由路由归一成内部错误；不静默丢用户的待办。
   * @module dsh-pet/src/host/todo/store
   */
--import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-+import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
-+import { randomUUID } from 'node:crypto';
-+import { TextDecoder } from 'node:util';
- import { dirname } from 'node:path';
- import { cloneTodo, parseTodoFile, sortTodos, TODO_FILE_VERSION, type TodoFile, type TodoRecord } from './types.ts';
- import type { LoggerLike } from '../log-file.ts';
-@@ -36,12 +38,77 @@ function messageOf(error: unknown): string {
-   return error instanceof Error ? error.message : String(error);
+-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
++import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
++import { randomUUID } from 'node:crypto'
++import { TextDecoder } from 'node:util'
+ import { dirname } from 'node:path'
+ import {
+   cloneTodo,
+@@ -43,12 +45,85 @@ function messageOf(error: unknown): string {
+   return error instanceof Error ? error.message : String(error)
  }
  
 +/**
@@ -50,98 +50,108 @@ index 135f14ad..fa8bd547 100644
 + * @throws 同一对象出现重复属性时抛错。
 + */
 +function assertUniqueJsonKeys(source: string): void {
-+  let index = 0;
++  let index = 0
 +  /**
 +   * 跳过空白。
 +   * @returns 无返回值。
 +   */
-+  const whitespace = (): void => { while (/\s/.test(source[index] ?? '') && index < source.length) index++; };
++  const whitespace = (): void => {
++    while (/\s/.test(source[index] ?? '') && index < source.length) index++
++  }
 +  /**
 +   * 读取已验证的字符串。
 +   * @returns 解码后的字符串。
 +   */
 +  const string = (): string => {
-+    const start = index++;
++    const start = index++
 +    while (index < source.length) {
-+      const char = source[index++];
-+      if (char === '\\') index++;
-+      else if (char === '"') break;
++      const char = source[index++]
++      if (char === '\\') index++
++      else if (char === '"') break
 +    }
-+    return JSON.parse(source.slice(start, index)) as string;
-+  };
++    return JSON.parse(source.slice(start, index)) as string
++  }
 +  /**
 +   * 校验一个值及其子对象。
 +   * @returns 无返回值。
 +   * @throws 出现重复属性时抛错。
 +   */
 +  const value = (): void => {
-+    whitespace();
++    whitespace()
 +    if (source[index] === '{') {
-+      index++;
-+      const keys = new Set<string>();
-+      whitespace();
++      index++
++      const keys = new Set<string>()
++      whitespace()
 +      while (source[index] !== '}') {
-+        const key = string();
-+        if (keys.has(key)) throw new Error('Duplicate todo JSON property');
-+        keys.add(key);
-+        whitespace();
-+        index++; // 已校验 JSON 的冒号。
-+        value();
-+        whitespace();
-+        if (source[index] === ',') { index++; whitespace(); } else break;
++        const key = string()
++        if (keys.has(key)) throw new Error('Duplicate todo JSON property')
++        keys.add(key)
++        whitespace()
++        index++ // 已校验 JSON 的冒号。
++        value()
++        whitespace()
++        if (source[index] === ',') {
++          index++
++          whitespace()
++        } else break
 +      }
-+      index++;
++      index++
 +    } else if (source[index] === '[') {
-+      index++;
-+      whitespace();
++      index++
++      whitespace()
 +      while (source[index] !== ']') {
-+        value();
-+        whitespace();
-+        if (source[index] === ',') { index++; whitespace(); } else break;
++        value()
++        whitespace()
++        if (source[index] === ',') {
++          index++
++          whitespace()
++        } else break
 +      }
-+      index++;
-+    } else if (source[index] === '"') string();
-+    else while (index < source.length && !/[\s,\]}]/.test(source[index]!)) index++;
-+  };
-+  value();
++      index++
++    } else if (source[index] === '"') string()
++    else while (index < source.length && !/[\s,\]}]/.test(source[index]!)) index++
++  }
++  value()
 +}
 +
  export class TodoStore {
-   declare private readonly file: string;
-   declare private readonly log: LoggerLike;
-   declare private readonly now: () => number;
+   declare private readonly file: string
+   declare private readonly log: LoggerLike
+   declare private readonly now: () => number
    /** 串行队列：所有读写排队，避免读改写交错。 */
-   declare private queue: Promise<void>;
+   declare private queue: Promise<void>
 +  /** 接受新事务的门控；关闭后已受理事务继续执行。 */
-+  declare private closed: boolean;
++  declare private closed: boolean
    /** 磁盘内容的进程内副本；null = 还没读过。 */
-   declare private cached: TodoRecord[] | null;
+   declare private cached: TodoRecord[] | null
    /** 同一毫秒内建多条时的序号。 */
-@@ -52,6 +119,7 @@ export class TodoStore {
-     this.log = options.log;
-     this.now = options.now ?? (() => Date.now());
-     this.queue = Promise.resolve();
-+    this.closed = false;
-     this.cached = null;
-     this.seq = 0;
+@@ -59,6 +134,7 @@ export class TodoStore {
+     this.log = options.log
+     this.now = options.now ?? (() => Date.now())
+     this.queue = Promise.resolve()
++    this.closed = false
+     this.cached = null
+     this.seq = 0
    }
-@@ -76,9 +144,12 @@ export class TodoStore {
+@@ -83,9 +159,14 @@ export class TodoStore {
      return this.run(async () => {
-       await this.ensureLoaded();
-       const at = this.now();
--      this.seq += 1;
+       await this.ensureLoaded()
+       const at = this.now()
+-      this.seq += 1
 +      // 同一时间戳重启后仍要避开磁盘中已有的 ID。
-+      let id: string;
-+      do { this.seq += 1; id = `todo-${at.toString(36)}-${this.seq.toString(36)}`; }
-+      while ((this.cached ?? []).some((record) => record.id === id));
++      let id: string
++      do {
++        this.seq += 1
++        id = `todo-${at.toString(36)}-${this.seq.toString(36)}`
++      } while ((this.cached ?? []).some((record) => record.id === id))
        const todo: TodoRecord = {
 -        id: `todo-${at.toString(36)}-${this.seq.toString(36)}`,
 +        id,
          text: input.text,
          dueAt: input.dueAt,
          done: false,
-@@ -154,8 +225,13 @@ export class TodoStore {
-     });
+@@ -161,8 +242,13 @@ export class TodoStore {
+     })
    }
  
 -  /** 队列：上一个任务结束后执行下一个；失败不影响后续任务。 */
@@ -151,12 +161,12 @@ index 135f14ad..fa8bd547 100644
 +   * @returns 当前事务结果或关闭状态错误。
 +   */
    private run<T>(task: () => Promise<T>): Promise<T> {
-+    if (this.closed) return Promise.reject(new Error('Todo store is closed'));
-     const next = this.queue.then(task, task);
++    if (this.closed) return Promise.reject(new Error('Todo store is closed'))
+     const next = this.queue.then(task, task)
      this.queue = next.then(
        () => undefined,
-@@ -164,37 +240,87 @@ export class TodoStore {
-     return next;
+@@ -171,37 +257,92 @@ export class TodoStore {
+     return next
    }
  
 +  /**
@@ -164,8 +174,8 @@ index 135f14ad..fa8bd547 100644
 +   * @returns 已受理事务全部结束后的 Promise。
 +   */
 +  close(): Promise<void> {
-+    this.closed = true;
-+    return this.queue;
++    this.closed = true
++    return this.queue
 +  }
 +
 +  /**
@@ -174,8 +184,8 @@ index 135f14ad..fa8bd547 100644
 +   * @throws 读取或校验失败时抛错，缓存不替换。
 +   */
    private async ensureLoaded(): Promise<void> {
--    if (this.cached !== null) return;
-     this.cached = await this.readDisk();
+-    if (this.cached !== null) return
+     this.cached = await this.readDisk()
    }
  
 +  /**
@@ -184,34 +194,34 @@ index 135f14ad..fa8bd547 100644
 +   * @throws 文件损坏、不兼容或读取失败时抛错。
 +   */
    private async readDisk(): Promise<TodoRecord[]> {
--    let raw: string;
-+    let raw: Buffer;
+-    let raw: string
++    let raw: Buffer
      try {
--      raw = await readFile(this.file, 'utf8');
-+      raw = await readFile(this.file);
+-      raw = await readFile(this.file, 'utf8')
++      raw = await readFile(this.file)
      } catch (error) {
 -      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
--        this.log.warn?.(`[dsh-pet] 待办文件读取失败，按空清单继续：${messageOf(error)}`);
+-        this.log.warn?.(`[dsh-pet] 待办文件读取失败，按空清单继续：${messageOf(error)}`)
 -      }
--      return [];
-+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-+      this.log.warn?.(`[dsh-pet] 待办文件读取失败，原文件未修改：${messageOf(error)}`);
-+      throw error;
+-      return []
++      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
++      this.log.warn?.(`[dsh-pet] 待办文件读取失败，原文件未修改：${messageOf(error)}`)
++      throw error
      }
      try {
--      return parseTodoFile(JSON.parse(raw));
+-      return parseTodoFile(JSON.parse(raw))
 +      // 禁止把非法 UTF-8 替换成 U+FFFD 后覆盖原有字节。
-+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
-+      const parsed: unknown = JSON.parse(text);
-+      assertUniqueJsonKeys(text);
-+      return parseTodoFile(parsed);
++      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw)
++      const parsed: unknown = JSON.parse(text)
++      assertUniqueJsonKeys(text)
++      return parseTodoFile(parsed)
      } catch (error) {
 -      // 坏文件不备份、不改写：先按空清单跑，下一次写入自然覆盖。
--      this.log.warn?.(`[dsh-pet] 待办文件解析失败，按空清单继续：${messageOf(error)}`);
--      return [];
+-      this.log.warn?.(`[dsh-pet] 待办文件解析失败，按空清单继续：${messageOf(error)}`)
+-      return []
 +      // 中止事务，后续写入不得覆盖无法解析的原文件。
-+      this.log.warn?.(`[dsh-pet] 待办文件解析失败，原文件未修改：${messageOf(error)}`);
-+      throw error;
++      this.log.warn?.(`[dsh-pet] 待办文件解析失败，原文件未修改：${messageOf(error)}`)
++      throw error
      }
    }
  
@@ -223,44 +233,49 @@ index 135f14ad..fa8bd547 100644
 +   * @throws 创建、同步或原子替换失败时抛错，旧文件不先删除。
 +   */
    private async persist(next: readonly TodoRecord[]): Promise<void> {
-     const file: TodoFile = { version: TODO_FILE_VERSION, todos: [...next] };
-     await mkdir(dirname(this.file), { recursive: true });
--    const temp = this.file + '.tmp';
--    await writeFile(temp, JSON.stringify(file, null, 2) + '\n', 'utf8');
--    await rename(temp, this.file);
--    this.cached = [...next];
-+    const temp = `${this.file}.${randomUUID()}.tmp`;
-+    let handle: Awaited<ReturnType<typeof open>> | undefined;
-+    let created = false;
+     const file: TodoFile = { version: TODO_FILE_VERSION, todos: [...next] }
+     await mkdir(dirname(this.file), { recursive: true })
+-    const temp = this.file + '.tmp'
+-    await writeFile(temp, JSON.stringify(file, null, 2) + '\n', 'utf8')
+-    await rename(temp, this.file)
+-    this.cached = [...next]
++    const temp = `${this.file}.${randomUUID()}.tmp`
++    let handle: Awaited<ReturnType<typeof open>> | undefined
++    let created = false
 +    try {
-+      handle = await open(temp, 'wx', 0o600);
-+      created = true;
-+      await handle.writeFile(JSON.stringify(file, null, 2) + '\n', 'utf8');
-+      await handle.sync();
-+      await handle.close();
-+      handle = undefined;
++      handle = await open(temp, 'wx', 0o600)
++      created = true
++      await handle.writeFile(JSON.stringify(file, null, 2) + '\n', 'utf8')
++      await handle.sync()
++      await handle.close()
++      handle = undefined
 +      // Windows 文件可能短暂被占用；保留原文件并仅有限次重试原子替换。
 +      for (let attempt = 0; ; attempt++) {
 +        try {
-+          await rename(temp, this.file);
-+          break;
++          await rename(temp, this.file)
++          break
 +        } catch (error) {
-+          if (process.platform !== 'win32' || !['EPERM', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '') || attempt >= 3)
-+            throw error;
-+          await new Promise<void>((resolve) => setTimeout(resolve, 25 * 2 ** attempt));
++          if (
++            process.platform !== 'win32' ||
++            !['EPERM', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '') ||
++            attempt >= 3
++          )
++            throw error
++          await new Promise<void>((resolve) => setTimeout(resolve, 25 * 2 ** attempt))
 +        }
 +      }
-+      this.cached = [...next];
++      this.cached = [...next]
 +    } finally {
-+      if (handle) await handle.close().catch(() => undefined);
-+      if (created) await unlink(temp).catch((error: NodeJS.ErrnoException) => {
-+        if (error.code !== 'ENOENT') throw error;
-+      });
++      if (handle) await handle.close().catch(() => undefined)
++      if (created)
++        await unlink(temp).catch((error: NodeJS.ErrnoException) => {
++          if (error.code !== 'ENOENT') throw error
++        })
 +    }
    }
  }
 diff --git a/src/host/todo/types.ts b/src/host/todo/types.ts
-index 7e190e2e..539b533a 100644
+index 82270ac..0c53662 100644
 --- a/src/host/todo/types.ts
 +++ b/src/host/todo/types.ts
 @@ -1,7 +1,7 @@
@@ -272,7 +287,7 @@ index 7e190e2e..539b533a 100644
   * 与 shared/todo/types 的 wire 字段同名；宿主不 import 共享层（DSH 单文件加载约束）。
   * @module dsh-pet/src/host/todo/types
   */
-@@ -100,19 +100,30 @@ export function parseTodoRecord(raw: unknown): TodoRecord | null {
+@@ -111,20 +111,34 @@ export function parseTodoRecord(raw: unknown): TodoRecord | null {
  }
  
  /**
@@ -284,27 +299,32 @@ index 7e190e2e..539b533a 100644
 + * @throws 文件不兼容或解析会丢失数据时抛错。
   */
  export function parseTodoFile(raw: unknown): TodoRecord[] {
--  const root = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
--  const list = Array.isArray(root.todos) ? root.todos : [];
-+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid todo file root');
-+  const root = raw as Record<string, unknown>;
+-  const root =
+-    raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+-  const list = Array.isArray(root.todos) ? root.todos : []
++  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
++    throw new Error('Invalid todo file root')
++  const root = raw as Record<string, unknown>
 +  if (Object.keys(root).some((key) => key !== 'version' && key !== 'todos'))
-+    throw new Error('Unsupported todo file field');
++    throw new Error('Unsupported todo file field')
 +  if (root.version !== undefined && root.version !== TODO_FILE_VERSION)
-+    throw new Error('Unsupported todo file version');
-+  if (!Array.isArray(root.todos)) throw new Error('Invalid todo list');
-   const out: TodoRecord[] = [];
-   const seen = new Set<string>();
++    throw new Error('Unsupported todo file version')
++  if (!Array.isArray(root.todos)) throw new Error('Invalid todo list')
+   const out: TodoRecord[] = []
+   const seen = new Set<string>()
 -  for (const item of list) {
 +  for (const item of root.todos) {
-     const todo = parseTodoRecord(item);
--    if (todo === null || seen.has(todo.id)) continue;
-+    if (todo === null || seen.has(todo.id)) throw new Error('Invalid or duplicate todo record');
+     const todo = parseTodoRecord(item)
+-    if (todo === null || seen.has(todo.id)) continue
++    if (todo === null || seen.has(todo.id)) throw new Error('Invalid or duplicate todo record')
 +    // 缺省字段沿用旧默认值；实际存在的未知字段或变化值不能静默覆盖。
 +    for (const [key, value] of Object.entries(item as Record<string, unknown>)) {
-+      if (!Object.prototype.hasOwnProperty.call(todo, key) || !Object.is(value, (todo as unknown as Record<string, unknown>)[key]))
-+        throw new Error('Todo record cannot be preserved');
++      if (
++        !Object.prototype.hasOwnProperty.call(todo, key) ||
++        !Object.is(value, (todo as unknown as Record<string, unknown>)[key])
++      )
++        throw new Error('Todo record cannot be preserved')
 +    }
-     seen.add(todo.id);
-     out.push(todo);
+     seen.add(todo.id)
+     out.push(todo)
    }

@@ -1,18 +1,18 @@
 diff --git a/src/host/helper/electron.ts b/src/host/helper/electron.ts
-index f4897dd5..c85f426a 100644
+index f9037b0..2e2133a 100644
 --- a/src/host/helper/electron.ts
 +++ b/src/host/helper/electron.ts
 @@ -6,7 +6,7 @@
   * @module dsh-pet/src/host/helper/electron
   */
- import { createRequire } from 'node:module';
--import { dirname, join, resolve } from 'node:path';
-+import { dirname, isAbsolute, join, resolve } from 'node:path';
- import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
- import { type LoggerLike } from '../log-file.ts';
- import { PACKAGE_ROOT } from '../paths.ts';
-@@ -91,10 +91,16 @@ export function hasGraphicalDisplay(): boolean {
-   return Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+ import { createRequire } from 'node:module'
+-import { dirname, join, resolve } from 'node:path'
++import { dirname, isAbsolute, join, resolve } from 'node:path'
+ import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+ import { type LoggerLike } from '../log-file.ts'
+ import { PACKAGE_ROOT } from '../paths.ts'
+@@ -93,10 +93,16 @@ export function hasGraphicalDisplay(): boolean {
+   return Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY)
  }
  
 -/** $DSH_HOME（默认 ~/.dsh）；测试与独立模式共用这一处推导。 */
@@ -22,12 +22,12 @@ index f4897dd5..c85f426a 100644
 + * @throws When the CAI host has not supplied an absolute isolated data root.
 + */
  export function dshHomeDir(): string {
--  const userProfile = process.env.USERPROFILE || process.env.HOME || '';
--  return process.env.DSH_HOME || join(userProfile, '.dsh');
+-  const userProfile = process.env.USERPROFILE || process.env.HOME || ''
+-  return process.env.DSH_HOME || join(userProfile, '.dsh')
 +  // A missing host configuration must fail before any upstream fallback creates data.
-+  const home = process.env.CAI_DESKTOP_PET_HOME;
-+  if (!home || !isAbsolute(home)) throw new Error('CAI_DESKTOP_PET_HOME must be an absolute path');
-+  return home;
++  const home = process.env.CAI_DESKTOP_PET_HOME
++  if (!home || !isAbsolute(home)) throw new Error('CAI_DESKTOP_PET_HOME must be an absolute path')
++  return home
  }
  
  // Electron 官方发布包按平台/架构不同：win32 解压出 electron.exe + 散文件，darwin 是 Electron.app

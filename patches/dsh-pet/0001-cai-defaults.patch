@@ -1,8 +1,8 @@
 diff --git a/assets/config.jsonc b/assets/config.jsonc
-index ed92b3fe..eef0723c 100644
+index 57ea080..4506e64 100644
 --- a/assets/config.jsonc
 +++ b/assets/config.jsonc
-@@ -243,7 +243,7 @@
+@@ -239,7 +239,7 @@
    // whisperPrompt（可选：这只宠物自己的人设，写了取代条目顶层那份；不写/留空 = 跟随条目）
    "pets": [
      {
@@ -11,7 +11,7 @@ index ed92b3fe..eef0723c 100644
        "id": "main",
        "size": 462,
        "balanceEnabled": true,
-@@ -261,7 +261,7 @@
+@@ -257,7 +257,7 @@
        // 余额/碎碎念/工作状态事件动画、点击回应与拖拽一律照常——用户主动触发的不受此限制。
        // 设置页有同名勾选框。改动后刷新或重启生效。
        "fixedEnabled": false,

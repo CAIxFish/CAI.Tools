@@ -12,7 +12,7 @@ import {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 /**
- * Compare local upstream package bytes without loading code or changing the active snapshot.
+ * Compare raw upstream bytes with retained original digests without loading code or changing the snapshot.
  * @param {string} project Host project root.
  * @param {string} source Explicit local upstream package directory.
  * @param {string} revision Caller asserted full upstream revision.
@@ -36,12 +36,27 @@ export async function reviewCandidate(project, source, revision) {
   const original = new Map(
     lock.files
       .filter((file) => !file.supplemental)
-      .map((file) => [file.upstreamPath ?? file.file, file])
+      .map(
+        /**
+         * Select the original upstream baseline rather than its local formatting result.
+         * @param {object} file Locked snapshot record.
+         * @returns {Array} Original path and byte descriptor.
+         */ (file) => [
+          file.upstreamPath ?? file.file,
+          {
+            ...file,
+            bytes: file.originalBytes ?? file.bytes,
+            sha256: file.originalSha256 ?? file.sha256
+          }
+        ]
+      )
   )
   const candidate = new Map(files.map((file) => [file.file, file]))
+  // 候选是原始上游文件；旧快照的本地转换记录不属于候选来源证据。
+  const { snapshotTransformation: _previousTransformation, ...sourceIdentity } = lock.source
   return {
     schemaVersion: 1,
-    source: { ...lock.source, revision },
+    source: { ...sourceIdentity, revision },
     previousRevision: lock.source.revision,
     revisionEvidence: 'caller-supplied; local bytes reviewed, remote Git provenance not verified',
     supplementalFilesNotReviewed: lock.files
