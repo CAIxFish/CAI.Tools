@@ -54,7 +54,7 @@ describe('pluginDevelopmentRegistry', () => {
     expect(result.reason).toContain('/workspace/demo')
   })
 
-  it.each(['setting', 'system', 'string-tools'])(
+  it.each(['setting', 'system', 'string-tools', 'clipboard-history'])(
     'rejects upsert for built-in plugin %s',
     (name) => {
       const registry = { version: 3, projects: {} }

@@ -55,6 +55,7 @@ import {
 import zbrowserAPI from './plugin/zbrowser'
 import pluginFFmpegAPI from './plugin/ffmpeg'
 
+import { registerClipboardHistoryIPC } from '../core/clipboardHistory/ipc'
 import httpServer from '../core/httpServer'
 import mcpServer from '../core/mcpServer'
 import providerManager from '../core/provider/providerManager'
@@ -108,6 +109,7 @@ class APIManager {
     // 启动时统一迁移mac图标历史遗留数据
     runStartupDataMigrations()
     clipboardAPI.init()
+    registerClipboardHistoryIPC(pluginManager)
     setupImageAnalysisAPI()
 
     // 初始化主程序API

@@ -271,7 +271,14 @@ module.exports = async function (context) {
   // 复制内置插件
   console.log('\n开始复制内置插件...')
   const internalPluginsDir = path.resolve(__dirname, '../internal-plugins')
-  const pluginNames = ['setting', 'system', 'string-tools', 'windows-context-menu', 'companion'] // 内置插件列表
+  const pluginNames = [
+    'setting',
+    'system',
+    'string-tools',
+    'clipboard-history',
+    'windows-context-menu',
+    'companion'
+  ]
 
   try {
     let resourcesPath = ''

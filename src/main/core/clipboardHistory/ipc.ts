@@ -1,0 +1,303 @@
+import { app, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import type { PluginManager } from '../../managers/pluginManager'
+import clipboardManager, {
+  ClipboardHistoryError,
+  type ClipboardHistoryQuery
+} from '../../managers/clipboardManager'
+import windowManager from '../../managers/windowManager'
+import doubleTapManager from '../doubleTapManager'
+import { getInternalPluginPath } from '../internalPlugins'
+import { WindowManager } from '../native'
+import { isDevelopmentRuntime } from '../runtimeMode'
+import { sleep } from '../../utils/common'
+
+const PLUGIN_NAME = 'clipboard-history'
+const MAX_SELECTION = 100
+const MAX_PAGE_SIZE = 100
+const MAX_QUERY_LENGTH = 4096
+
+type PasteTarget = NonNullable<ReturnType<typeof windowManager.getPreviousActiveWindow>>
+
+/**
+ * 校验记录 ID，拒绝路径分隔符、空字符串和超长输入。
+ * @param id 页面传来的记录 ID。
+ * @returns 合法的单段记录 ID。
+ * @throws 输入不是合法记录 ID 时抛错。
+ */
+function parseId(id: unknown): string {
+  if (typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) {
+    throw new ClipboardHistoryError('剪贴板记录编号无效')
+  }
+  return id
+}
+
+/**
+ * 校验批量选择并按首次出现顺序去重。
+ * @param value 页面传来的记录 ID 列表。
+ * @returns 有效且有序的记录 ID。
+ * @throws 选择为空、超限或含非法 ID 时抛错。
+ */
+function parseIds(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_SELECTION) {
+    throw new ClipboardHistoryError('请选择 1 到 100 条记录')
+  }
+  return [...new Set(value.map(parseId))]
+}
+
+/**
+ * 校验分页、关键词和筛选类型。
+ * @param input 页面传来的筛选参数。
+ * @returns 校验后的列表查询选项。
+ * @throws 参数不满足约束时抛错。
+ */
+function parseQuery(input: Record<string, unknown>): ClipboardHistoryQuery {
+  const { view, type, query, offset, limit } = input
+  if (
+    (view !== 'history' && view !== 'favorites') ||
+    (type !== 'all' && type !== 'text' && type !== 'image' && type !== 'file') ||
+    typeof query !== 'string' ||
+    query.length > MAX_QUERY_LENGTH ||
+    typeof offset !== 'number' ||
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    typeof limit !== 'number' ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > MAX_PAGE_SIZE
+  ) {
+    throw new ClipboardHistoryError('剪贴板查询条件无效')
+  }
+  return { view, type, query, offset, limit }
+}
+
+/**
+ * 判断目标是否是可由原生前台窗口信息验证的外部应用。
+ * @param target 启动器打开前记录的应用窗口。
+ * @returns 当前平台能够验证目标身份时返回 true。
+ */
+function canVerifyTarget(target: PasteTarget | null): target is PasteTarget {
+  if (!target?.pid || target.pid === process.pid) return false
+  if (process.platform === 'win32') return !!target.hwnd
+  return process.platform === 'darwin' && !!target.bundleId
+}
+
+/**
+ * 核对系统当前前台是否仍是这次操作选定的窗口。
+ * @param target 启动器打开前记录的外部目标。
+ * @returns 进程与平台窗口标识吻合时返回 true。
+ */
+function isTargetForeground(target: PasteTarget): boolean {
+  const active = WindowManager.getActiveWindow()
+  if (!active || (active.pid ?? active.processId) !== target.pid) return false
+  if (process.platform === 'win32') return active.hwnd === target.hwnd
+  return active.bundleId === target.bundleId && (!target.title || active.title === target.title)
+}
+
+/**
+ * 注册剪贴板历史专用接口，仅授权随包插件的指定文件入口。
+ * @param pluginManager 用于核对 WebContents 归属的插件管理器。
+ * @returns 无返回值。
+ */
+export function registerClipboardHistoryIPC(
+  pluginManager: Pick<PluginManager, 'getPluginInfoByWebContents'>
+): void {
+  const pluginPath = path.join(
+    getInternalPluginPath(PLUGIN_NAME),
+    isDevelopmentRuntime() ? 'public' : ''
+  )
+  const entryUrl = pathToFileURL(path.join(pluginPath, 'index.html')).href
+  // 从插件可用时开始追踪修饰键，IPC 到达时 Alt 的按下事件可能已经发生。
+  const releaseKeyboardState = doubleTapManager.acquireKeyboardState()
+  app.once('will-quit', releaseKeyboardState)
+
+  /**
+   * 验证插件身份、内置目录与发起请求的顶层文件。
+   * @param event 当前 IPC 请求。
+   * @returns 是可信插件入口时返回 true。
+   */
+  function isAuthorized(event: IpcMainInvokeEvent): boolean {
+    const plugin = pluginManager.getPluginInfoByWebContents(event.sender)
+    return (
+      plugin?.isBundledInternal === true &&
+      plugin.name === PLUGIN_NAME &&
+      plugin.path === pluginPath &&
+      !!event.senderFrame &&
+      event.senderFrame === event.sender.mainFrame &&
+      event.senderFrame.url === entryUrl
+    )
+  }
+
+  /**
+   * 写回历史，并按请求恢复本次启动前的可信目标。
+   * @param event 发起取用操作的已授权插件入口。
+   * @param ids 用户选择的历史记录。
+   * @param shouldPaste 是否需要发送粘贴按键。
+   * @returns 已发送粘贴按键时返回 true，单纯复制返回 false。
+   * @throws 无法准备剪贴板内容或无法安全发送粘贴时抛错。
+   */
+  async function useItems(
+    event: IpcMainInvokeEvent,
+    ids: string[],
+    shouldPaste: boolean
+  ): Promise<boolean> {
+    if (!shouldPaste) return clipboardManager.useHistoryItems(ids)
+
+    const source = event.sender
+    const mainWindow = windowManager.getMainWindow()
+    const target = windowManager.getPreviousActiveWindow()
+    if (!mainWindow || !canVerifyTarget(target)) {
+      throw new ClipboardHistoryError('找不到可粘贴的原窗口，可先复制')
+    }
+
+    /**
+     * 确认本次调用的页面、窗口和目标没有被切换。
+     * @returns 本次操作仍可写入剪贴板时返回 true。
+     */
+    function canPaste(): boolean {
+      return (
+        !source.isDestroyed() &&
+        !!mainWindow &&
+        !mainWindow.isDestroyed() &&
+        mainWindow.isVisible() &&
+        mainWindow.isFocused() &&
+        source.isFocused() &&
+        isAuthorized(event) &&
+        windowManager.getPreviousActiveWindow() === target
+      )
+    }
+
+    // Alt 数字键触发时先等待修饰键释放，防止实际发出 Ctrl+Alt+V。
+    if (!(await doubleTapManager.waitForModifierKeysReleased())) {
+      throw new ClipboardHistoryError('请松开修饰键后重试')
+    }
+    if (!canPaste()) throw new ClipboardHistoryError('找不到可粘贴的原窗口，可先复制')
+
+    return clipboardManager.useHistoryItems(ids, {
+      canPaste,
+      /**
+       * 恢复指定目标并复核当前前台窗口、剪贴板内容，再发送粘贴按键。
+       * @param isCurrent 检查写入的剪贴板内容是否仍然有效。
+       * @returns 粘贴按键发送成功后结束的 Promise。
+       * @throws 目标、剪贴板或系统按键模拟异常时抛错。
+       */
+      async paste(isCurrent) {
+        let hidden = false
+        try {
+          await windowManager.withBlurHideSuppressed(async () => {
+            // 先尝试恢复并确认前台。恢复失败时保持插件可见。
+            if (!isTargetForeground(target)) {
+              if (!(await windowManager.restorePreviousWindow())) {
+                throw new ClipboardHistoryError('无法恢复原窗口，内容已复制，可手动粘贴')
+              }
+              for (let attempt = 0; attempt < 6 && !isTargetForeground(target); attempt++) {
+                await sleep(25)
+              }
+            }
+            if (
+              source.isDestroyed() ||
+              !isAuthorized(event) ||
+              windowManager.getPreviousActiveWindow() !== target ||
+              !isTargetForeground(target)
+            ) {
+              throw new ClipboardHistoryError('无法恢复原窗口，内容已复制，可手动粘贴')
+            }
+            if (!isCurrent()) throw new ClipboardHistoryError('剪贴板内容已变化，请重试')
+
+            // 隐藏后再检查一次剪贴板和系统焦点，避免粘贴期间外部状态变化。
+            windowManager.hideWindow(false)
+            hidden = true
+            if (!isCurrent()) throw new ClipboardHistoryError('剪贴板内容已变化，请重试')
+            if (!isTargetForeground(target) || !WindowManager.simulatePaste()) {
+              throw new ClipboardHistoryError('无法自动粘贴，内容已复制，可手动粘贴')
+            }
+          })
+        } catch (error) {
+          if (
+            !source.isDestroyed() &&
+            isAuthorized(event) &&
+            mainWindow &&
+            !mainWindow.isDestroyed()
+          ) {
+            // 隐藏失败后的重显会重新捕获窗口，保留此次操作原来的目标。
+            if (hidden) {
+              windowManager.showWindow()
+              windowManager.setPreviousActiveWindow(target)
+            } else if (mainWindow.isVisible()) {
+              mainWindow.focus()
+              source.focus()
+            }
+          }
+          throw error
+        }
+      }
+    })
+  }
+
+  ipcMain.handle(
+    'clipboard-history:invoke',
+    /**
+     * 校验请求来源和操作参数，并转换成稳定的成功或失败返回。
+     * @param event Electron IPC 事件。
+     * @param operation 请求的操作名。
+     * @param payload 此操作的可选参数。
+     * @returns 供插件页面显示的操作结果。
+     */
+    async (event, operation: unknown, payload: unknown = {}) => {
+      try {
+        if (!isAuthorized(event)) return { success: false, reason: '此页面无权访问剪贴板历史' }
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+          throw new ClipboardHistoryError('剪贴板请求参数无效')
+        }
+        const input = payload as Record<string, unknown>
+        switch (operation) {
+          case 'list':
+            return { success: true, ...(await clipboardManager.listHistory(parseQuery(input))) }
+          case 'preview':
+            return {
+              success: true,
+              dataUrl: await clipboardManager.previewHistoryImage(parseId(input.id))
+            }
+          case 'use': {
+            if (typeof input.paste !== 'boolean')
+              throw new ClipboardHistoryError('请选择复制或粘贴')
+            const pasted = await useItems(event, parseIds(input.ids), input.paste)
+            return { success: true, pasted }
+          }
+          case 'favorite':
+            if (typeof input.favorite !== 'boolean') throw new ClipboardHistoryError('收藏状态无效')
+            await clipboardManager.setHistoryFavorite(parseIds(input.ids), input.favorite)
+            return { success: true }
+          case 'delete':
+            return {
+              success: true,
+              count: await clipboardManager.deleteHistoryItems(parseIds(input.ids))
+            }
+          case 'clear':
+            return { success: true, count: await clipboardManager.clear() }
+          case 'settings':
+            return { success: true, ...clipboardManager.getHistorySettings() }
+          case 'imageUsage':
+            return { success: true, ...(await clipboardManager.getHistoryImageUsage()) }
+          case 'updateSettings': {
+            const { paused } = input
+            if (paused !== undefined && typeof paused !== 'boolean') {
+              throw new ClipboardHistoryError('剪贴板暂停状态无效')
+            }
+            const settings = await clipboardManager.updateHistorySettings({
+              ...(paused !== undefined ? { paused } : {})
+            })
+            return { success: true, ...settings }
+          }
+          default:
+            return { success: false, reason: '不支持此剪贴板操作' }
+        }
+      } catch (error) {
+        if (error instanceof ClipboardHistoryError) return { success: false, reason: error.message }
+        console.error('[Clipboard] 历史接口失败:', error)
+        return { success: false, reason: '剪贴板操作失败，请重试' }
+      }
+    }
+  )
+}
