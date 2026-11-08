@@ -1,7 +1,7 @@
 {
   "name": "CAI",
   "private": true,
-  "version": "3.2.0-preview.3",
+  "version": "3.2.0-preview.4",
   "description": "CAI 本地工具箱",
   "main": "./out/main/index.js",
   "author": "Caicy",
