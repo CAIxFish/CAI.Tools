@@ -1,0 +1,17 @@
+{
+  "name": "clipboard-history",
+  "title": "剪贴板",
+  "version": "1.0.0",
+  "description": "快速查找、预览和粘贴本机剪贴板历史",
+  "author": "CAI",
+  "main": "index.html",
+  "preload": "preload.js",
+  "logo": "logo.svg",
+  "features": [
+    {
+      "code": "history",
+      "explain": "查找和粘贴剪贴板历史",
+      "cmds": ["剪贴板", "剪切板", "剪贴板历史", "Clipboard"]
+    }
+  ]
+}

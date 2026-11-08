@@ -57,8 +57,9 @@ vi.mock('../../src/main/core/native', () => {
 
 vi.mock('../../src/main/core/lmdb/lmdbInstance', () => ({
   default: {
+    scanDocs: vi.fn(() => []),
     promises: {
-      put: vi.fn(async () => undefined),
+      put: vi.fn(async () => ({ ok: true })),
       get: vi.fn(async () => null),
       remove: vi.fn(async () => undefined),
       allDocs: vi.fn(async () => [])

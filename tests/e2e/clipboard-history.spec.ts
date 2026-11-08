@@ -1,0 +1,212 @@
+import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { open } from 'lmdb'
+
+const projectRoot = path.resolve(__dirname, '../..')
+const pluginEntry = '/clipboard-history/public/index.html'
+const firstText = '  松林会议室\n下午三点  '
+const secondText = '评审议程\n确认剪贴板流程'
+
+/**
+ * 预置隔离的历史文档及图片，以真实 IPC 和存储验证界面。
+ * @param root 测试专用数据根目录。
+ * @returns 预置完成并关闭数据库后的 Promise。
+ */
+async function seedHistory(root: string): Promise<void> {
+  const accountDir = path.join(root, 'lmdb', 'accounts', 'default')
+  const imageDir = path.join(root, 'clipboard', 'images')
+  await Promise.all([
+    fs.mkdir(accountDir, { recursive: true }),
+    fs.mkdir(imageDir, { recursive: true }),
+    fs.mkdir(path.join(root, 'legacy'), { recursive: true })
+  ])
+  const imagePath = path.join(imageDir, 'e2e.png')
+  await fs.copyFile(path.join(projectRoot, 'build', 'icon.png'), imagePath)
+  const env = open({ path: accountDir, maxDbs: 6, encoding: 'binary' })
+  try {
+    const main = env.openDB({ name: 'main', encoding: 'string' })
+    const meta = env.openDB({ name: 'meta', encoding: 'string' })
+    const now = Date.now()
+    const records = [
+      { id: 'e2e-first', type: 'text', preview: '松林会议室', content: firstText },
+      { id: 'e2e-second', type: 'text', preview: '评审议程', content: secondText },
+      { id: 'e2e-image', type: 'image', preview: '示例图片', imagePath }
+    ]
+    // 使用与现有 LMDB 文档相同的命名空间和修订字段。
+    for (const [index, { id, ...fields }] of records.entries()) {
+      const key = `CLIPBOARD/${id}`
+      const rev = '1-e2e'
+      await main.put(
+        key,
+        JSON.stringify({ ...fields, _id: key, _rev: rev, timestamp: now - index * 1000, hash: id })
+      )
+      await meta.put(key, rev)
+    }
+  } finally {
+    await env.close()
+  }
+}
+
+/**
+ * 在插件 WebContentsView 中执行脚本，等待页面本身完成加载。
+ * @param app 隔离 Electron 实例。
+ * @param script 页面脚本。
+ * @returns 执行结果，页面未就绪时返回 null。
+ */
+async function inPlugin<T>(app: ElectronApplication, script: string): Promise<T | null> {
+  return app.evaluate(
+    async ({ webContents }, { entry, script }) => {
+      const view = webContents.getAllWebContents().find((item) => item.getURL().includes(entry))
+      if (!view || view.isLoading()) return null
+      return view.executeJavaScript(script)
+    },
+    { entry: pluginEntry, script }
+  )
+}
+
+test('从主搜索使用剪贴板历史并在清理后保留收藏', async () => {
+  const info = test.info()
+  const root = info.outputPath('isolated-data')
+  await seedHistory(root)
+  const app = await electron.launch({
+    args: [projectRoot],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      ZTOOLS_DATA_ROOT: root,
+      ZTOOLS_LEGACY_USER_DATA_PATH: path.join(root, 'legacy'),
+      ZTOOLS_E2E: '1',
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+    }
+  })
+  try {
+    // 在测试权限隔离所用的辅助窗口创建前，取得真正的宿主窗口。
+    const host = await app.firstWindow()
+    const search = host.locator('.search-input')
+    await expect(search).toBeVisible()
+    // 普通渲染器直接伪造通道调用时也无法读取剪贴板历史。
+    const denied = await app.evaluate(async ({ BrowserWindow }) => {
+      const unauthorized = new BrowserWindow({
+        show: false,
+        webPreferences: { nodeIntegration: true, contextIsolation: false, sandbox: false }
+      })
+      try {
+        await unauthorized.loadURL('about:blank')
+        return await unauthorized.webContents.executeJavaScript(
+          'require("electron").ipcRenderer.invoke("clipboard-history:invoke", "list", {view:"history",type:"all",query:"",offset:0,limit:50}).catch(() => ({success:false}))'
+        )
+      } finally {
+        unauthorized.destroy()
+      }
+    })
+    expect(denied).toMatchObject({ success: false })
+
+    await search.fill('剪贴板')
+    const result = host.locator('.app-item, .list-item').filter({ hasText: '剪贴板' }).first()
+    await expect(result).toBeVisible()
+    await result.click()
+    await expect
+      .poll(() => inPlugin(app, 'document.querySelectorAll("#list [data-id]").length'))
+      .toBe(3)
+    expect(await inPlugin(app, 'document.querySelectorAll("#list .check").length')).toBe(0)
+
+    // 拦截系统写回，验证主进程收到原文而不接触测试机器的真实剪贴板。
+    await app.evaluate(({ clipboard }) => {
+      const capture: string[] = []
+      Object.assign(globalThis, { clipboardHistoryE2EWrites: capture })
+      clipboard.writeText = (text) => {
+        capture.push(text)
+      }
+    })
+    await inPlugin(app, 'document.querySelector("[data-id=e2e-first]").click()')
+    await inPlugin(app, 'document.querySelector("[data-action=copy]").click()')
+    await expect
+      .poll(() => app.evaluate(() => Reflect.get(globalThis, 'clipboardHistoryE2EWrites')))
+      .toEqual([firstText])
+
+    await inPlugin(app, 'document.querySelector("#multi-mode").click()')
+    await inPlugin(app, 'document.querySelector("[data-id=e2e-second]").click()')
+    await inPlugin(app, 'document.querySelector("[data-id=e2e-first]").click()')
+    await inPlugin(app, 'document.querySelector("[data-action=copy]").click()')
+    await expect
+      .poll(() => app.evaluate(() => Reflect.get(globalThis, 'clipboardHistoryE2EWrites')))
+      .toEqual([firstText, `${firstText}\n${secondText}`])
+    await inPlugin(app, 'document.querySelector("#multi-mode").click()')
+
+    await inPlugin(app, 'document.querySelector("[data-id=e2e-image]").click()')
+    await expect
+      .poll(() => inPlugin(app, 'document.querySelector("#detail img")?.naturalWidth ?? 0'))
+      .toBeGreaterThan(0)
+    await expect
+      .poll(() =>
+        inPlugin(
+          app,
+          `(() => {
+            const symbol = document.querySelector('[data-id="e2e-image"] .item-symbol')
+            const thumbnail = symbol?.querySelector('.thumbnail')
+            const placeholder = symbol?.querySelector('svg')
+            return Boolean(thumbnail?.naturalWidth && !thumbnail.hidden &&
+              placeholder && getComputedStyle(placeholder).display === 'none')
+          })()`
+        )
+      )
+      .toBe(true)
+    // 等图片预览进入画面，再截取插件正文。
+    await inPlugin(
+      app,
+      'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
+    )
+    // 截图只包含加载完成的插件可见区。
+    const screenshot = await app.evaluate(async ({ webContents }, entry) => {
+      const view = webContents.getAllWebContents().find((item) => item.getURL().includes(entry))
+      return (await view!.capturePage()).toPNG().toString('base64')
+    }, pluginEntry)
+    await fs.writeFile(info.outputPath('clipboard-history.png'), Buffer.from(screenshot, 'base64'))
+
+    await inPlugin(app, 'document.querySelector("[data-id=e2e-first]").click()')
+    await inPlugin(app, 'document.querySelector("[data-action=favorite]").click()')
+    await expect
+      .poll(() =>
+        inPlugin(
+          app,
+          'document.querySelector("[data-action=favorite]")?.getAttribute("aria-label")'
+        )
+      )
+      .toContain('取消收藏')
+    await inPlugin(app, 'document.querySelector("[data-tab=favorites]").click()')
+    await expect
+      .poll(() => inPlugin(app, 'document.querySelector("#list [data-id]")?.dataset.id'))
+      .toBe('e2e-first')
+
+    await inPlugin(app, 'document.querySelector("#settings").click()')
+    await expect
+      .poll(() => inPlugin(app, 'document.querySelector("#retention")?.textContent'))
+      .toBe('7 天')
+    await expect
+      .poll(() => inPlugin(app, 'document.querySelector("#history-image-usage")?.textContent'))
+      .toMatch(/^\d+(?:\.\d+)? (?:KiB|MiB) \/ 500 MiB$/)
+    expect(
+      await inPlugin(app, 'document.querySelector("#favorite-image-usage")?.textContent')
+    ).toBe('0 B')
+    await inPlugin(app, 'document.querySelector("#clear-history").click()')
+    await inPlugin(
+      app,
+      'document.querySelector("#confirm button[data-confirm=accept], #accept-confirm").click()'
+    )
+    await expect
+      .poll(() =>
+        inPlugin(
+          app,
+          'window.clipboardHistory.invoke("list", {view:"history",type:"all",query:"",offset:0,limit:50}).then(result => result.items?.map(item => item.id))'
+        )
+      )
+      .toEqual(['e2e-first'])
+    await expect
+      .poll(() => inPlugin(app, 'document.querySelector("#history-image-usage")?.textContent'))
+      .toBe('0 B / 500 MiB')
+  } finally {
+    await inPlugin(app, 'window.ztools.outPlugin(true)').catch(() => {})
+    await app.close()
+  }
+})

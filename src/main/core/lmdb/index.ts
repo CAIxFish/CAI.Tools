@@ -170,6 +170,16 @@ export default class LmdbDatabase extends EventEmitter {
   }
 
   /**
+   * 扫描前缀，在清理文件前确认数据库读取完整。
+   * @param prefix 文档前缀。
+   * @returns 查询到的文档，空库时返回空数组。
+   * @throws 数据库读取失败或存在无效文档。
+   */
+  scanDocs(prefix: string): DbDoc[] {
+    return this.syncApi.allDocs(prefix, true)
+  }
+
+  /**
    * 存储附件（同步）
    * @param id 文档 ID
    * @param attachment 附件数据（Buffer 或 Uint8Array）

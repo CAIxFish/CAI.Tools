@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:"
+    />
+    <title>CAI.Tools 剪贴板</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main class="window" aria-label="CAI.Tools 剪贴板">
+      <header class="titlebar">
+        <span class="brand-mark" aria-label="CAI.Tools 剪贴板" title="CAI.Tools 剪贴板">C</span>
+        <div class="searchbar" role="search">
+          <span id="search-icon" aria-hidden="true"></span>
+          <input
+            id="search"
+            aria-label="搜索内容或文件名"
+            placeholder="搜索内容或文件名…"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button
+            id="clear-search"
+            data-action="clear-search"
+            class="text-button"
+            aria-label="清除搜索"
+            hidden
+          >
+            清除
+          </button>
+          <kbd id="search-key">Ctrl K</kbd>
+        </div>
+        <div class="window-actions">
+          <button id="pause" class="status" disabled>
+            <i aria-hidden="true"></i><span>读取状态</span>
+          </button>
+          <button
+            id="settings"
+            class="icon-button"
+            aria-label="剪贴板设置"
+            title="剪贴板设置"
+          ></button>
+        </div>
+      </header>
+      <nav class="navigation" aria-label="记录分组">
+        <div class="tabs">
+          <button data-tab="history" aria-pressed="true">
+            历史 <span id="history-count"></span>
+          </button>
+          <button data-tab="favorites" aria-pressed="false">
+            收藏 <span id="favorite-count"></span>
+          </button>
+        </div>
+        <div class="view-actions">
+          <select id="type-filter" aria-label="内容类型">
+            <option value="all">全部类型</option>
+            <option value="text">文本</option>
+            <option value="image">图片</option>
+            <option value="file">文件</option>
+          </select>
+          <button id="multi-mode" class="text-button" aria-pressed="false">多选</button>
+        </div>
+      </nav>
+      <div id="pause-banner" class="banner" hidden>
+        已暂停记录。现有内容仍可使用。<button id="resume" class="text-button">恢复记录</button>
+      </div>
+      <section class="library" aria-label="剪贴板列表">
+        <div
+          id="list"
+          class="list"
+          role="listbox"
+          aria-label="历史内容"
+          aria-multiselectable="false"
+          tabindex="0"
+        ></div>
+        <div id="list-message" class="empty" hidden></div>
+        <button id="load-more" data-action="load-more" class="load-more text-button" hidden>
+          加载更多
+        </button>
+        <div id="library-note" class="library-note" hidden></div>
+      </section>
+      <section id="dock" aria-label="记录操作" hidden>
+        <div class="actions">
+          <div class="detail-tools">
+            <button data-action="favorite" class="icon-button" aria-label="收藏"></button>
+            <button
+              data-action="delete"
+              class="icon-button"
+              aria-label="删除记录"
+              title="删除记录"
+            ></button>
+          </div>
+          <div class="action-buttons">
+            <button data-action="copy">复制</button>
+            <button data-action="paste" class="primary">
+              <span>粘贴</span><kbd aria-hidden="true">Enter</kbd>
+            </button>
+          </div>
+        </div>
+      </section>
+      <section id="detail" class="detail" aria-label="选中内容预览" hidden></section>
+      <footer class="footer">
+        <span><i class="local-dot" aria-hidden="true"></i>仅保存在此设备</span>
+        <span class="key-help"><kbd>↑ ↓</kbd> 浏览 <kbd>Enter</kbd> 粘贴 <kbd>Esc</kbd> 返回</span>
+      </footer>
+    </main>
+    <dialog id="dialog" aria-labelledby="settings-title">
+      <form id="settings-form">
+        <header>
+          <h2 id="settings-title">剪贴板设置</h2>
+          <button type="button" data-close class="icon-button" aria-label="关闭设置">×</button>
+        </header>
+        <div class="field"><span>普通历史保留</span><strong id="retention"></strong></div>
+        <p class="muted">收藏不受历史保留时间影响。文件记录保存的是原文件位置。</p>
+        <div class="field"><span>普通历史图片</span><strong id="history-image-usage"></strong></div>
+        <div class="field"><span>收藏图片</span><strong id="favorite-image-usage"></strong></div>
+        <p class="muted" id="image-usage-note">收藏图片独立计量。</p>
+        <label class="setting-row"
+          ><span><strong>记录新复制的内容</strong><small>关闭后仍可使用现有历史和收藏</small></span
+          ><input id="record-toggle" type="checkbox"
+        /></label>
+        <div class="danger-area">
+          <strong>清空历史记录</strong>
+          <p class="muted">收藏继续保留，电脑上的源文件不会被删除。</p>
+          <button type="button" id="clear-history" class="danger-button">清空历史…</button>
+        </div>
+        <p id="settings-feedback" role="status" hidden></p>
+        <footer>
+          <button type="button" data-close>取消</button
+          ><button type="submit" class="primary">保存设置</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-message"></p>
+      <footer>
+        <button id="cancel-confirm" autofocus>取消</button
+        ><button id="accept-confirm" class="danger-button">确认</button>
+      </footer>
+    </dialog>
+    <div id="context-menu" class="context-menu" hidden></div>
+    <div id="toast" class="toast" role="status" hidden></div>
+  </body>
+</html>

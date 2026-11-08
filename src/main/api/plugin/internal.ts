@@ -257,7 +257,7 @@ export class InternalPluginAPI {
     ipcMain.handle(
       'internal:db-put',
       /**
-       * 保存宿主设置；宠物配置由专用接口管理，避免过期通用表单覆盖。
+       * 保存宿主设置，保护由专用接口更新的桌宠和剪贴板配置。
        * @param event 当前 IPC 事件。
        * @param key 宿主数据键。
        * @param value 待保存的数据。
@@ -268,7 +268,7 @@ export class InternalPluginAPI {
         if (!requireInternalPlugin(this.pluginManager, event)) {
           throw new PermissionDeniedError('internal:db-put')
         }
-        // 在同一主进程调用内保留最新宠物字段，消除页面先读后写的竞态。
+        // 在同一主进程调用内保留专用设置，避免过期表单覆盖新值。
         if (key === 'settings-general' && value && typeof value === 'object') {
           const current = databaseAPI.dbGet(key)
           // 显示状态只由专用接口保存，旧的通用设置草稿不能覆盖托盘操作。
@@ -280,6 +280,10 @@ export class InternalPluginAPI {
             value = { ...value, desktopPet: current.desktopPet }
           if (current?.desktopCompanionMigration !== undefined)
             value = { ...value, desktopCompanionMigration: current.desktopCompanionMigration }
+          for (const field of ['clipboardHistoryPaused', 'clipboardRetentionDays'] as const) {
+            if (current?.[field] !== undefined) value[field] = current[field]
+            else delete value[field]
+          }
         }
         return databaseAPI.dbPut(key, value)
       }

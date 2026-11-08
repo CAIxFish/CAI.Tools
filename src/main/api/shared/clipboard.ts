@@ -78,25 +78,32 @@ export class ClipboardAPI {
     })
 
     // 写回剪贴板
-    ipcMain.handle('clipboard:write', async (_event, id: string, shouldPaste: boolean = true) => {
-      // 先隐藏窗口
-      windowManager.hideWindow()
-      // 设置窗口激活状态
-      const previousActiveWindow = windowManager.getPreviousActiveWindow()
-      if (previousActiveWindow) {
-        clipboardManager.activateApp(previousActiveWindow)
-      }
-      try {
-        const result = await clipboardManager.writeToClipboard(id)
-        if (shouldPaste) {
-          WindowManager.simulatePaste()
+    ipcMain.handle(
+      'clipboard:write',
+      /**
+       * 兼容旧剪贴板写回接口，仅在内容写入成功后尝试粘贴。
+       * @param _event 剪贴板调用的 IPC 事件。
+       * @param id 待写回的历史记录 ID。
+       * @param shouldPaste 是否请求发送粘贴按键。
+       * @returns 剪贴板写回的结果。
+       */
+      async (_event, id: string, shouldPaste: boolean = true) => {
+        try {
+          const result = await clipboardManager.writeToClipboard(id)
+          if (result && shouldPaste) {
+            // 写回失败时保留窗口，避免将剪贴板旧内容粘到前台应用。
+            windowManager.hideWindow()
+            const previousActiveWindow = windowManager.getPreviousActiveWindow()
+            if (previousActiveWindow) clipboardManager.activateApp(previousActiveWindow)
+            WindowManager.simulatePaste()
+          }
+          return { success: result }
+        } catch (error) {
+          console.error('[Clipboard] 写回剪贴板失败:', error)
+          return { success: false }
         }
-        return { success: result }
-      } catch (error) {
-        console.error('[Clipboard] 写回剪贴板失败:', error)
-        return { success: false }
       }
-    })
+    )
 
     // 直接写入内容并粘贴
     ipcMain.handle(

@@ -22,6 +22,11 @@ describe('internal plugin privilege split', () => {
     expect(isBundledInternalPlugin('ztools-developer-plugin')).toBe(false)
   })
 
+  it('随包内置剪贴板历史并使用专用接口', () => {
+    expect(isBundledInternalPlugin('clipboard-history')).toBe(true)
+    expect(canPluginUseInternalApi('clipboard-history')).toBe(false)
+  })
+
   it('应归一化用户自定义内部 API 授权插件名称', () => {
     expect(
       normalizeCustomInternalApiPluginNames([

@@ -550,7 +550,14 @@ export class SyncApi {
     }
   }
 
-  allDocs(key?: string | string[]): DbDoc[] {
+  /**
+   * 列出文档。用于文件清理的严格读取必须区分空库和不可验证的结果。
+   * @param key 文档前缀或 ID 列表。
+   * @param strict 是否拒绝前缀读取错误及无效文档。
+   * @returns 查询到的文档。
+   * @throws 严格读取时无法确认文档完整性。
+   */
+  allDocs(key?: string | string[], strict = false): DbDoc[] {
     try {
       const results: DbDoc[] = []
       if (Array.isArray(key)) {
@@ -575,6 +582,7 @@ export class SyncApi {
         )) {
           if (!currentKey.startsWith(prefix)) break
           const doc = safeJsonParse(docStr) as DbDoc | null
+          if (strict && doc?._id !== currentKey) throw new Error('Invalid LMDB document')
           const cleaned = this.stripLegacyCloudSyncState(doc)
           if (cleaned) {
             if (cleaned !== doc) this.mainDb.putSync(currentKey, safeJsonStringify(cleaned))
@@ -584,6 +592,7 @@ export class SyncApi {
       }
       return results
     } catch (e: any) {
+      if (strict) throw e
       console.error('[LMDB] allDocs error:', e)
       return []
     }

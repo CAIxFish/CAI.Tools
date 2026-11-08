@@ -5,12 +5,44 @@ import {
   type ElectronApplication,
   type Page
 } from '@playwright/test'
+import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { promisify } from 'node:util'
 
 const root = path.resolve(__dirname, '../..')
 const settingUrl = 'http://127.0.0.1:15177'
+const execFileAsync = promisify(execFile)
+
+/**
+ * 写入与旧独立模式权限一致的测试配置。
+ * @param file 临时配置文件的绝对路径。
+ * @param contents 模拟旧配置的原始字节。
+ * @returns 配置及其权限准备完成的 Promise。
+ * @throws 无法确认 Windows 用户 SID 或设置文件权限时拒绝。
+ */
+async function writePrivateLegacyFixture(file: string, contents: Buffer): Promise<void> {
+  await fs.writeFile(file, contents, { mode: 0o600 })
+  if (process.platform !== 'win32') return
+
+  // 独立模式拒绝继承了宽权限的文件，测试数据也只授权给当前用户。
+  const system32 = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
+  const { stdout } = await execFileAsync(path.join(system32, 'whoami.exe'), [
+    '/user',
+    '/fo',
+    'csv',
+    '/nh'
+  ])
+  const sid = stdout.match(/\bS-1-\d+(?:-\d+)+\b/)?.[0]
+  if (!sid) throw new Error('Cannot identify the Windows test user')
+  await execFileAsync(path.join(system32, 'icacls.exe'), [
+    file,
+    '/inheritance:r',
+    '/grant:r',
+    `*${sid}:F`
+  ])
+}
 
 /**
  * 使用源码和隔离的新旧数据目录启动应用。
@@ -195,6 +227,7 @@ test('桌宠右键菜单仅显示对话和归位，且旧文字聊天面板已�
 test('旧兼容设置页在 CAI 下只读且不泄露旧密钥', /**
  * 验证旧独立 AI 配置保持原样、只读引导与保存请求拒绝。
  * @param fixtures Playwright 测试夹具。
+ * @param testInfo 测试证据输出信息。
  * @returns 验证完成的 Promise。
  */ async ({}, testInfo) => {
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-pet-readonly-'))
@@ -212,7 +245,7 @@ test('旧兼容设置页在 CAI 下只读且不泄露旧密钥', /**
         apiKey: 'e2e-legacy-secret'
       })
     )
-    await fs.writeFile(legacyFile, legacyBytes)
+    await writePrivateLegacyFixture(legacyFile, legacyBytes)
     app = await launch(dataRoot)
     const main = await pageFor(app, 'index.html')
     await main.locator('.search-input').fill('通用设置')

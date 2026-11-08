@@ -187,7 +187,6 @@ const localAppSearch = ref(true)
 const recentRows = ref(2)
 const pinnedRows = ref(2)
 const searchMode = ref<'aggregate' | 'list'>('aggregate')
-const clipboardRetentionDays = ref(180)
 
 const availableAutoBackToSearchOptions = computed(() =>
   hideMainWindowOnPluginEsc.value
@@ -589,33 +588,6 @@ async function resetWindowDefaultHeight(): Promise<void> {
     console.log('插件默认高度已重置')
   } catch (error) {
     console.error('重置插件默认高度失败:', error)
-  }
-}
-
-// 处理剪贴板历史保存天数变化
-async function handleClipboardRetentionDaysChange(): Promise<void> {
-  try {
-    if (!clipboardRetentionDays.value || clipboardRetentionDays.value < 1) {
-      clipboardRetentionDays.value = 180
-    }
-    await saveSettings()
-    // 通知主进程更新剪贴板配置
-    await window.ztools.internal.updateClipboardConfig({
-      retentionDays: clipboardRetentionDays.value
-    })
-    console.log('剪贴板历史保存天数已更新:', clipboardRetentionDays.value)
-  } catch (error) {
-    console.error('保存剪贴板历史保存天数失败:', error)
-  }
-}
-
-// 重置剪贴板历史保存天数
-async function resetClipboardRetentionDays(): Promise<void> {
-  try {
-    clipboardRetentionDays.value = 180
-    await handleClipboardRetentionDaysChange()
-  } catch (error) {
-    console.error('重置剪贴板历史保存天数失败:', error)
   }
 }
 
@@ -1586,7 +1558,6 @@ async function saveSettings(): Promise<void> {
       customInternalApiPluginNames: [...customInternalApiPluginNames.value],
       proxyEnabled: proxyEnabled.value,
       proxyUrl: proxyUrl.value,
-      clipboardRetentionDays: clipboardRetentionDays.value,
       terminal: terminal.value,
       terminalCustomCommand: terminalCustomCommand.value
     })
@@ -2299,28 +2270,8 @@ onUnmounted(() => {
 
       <div class="setting-item">
         <div class="setting-label">
-          <span>剪贴板历史保存天数</span>
-          <span class="setting-desc">剪贴板历史记录的保留时长（天）</span>
-        </div>
-        <div class="setting-control">
-          <input
-            v-model.number="clipboardRetentionDays"
-            type="number"
-            class="input"
-            placeholder="180"
-            min="1"
-            max="3650"
-            @blur="handleClipboardRetentionDaysChange"
-            @keyup.enter="handleClipboardRetentionDaysChange"
-          />
-          <button
-            v-if="clipboardRetentionDays !== 180"
-            class="btn btn-icon"
-            title="重置"
-            @click="resetClipboardRetentionDays"
-          >
-            <div class="i-z-refresh font-size-20px" />
-          </button>
+          <span>剪贴板历史保留</span>
+          <span class="setting-desc">普通记录从复制起保留 7 天，收藏长期保留</span>
         </div>
       </div>
     </div>
