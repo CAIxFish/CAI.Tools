@@ -25,7 +25,7 @@ export async function patchedFixture() {
     (record: { snapshotPath: string }) =>
       record.snapshotPath.startsWith('src/') ||
       record.snapshotPath === 'assets/config.jsonc' ||
-      record.snapshotPath === 'runtime/electron-helper/preload.js'
+      record.snapshotPath.startsWith('runtime/electron-helper/')
   )
   for (const record of files) {
     const file = record.snapshotPath ?? record.file
