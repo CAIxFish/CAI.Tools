@@ -75,12 +75,16 @@ export async function buildRuntime(vendor, output, lock) {
     "export { registerSpeechProvider, listSpeechProviders } from './src/host/voice/speech-registry.ts'",
     "export { registerVoiceProvider, listVoiceProviders } from './src/host/voice/registry.ts'"
   ].join('\n')
-  await build({
+  const upstreamElectronDownloads = ['@electron/get', '@electron-internal/extract-zip']
+  const host = await build({
     stdin: { contents: entry, resolveDir: vendor, sourcefile: 'cai-entry.ts', loader: 'ts' },
     bundle: true,
     format: 'esm',
     platform: 'node',
     target: 'es2022',
+    // 配置重载始终走 CAI 的进程内窗口重建，外部环境不能切换此模式。
+    define: { 'process.env.DSH_PET_IN_PROCESS': '"1"' },
+    metafile: true,
     outfile: join(output, 'lib/host.mjs'),
     alias: {
       ...dependencies,
@@ -88,12 +92,20 @@ export async function buildRuntime(vendor, output, lock) {
       '@deepseek-ai/dsh-credentials': shim('dsh-credentials'),
       '@deepseek-ai/dsh-llm': shim('dsh-llm')
     },
-    external: ['electron', '@electron/get', '@electron-internal/extract-zip'],
+    external: ['electron', ...upstreamElectronDownloads],
     // Bundled CommonJS libraries may still need Node builtins at runtime.
     banner: {
       js: "import { createRequire as __caiCreateRequire } from 'node:module'; const require = __caiCreateRequire(import.meta.url);"
     }
   })
+  // 下载包仅供打包器解析原始源码。上游改动若让它们进入成品，则中止发布。
+  for (const artifact of Object.values(host.metafile.outputs)) {
+    for (const dependency of artifact.imports) {
+      if (upstreamElectronDownloads.includes(dependency.path)) {
+        throw new Error(`CAI desktop pet must not import ${dependency.path}`)
+      }
+    }
+  }
   await build({
     entryPoints: [join(vendor, 'src/shared/index.ts')],
     bundle: true,

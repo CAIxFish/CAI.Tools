@@ -142,8 +142,8 @@ async function enablePet(app: ElectronApplication): Promise<Page> {
   return pet
 }
 
-test('完整桌宠菜单保留日常入口且旧文字聊天面板已移除', /**
- * 在当前视频桌宠上验证右键菜单仍可用，并确认旧聊天入口、IPC 与窗口均已移除。
+test('桌宠右键菜单仅显示对话和归位，且旧文字聊天面板已移除', /**
+ * 验证当前视频桌宠的右键菜单及旧聊天入口清理。
  * @param fixtures Playwright 测试夹具。
  * @param testInfo 截图上下文。
  * @returns 验证完成的 Promise。
@@ -153,14 +153,12 @@ test('完整桌宠菜单保留日常入口且旧文字聊天面板已移除', /*
   try {
     app = await launch(dataRoot)
     const pet = await enablePet(app)
-    // 真实右键打开当前运行时自绘菜单，验证日常入口仍在。
+    // 等待自绘菜单显示，按顺序验证全部菜单项。
     await pet.locator('.pet-hit').dispatchEvent('contextmenu', { clientX: 240, clientY: 240 })
-    await expect(pet.getByText('待办事项', { exact: true })).toBeVisible()
-    const menuText = await pet.locator('body').innerText()
-    for (const label of ['和小屁豚聊聊', '摸摸头', '喂点心']) {
-      expect(menuText).not.toContain(label)
-    }
-    await pet.screenshot({ path: testInfo.outputPath('pet-menu-without-chat-panel.png') })
+    const menu = pet.locator('.dsh-pet-menu')
+    await expect(menu.locator('.dsh-pet-menu-column')).toBeVisible()
+    await expect(menu.locator('.dsh-pet-menu-label')).toHaveText(['对话', '回到初始位置'])
+    await pet.screenshot({ path: testInfo.outputPath('pet-context-menu.png') })
     const removed = await app.evaluate(
       /**
        * 完整桌宠已启动后，确认不存在旧聊天 IPC 与聊天窗口。

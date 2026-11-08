@@ -8,6 +8,7 @@ import {
   decodeUnicode,
   encodeUnicode,
   joinText,
+  extractMatches,
   replaceText,
   organizeLines
 } from '../../internal-plugins/string-tools/public/transforms.mjs'
@@ -245,6 +246,30 @@ describe('line sorting and filtering', () => {
   })
 })
 
+describe('extract matches', () => {
+  it('returns full matches in source order without deduplicating or trimming', () => {
+    expect(extractMatches(' ID-01\r\n ID-02\n ID-01', { pattern: ' ID-\\d+' })).toEqual({
+      output: ' ID-01\n ID-02\n ID-01',
+      count: 3
+    })
+  })
+
+  it('extracts the first capture and skips absent or empty values', () => {
+    expect(extractMatches('id=01 id= id=02', { pattern: 'id=(\\d+)?', capture: true })).toEqual({
+      output: '01\n02',
+      count: 2
+    })
+    expect(extractMatches('11', { pattern: '(?=(1))', capture: true }).output).toBe('1\n1')
+    expect(extractMatches('x', { pattern: '^' })).toEqual({ output: '', count: 0 })
+  })
+
+  it('distinguishes no matches and unconfigured steps from invalid patterns', () => {
+    expect(extractMatches('x', { pattern: '\\d+' })).toEqual({ output: '', count: 0 })
+    expect(extractMatches('x', { pattern: '' })).toEqual({ output: '', count: 0 })
+    expect(() => extractMatches('x', { pattern: '[' })).toThrow('正则表达式无效')
+  })
+})
+
 describe('bundled assets', () => {
   it('ships entry point, preload, icon, and offline resources in public', () => {
     const root = path.resolve('internal-plugins/string-tools/public')
@@ -258,6 +283,7 @@ describe('bundled assets', () => {
       'transforms.mjs',
       'replace-worker.mjs',
       'codecs.mjs',
+      'jsonDocument.mjs',
       'flowModel.mjs',
       'flowStorage.mjs',
       'style.css'
@@ -272,12 +298,15 @@ describe('bundled assets', () => {
       'lines',
       'join',
       'replace',
+      'extract',
       'url',
       'url-encode',
       'base64',
       'base64-encode',
       'json',
-      'json-encode'
+      'json-encode',
+      'json-format',
+      'json-compact'
     ])
     expect(readFileSync(path.join(root, 'index.html'), 'utf8')).toContain("connect-src 'none'")
   })

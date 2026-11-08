@@ -19,6 +19,7 @@ import {
 } from './flowModel.mjs'
 import { createFlowStorage } from './flowStorage.mjs'
 import { convertUrl, convertBase64, convertJsonString } from './codecs.mjs'
+import { formatJsonDocument } from './jsonDocument.mjs'
 
 const source = document.querySelector('#source')
 const output = document.querySelector('#output')
@@ -26,9 +27,16 @@ const modal = document.querySelector('#modal')
 const tools = FLOW_TOOLS
 const storage = createFlowStorage(window.ztools)
 const lastOptions = {}
+const extractExamples = {
+  ticket: { pattern: String.raw`\b[A-Z][A-Z0-9]*-\d+\b`, capture: false },
+  email: { pattern: String.raw`[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}`, capture: false },
+  order: { pattern: String.raw`\border_id=(\d+)\b`, capture: true }
+}
 let persistenceError = ''
 let syncError = ''
 let initialized = false
+let clipboardSource = null
+let sourceError = ''
 let draftName = ''
 let generation = 0
 let cancelWorker = null
@@ -94,6 +102,8 @@ function stepName(step) {
     return step.options.mode === 'decode' ? 'Unicode 解码' : 'Unicode 编码'
   if (step.tool === 'join') return step.options.separator === ',' ? '拼接 · 逗号' : '自定义拼接'
   if (step.tool === 'lines') return step.options.unique ? '行整理 · 去重' : '行整理'
+  if (step.tool === 'json-format')
+    return step.options.mode === 'compact' ? 'JSON 压缩' : 'JSON 格式化'
   if (['url', 'base64', 'json'].includes(step.tool))
     return `${tools[step.tool].name} · ${step.options.mode === 'encode' ? '编码' : '解码'}`
   return tools[step.tool].name
@@ -269,6 +279,16 @@ function renderOptions() {
       textField('search', '查找', options) +
       textField('replacement', '替换为', options) +
       `<details class="advanced"><summary>高级设置</summary><div class="advanced-fields">${checkbox('regex', '正则表达式', options)}${checkbox('all', '替换全部', options)}${checkbox('ignoreCase', '忽略大小写', options)}${checkbox('multiline', '多行锚点', options)}</div></details>`
+  if (step.tool === 'extract')
+    html =
+      textField('pattern', '正则表达式', options) +
+      checkbox('capture', '只输出第一个捕获组', options) +
+      selectField(
+        'extract-example',
+        '填入示例',
+        { '': '选择示例…', ticket: '工单号', email: '邮箱', order: 'order_id 的值' },
+        {}
+      )
   if (['url', 'base64', 'json'].includes(step.tool))
     html =
       segments(
@@ -278,6 +298,8 @@ function renderOptions() {
           : { decode: '解码 → 文本', encode: '文本 → 编码' },
         options
       ) + (step.tool === 'url' ? checkbox('plusAsSpace', '解码时将 + 作为空格', options) : '')
+  if (step.tool === 'json-format')
+    html = segments('mode', { format: '格式化', compact: '压缩' }, options)
   document.querySelector('#options').innerHTML = html
 }
 
@@ -294,27 +316,28 @@ function refresh(optionsChanged = true) {
 }
 
 /**
- * 执行可终止的正则替换，避免处理界面被表达式阻塞。
+ * 执行可终止的正则操作，避免处理界面被表达式阻塞。
+ * @param {string} tool 正则工具标识。
  * @param {string} text 当前步骤输入。
- * @param {object} options 当前替换配置。
- * @returns {Promise<string>} 替换结果。
+ * @param {object} options 当前步骤配置。
+ * @returns {Promise<{output: string, count?: number}>} 正则处理结果。
  */
-function regexReplace(text, options) {
+function runRegex(tool, text, options) {
   // 将正则工作隔离到可终止线程，并为每一步单独计时。
-  return new Promise(executeReplacement)
+  return new Promise(executeRegex)
   /**
    * 建立一次隔离工作线程及超时清理。
    * @param {Function} resolve 成功回调。
    * @param {Function} reject 失败回调。
    * @returns {void} 无返回值。
    */
-  function executeReplacement(resolve, reject) {
+  function executeRegex(resolve, reject) {
     const worker = new Worker(new URL('./replace-worker.mjs', import.meta.url), { type: 'module' })
     const timer = setTimeout(timeout, 1000)
     cancelWorker = cancel
     worker.onmessage = receive
     worker.onerror = workerFailed
-    worker.postMessage({ text, options })
+    worker.postMessage({ tool, text, options })
     /**
      * 清理本次线程与计时器。
      * @returns {void} 无返回值。
@@ -332,7 +355,7 @@ function regexReplace(text, options) {
     function receive(event) {
       cleanup()
       if (event.data.error) reject(new Error(event.data.error))
-      else resolve(event.data.output)
+      else resolve(event.data.result)
     }
     /**
      * 报告超时并结束当前任务。
@@ -395,12 +418,30 @@ async function executeStep(text, step) {
   if (step.tool === 'url') return { output: convertUrl(text, options) }
   if (step.tool === 'base64') return { output: convertBase64(text, options) }
   if (step.tool === 'json') return { output: convertJsonString(text, options) }
-  return {
-    output:
-      options.regex && options.search
-        ? await regexReplace(text, options)
-        : replaceText(text, options)
+  if (step.tool === 'json-format') return { output: formatJsonDocument(text, options) }
+  if (step.tool === 'extract') {
+    if (!options.pattern) return { output: '', detail: '请填写正则表达式' }
+    const result = await runRegex('extract', text, options)
+    return {
+      output: result.output,
+      detail: result.count ? `提取 ${result.count} 条` : '提取 0 条 · 未找到匹配'
+    }
   }
+  if (options.regex && options.search) return runRegex('replace', text, options)
+  return { output: replaceText(text, options) }
+}
+
+/**
+ * 设置编辑区和原文来源，保留剪贴板中会被 textarea 规范化的换行。
+ * @param {string} text 当前原文。
+ * @param {{fromClipboard?: boolean, sourceError?: string}} origin 原文来源和读取错误。
+ * @returns {void} 无返回值。
+ */
+function setSource(text, origin = {}) {
+  const { fromClipboard = false, sourceError: error = '' } = origin
+  clipboardSource = fromClipboard ? text : null
+  sourceError = error
+  source.value = text
 }
 
 /**
@@ -412,20 +453,36 @@ async function preview() {
   const current = ++generation
   cancelWorker?.()
   const snapshot = clone(chain)
-  let text = source.value
+  let text = clipboardSource ?? source.value
   const nextStages = []
   const warnings = []
+  const extractions = []
   failedIndex = -1
   output.value = ''
   document.querySelector('#copy').disabled = true
   document.querySelector('#use-output').disabled = true
   document.querySelector('#result-state').textContent = '处理中'
   document.querySelector('#result-state').className = 'result-state'
+  document.querySelector('#source-note').textContent =
+    clipboardSource === null ? '原文始终保留' : '来自剪贴板'
   document.querySelector('#source-count').textContent =
     `${Array.from(text).length} 字符 · ${text ? text.split(/\r\n|[\r\n]/).length : 0} 行`
   document.querySelector('#output-count').textContent = '正在从原文重新处理…'
   document.querySelector('#status').dataset.kind = ''
   document.querySelector('#status').textContent = '正在从原文执行处理流…'
+  // 剪贴板没有可用原文时停止执行，旧结果和中间值也必须撤回。
+  if (sourceError) {
+    stages = []
+    document.querySelector('#result-state').textContent = '原文不可用'
+    document.querySelector('#result-state').className = 'result-state error'
+    document.querySelector('#output-count').textContent = ''
+    document.querySelector('#run-summary').textContent = ''
+    document.querySelector('#status').textContent = sourceError
+    document.querySelector('#status').dataset.kind = 'error'
+    renderChrome()
+    renderIntermediate()
+    return
+  }
   for (let index = 0; index < snapshot.length; index += 1) {
     const input = text
     try {
@@ -440,6 +497,10 @@ async function preview() {
         warning: result.warning
       })
       if (result.warning) warnings.push(`第 ${index + 1} 步：${result.warning}`)
+      if (snapshot[index].tool === 'extract')
+        extractions.push(
+          snapshot.length === 1 ? result.detail : `第 ${index + 1} 步：${result.detail}`
+        )
     } catch (error) {
       if (current !== generation) return
       // 某步失败后不继续发布后续结果，也不回退到上一次输出。
@@ -470,7 +531,7 @@ async function preview() {
   document.querySelector('#run-summary').textContent =
     `${snapshot.length} / ${snapshot.length} 步完成`
   document.querySelector('#status').textContent =
-    warnings.join('；') || '所有步骤已完成。原文保留，结果由你决定何时复制。'
+    [...extractions, ...warnings].join('；') || '所有步骤已完成。原文保留，结果由你决定何时复制。'
   document.querySelector('#status').dataset.kind = warnings.length ? 'warning' : ''
   renderChrome()
   renderIntermediate()
@@ -542,7 +603,7 @@ function applyTransition() {
     baseSnapshot = JSON.stringify(chain)
   }
   // 进入参数只在切换获确认后发布，取消时原文保持原样。
-  if (typeof target.text === 'string') source.value = target.text
+  if (typeof target.text === 'string') setSource(target.text, target)
   selected = 0
   document.querySelector('#tool-menu').hidden = true
   document.querySelector('[data-action="toggle-add"]').setAttribute('aria-expanded', 'false')
@@ -635,7 +696,7 @@ function saveCurrent() {
 function openManage() {
   modalMode = 'manage'
   let html =
-    '<p class="modal-description">保存后可在主搜索输入下方指令，打开处理流并预览。原文及结果不会保存。</p><div class="manage-list">'
+    '<p class="modal-description">在主搜索执行下方指令，直接预览当前剪贴板文本。原文及结果不会保存。</p><div class="manage-list">'
   for (let index = 0; index < favorites.length; index += 1) {
     const preset = favorites[index]
     const id = escapeHtml(preset.id)
@@ -651,16 +712,39 @@ function openManage() {
 }
 
 /**
- * 使用宿主剪贴板读写，任何失败均保留当前原文。
+ * 读取宿主剪贴板纯文本。
+ * @returns {string} 当前剪贴板文本。
+ * @throws {Error} 剪贴板服务未就绪或读取失败。
+ */
+function readClipboardText() {
+  if (!window.stringTools?.readClipboard) throw new Error('剪贴板服务未就绪')
+  return window.stringTools.readClipboard()
+}
+
+/**
+ * 取得显式处理指令的原文快照，并把无文本或读取失败作为可恢复状态。
+ * @returns {{text: string, fromClipboard?: boolean, sourceError?: string}} 本次原文或读取提示。
+ */
+function snapshotClipboardInput() {
+  // 在未保存规则确认前读取，避免等待期间剪贴板变化影响本次输入。
+  try {
+    const text = readClipboardText()
+    if (text) return { text, fromClipboard: true }
+    return { text: '', sourceError: '剪贴板没有可用文本，请复制文本后重试，或直接输入原文。' }
+  } catch (cause) {
+    return { text: '', sourceError: `读取剪贴板失败：${cause.message}。请重试或直接输入原文。` }
+  }
+}
+
+/**
+ * 使用宿主剪贴板读写，手动读取失败时保留当前原文。
  * @param {string} action paste 或 copy。
  * @returns {Promise<void>} 操作完成的 Promise。
  */
 async function clipboardAction(action) {
   try {
     if (action === 'paste') {
-      if (!window.stringTools?.readClipboard) throw new Error('剪贴板服务未就绪')
-      const text = window.stringTools.readClipboard()
-      source.value = text
+      setSource(readClipboardText(), { fromClipboard: true })
       void preview()
     } else {
       if (document.querySelector('#copy').disabled) return
@@ -680,6 +764,9 @@ async function clipboardAction(action) {
 function handleInput(event) {
   const target = event.target
   if (target === source) {
+    // 用户开始编辑后，以编辑器中的内容作为原文。
+    clipboardSource = null
+    sourceError = ''
     void preview()
     return
   }
@@ -695,6 +782,15 @@ function handleInput(event) {
  */
 function handleChange(event) {
   const target = event.target
+  if (target.dataset.option === 'extract-example') {
+    const example = extractExamples[target.value]
+    if (!example) return
+    // 只应用示例的规则，保留用户当前原文并聚焦到可继续编辑的表达式。
+    Object.assign(chain[selected].options, example)
+    refresh()
+    document.querySelector('[data-option="pattern"]').focus()
+    return
+  }
   if (target.id === 'tool-select') {
     if (chain.length === 1) {
       // 单步选工具是切换工作场景，先恢复选择框并复用未保存保护。
@@ -843,7 +939,7 @@ function handleClick(event) {
     return
   }
   if (action === 'clear') {
-    source.value = ''
+    setSource('')
     void preview()
     return
   }
@@ -852,7 +948,7 @@ function handleClick(event) {
     return
   }
   if (action === 'use-output') {
-    source.value = output.value
+    setSource(output.value)
     void preview()
     toast('已将结果放入原文，并按当前处理链重新预览')
     return
@@ -1043,23 +1139,13 @@ function persistFavorites(next) {
 }
 
 /**
- * 解析宿主入口，切换规则与上下文原文必须一起经过未保存保护。
+ * 解析宿主入口，将本次原文和规则一起交给未保存保护。
  * @param {{code?: string, type?: string, payload?: unknown}} action 宿主进入动作。
  * @returns {void} 无返回值。
  */
 function handlePluginEnter(action = {}) {
   retryFeatureSync()
-  let text
-  const context = ['over', 'regex'].includes(action.type) && typeof action.payload === 'string'
-  if (context) text = action.payload
-  else if (!initialized) {
-    try {
-      if (!window.stringTools?.readClipboard) throw new Error('剪贴板服务未就绪')
-      text = window.stringTools.readClipboard()
-    } catch (error) {
-      reportNotice(`读取剪贴板失败：${error.message}`)
-    }
-  }
+  const firstEntry = !initialized
   initialized = true
   const code = action.code || ''
   if (code.startsWith(FLOW_FEATURE_PREFIX)) {
@@ -1070,8 +1156,29 @@ function handlePluginEnter(action = {}) {
       reportNotice('处理流已删除或不可用，请重新选择常用项')
       return
     }
-    requestTransition({ kind: 'preset', id, text })
+    requestTransition({ kind: 'preset', id, ...snapshotClipboardInput() })
     return
+  }
+  if (code === 'json-format' || code === 'json-compact') {
+    requestTransition({
+      kind: 'static',
+      tool: 'json-format',
+      direction: code === 'json-compact' ? 'compact' : 'format',
+      ...snapshotClipboardInput()
+    })
+    return
+  }
+  let text
+  let fromClipboard = false
+  const context = ['over', 'regex'].includes(action.type) && typeof action.payload === 'string'
+  if (context) text = action.payload
+  else if (firstEntry) {
+    try {
+      text = readClipboardText()
+      fromClipboard = Boolean(text)
+    } catch (error) {
+      reportNotice(`读取剪贴板失败：${error.message}`)
+    }
   }
   const tool = code.endsWith('-encode') ? code.slice(0, -7) : code
   if (Object.hasOwn(tools, tool)) {
@@ -1080,9 +1187,9 @@ function handlePluginEnter(action = {}) {
         ? 'encode'
         : 'decode'
       : undefined
-    requestTransition({ kind: 'static', tool, direction, text })
+    requestTransition({ kind: 'static', tool, direction, text, fromClipboard })
   } else if (!code) {
-    if (typeof text === 'string') source.value = text
+    if (typeof text === 'string') setSource(text, { fromClipboard })
     void preview()
   } else if (code) reportNotice('此字符串工具入口不可用，请重新选择')
 }

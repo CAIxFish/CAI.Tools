@@ -5575,8 +5575,8 @@
     {
       "file": "patches/dsh-pet/PATCHES.md",
       "artifactName": "PATCHES.md",
-      "sha256": "2af7624bd6cb64566d9dad47dea214d4c45a4031c0ae46741a10444e68a2ba89",
-      "bytes": 4741
+      "sha256": "ba4a08014c932239b1e12676ce5363ace4f037570eadb4952347fcf84da6a538",
+      "bytes": 5215
     },
     {
       "file": "patches/dsh-pet/provenance.json",
@@ -5640,6 +5640,21 @@
       "file": "patches/dsh-pet/0011-auto-sleep-ownership.patch",
       "sha256": "4a93a958b917494b442538e0cc694d55bf8c1829ac3edbbf99b3bb195346aaad",
       "bytes": 8660
+    },
+    {
+      "file": "patches/dsh-pet/0012-hide-legacy-settings-entry.patch",
+      "sha256": "07b168f6752bd946284ba7d3582585c8e8d79548254021c23286cd726001f547",
+      "bytes": 6108
+    },
+    {
+      "file": "patches/dsh-pet/0013-cai-owned-desktop-runtime.patch",
+      "sha256": "601a973646fdb4ccd7c570e4ed72e446ad117f63aa8a20cdab1867371af80454",
+      "bytes": 13268
+    },
+    {
+      "file": "patches/dsh-pet/0014-simplify-desktop-context-menu.patch",
+      "sha256": "b63186424a60548f1ac6518c223a1fba9dad294a2c47d8d9575a896983539641",
+      "bytes": 5787
     }
   ],
   "patchedFiles": [
@@ -5747,6 +5762,31 @@
       "file": "src/host/sleep.ts",
       "bytes": 11766,
       "sha256": "3b21c659e2b3dc787a3775b04d07c8b8b3ae0ef14707e19f5ba3c4c2e6af3ec8"
+    },
+    {
+      "file": "runtime/electron-helper/constants.js",
+      "bytes": 8931,
+      "sha256": "5b0d1e5cb74d579f96d254db79467686fc46557392906f1795a7b83ad8fdc03b"
+    },
+    {
+      "file": "runtime/electron-helper/sprite/menu.js",
+      "bytes": 17863,
+      "sha256": "65887991d1ddc5ece160884cb844d250fc07f4ac5a384909fb5b3cc9eaf0876e"
+    },
+    {
+      "file": "runtime/electron-helper/sprite.js",
+      "bytes": 15034,
+      "sha256": "faa5610fe4e6fe806ec1e63cc0b799d50521449909914e484413c4b2a1f5cfc3"
+    },
+    {
+      "file": "runtime/electron-helper/main/ipc.js",
+      "bytes": 11576,
+      "sha256": "c55616f471f60e4bf39bd68f8cedd31dc4126a310f25af2821fcefcff5797279"
+    },
+    {
+      "file": "src/host/plugin/desktop/spawn.ts",
+      "bytes": 1700,
+      "sha256": "d7c56bd261c0623f01ff01b6673599218adbda2738302141cfdb4f19b9a45df0"
     }
   ]
 }

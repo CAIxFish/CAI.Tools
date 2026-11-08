@@ -158,10 +158,9 @@ async function start(options) {
   const helperDir = join(root, 'runtime', 'electron-helper')
   const upstream = await import(pathToFileURL(join(root, 'lib', 'host.mjs')).href)
   // 只改本模块使用的环境变量，不接触 DSH_HOME 或应用级身份与 Chromium 开关。
-  const names = ['CAI_DESKTOP_PET_HOME', 'DSH_PET_IN_PROCESS', 'DSH_PET_CONFIG_URL', 'DSH_PET_PETS']
+  const names = ['CAI_DESKTOP_PET_HOME', 'DSH_PET_CONFIG_URL', 'DSH_PET_PETS']
   const previous = new Map(names.map((name) => [name, process.env[name]]))
   process.env.CAI_DESKTOP_PET_HOME = options.home
-  process.env.DSH_PET_IN_PROCESS = '1'
   const logger = console
   const security = upstream.createRequestSecurity()
   const imageRoot = join(options.home, 'dsh-pet', 'images')
@@ -254,7 +253,7 @@ async function start(options) {
     process.env.DSH_PET_PETS = JSON.stringify(pets)
   }
   /**
-   * 只在本模块设置页承载完整配置，不将访问令牌交给外部网站。
+   * 供宿主内部打开只读兼容页，访问令牌仅在本模块窗口内使用。
    * @returns {void} 无返回值。
    */
   const openSettings = () => {
@@ -504,7 +503,7 @@ async function start(options) {
       ai,
       log: (line) => console.info(line),
       status: () => ({ name: 'CAI desktop pet', ready: !stopped }),
-      landingPage: () => '<a href="/standalone-ai/">蓝色大肥鱼设置</a>'
+      landingPage: () => '<p>CAI.Tools 桌面伙伴</p>'
     })
     const origin = `http://127.0.0.1:${server.port}`
     process.env.DSH_PET_CONFIG_URL = `${origin}/dsh-pet-7340/config`
@@ -548,6 +547,8 @@ async function start(options) {
       forcedScale: 0,
       primaryScale: 1
     }
+    // CAI 的伙伴配置通过宿主设置管理，禁用上游菜单及其打开动作。
+    const openTarget = 'hidden'
     windows = createWindows({
       BrowserWindow: PetWindow,
       screen,
@@ -555,7 +556,7 @@ async function start(options) {
       dpi,
       helperDir,
       isBridge: false,
-      openTarget: 'standalone',
+      openTarget,
       platform: trayPlatform(process.platform),
       shouldReassertTopmost,
       topmostLevel,
@@ -613,8 +614,8 @@ async function start(options) {
     registerIpc({
       ipcMain: guardedIpc,
       petWindows: windows,
-      shell: { ...shell, openExternal: async () => openSettings() },
-      openTarget: 'standalone',
+      shell,
+      openTarget,
       petRoute: '/dsh-pet-7340'
     })
     // CAI: 待办成功落盘后，同一快照同时推给兼容面板窗口和宿主 IPC 订阅方。

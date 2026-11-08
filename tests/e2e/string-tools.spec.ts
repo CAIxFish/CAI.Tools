@@ -399,6 +399,59 @@ test('统一工作台支持现有转换和新增编解码，错误不发布旧�
   }
 })
 
+test('JSON 搜索入口校验本次剪贴板并可与反转义组成处理流', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-json-document-'))
+  let app: ElectronApplication | null = null
+  try {
+    app = await launch(root)
+    await openCommand(app, '字符串处理', false)
+    const compact = String.raw`{"id":9007199254740993,"id":"\u0061\/"}`
+    const formatted = '{\n  "id": 9007199254740993,\n  "id": "\\u0061\\/"\n}'
+    // 使用受控剪贴板验证宿主搜索入口，避免覆盖用户桌面剪贴板。
+    await inPlugin(
+      app,
+      `(() => { globalThis.testJsonClipboard = ${JSON.stringify(compact)}; window.stringTools.readClipboard = () => globalThis.testJsonClipboard })()`
+    )
+    await openCommand(app, 'JSON 格式化')
+    await outputIs(app, formatted)
+    expect(await inPlugin(app, 'document.querySelector("#source-note").textContent')).toBe(
+      '来自剪贴板'
+    )
+    await capture(app, test.info(), 'string-tools-json-format')
+
+    const invalid = '{\r\n  "id": 1,\r\n}'
+    await enterText(app, invalid.replaceAll('\r\n', '\n'))
+    await expect
+      .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
+      .toContain('第 3 行，第 1 列')
+    await outputIs(app, '')
+    expect(await inPlugin(app, 'document.querySelector("#copy").disabled')).toBe(true)
+
+    // 同一个缓存工作台用新剪贴板内容重入，并明确切换成压缩模式。
+    await inPlugin(app, `globalThis.testJsonClipboard = ${JSON.stringify(formatted)}`)
+    await openCommand(app, 'JSON 压缩')
+    await outputIs(app, compact)
+    await selectTool(app, 'json')
+    await enterText(app, JSON.stringify(compact))
+    await outputIs(app, compact)
+    await inPlugin(
+      app,
+      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=json-format]").click()'
+    )
+    await outputIs(app, formatted)
+    await saveFlow(app, '格式化转义 JSON')
+    await inPlugin(app, `globalThis.testJsonClipboard = ${JSON.stringify(JSON.stringify(compact))}`)
+    await openCommand(app, '字符串流 格式化转义 JSON')
+    await expect
+      .poll(() => inPlugin(app!, 'document.querySelector("#source-note").textContent'))
+      .toBe('来自剪贴板')
+    await outputIs(app, formatted)
+  } finally {
+    await closeApp(app)
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+})
+
 test('常用流支持跨步骤、复制编辑、动态指令和实例重启恢复', async ({}, info) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-flows-'))
   let app: ElectronApplication | null = null
@@ -415,9 +468,49 @@ test('常用流支持跨步骤、复制编辑、动态指令和实例重启恢�
     await saveFlow(app, '编号整理')
     expect(await inPlugin(app, 'document.querySelectorAll("#favorites button").length')).toBe(4)
     await capture(app, info, 'string-tools-flow')
+
+    // 固定剪贴板接口输入，覆盖真实宿主指令和缓存重入，不依赖桌面剪贴板权限。
+    await inPlugin(
+      app,
+      '(() => { globalThis.testFlowClipboard = " C\\r\\nc\\r\\nD "; window.stringTools.readClipboard = () => { if (testFlowClipboard === null) throw new Error("测试读取失败"); return testFlowClipboard } })()'
+    )
     await openCommand(app, '字符串流 编号整理')
-    await outputIs(app, 'a,b')
+    await outputIs(app, 'c,d')
     expect(await inPlugin(app, 'document.querySelectorAll("#steps [role=tab]").length')).toBe(3)
+    expect(await inPlugin(app, 'document.querySelector("#source").value')).toBe(' C\nc\nD ')
+    expect(await inPlugin(app, 'document.querySelector("#source-note").textContent')).toBe(
+      '来自剪贴板'
+    )
+    expect(await inPlugin(app, 'document.querySelector("#source-note").checkVisibility()')).toBe(
+      true
+    )
+
+    await setOptions(app, { mode: 'upper' })
+    await inPlugin(app, 'globalThis.testFlowClipboard = " E\\nF "')
+    await openCommand(app, '字符串流 编号整理')
+    await expect.poll(() => inPlugin(app!, 'document.querySelector("#modal").open')).toBe(true)
+    await inPlugin(app, 'globalThis.testFlowClipboard = "G"')
+    await inPlugin(app, 'document.querySelector("[data-action=guard-discard]").click()')
+    await outputIs(app, 'e,f')
+    expect(await inPlugin(app, 'document.querySelector("#source").value')).toBe(' E\nF ')
+
+    for (const [value, message] of [
+      ['', '剪贴板没有可用文本'],
+      [null, '读取剪贴板失败']
+    ] as const) {
+      await inPlugin(app, `globalThis.testFlowClipboard = ${JSON.stringify(value)}`)
+      await openCommand(app, '字符串流 编号整理')
+      await expect
+        .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
+        .toContain(message)
+      await outputIs(app, '')
+      expect(await inPlugin(app, 'document.querySelector("#copy").disabled')).toBe(true)
+    }
+    await enterText(app, 'A\na\nB')
+    await openCommand(app, '字符串处理')
+    await expect
+      .poll(() => inPlugin(app!, 'document.querySelector("#tool-select").value'))
+      .toBe('sql')
     expect(await inPlugin(app, 'document.querySelector("#source").value')).toBe('A\na\nB')
     await inPlugin(app, 'document.querySelector("#favorites button:last-child").click()')
     await outputIs(app, 'a,b')
@@ -460,6 +553,62 @@ test('常用流支持跨步骤、复制编辑、动态指令和实例重启恢�
     app = await launch(root)
     await openCommand(app, '字符串处理', false)
     expect(await inPlugin(app, 'document.querySelectorAll("#favorites button").length')).toBe(0)
+  } finally {
+    await closeApp(app)
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+})
+
+test('提取匹配支持示例、计数、错误和去重后拼接 SQL', async ({}, info) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-extract-'))
+  let app: ElectronApplication | null = null
+  try {
+    app = await launch(root)
+    await openCommand(app, '提取匹配', false)
+    await enterText(app, '订单 order_id=001\n重试 order_id=001\n订单 order_id=002')
+    await setOptions(app, { 'extract-example': 'order' })
+    await outputIs(app, '001\n001\n002')
+    await expect
+      .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
+      .toContain('提取 3 条')
+    await capture(app, info, 'string-tools-extract')
+
+    await setOptions(app, { pattern: '[' })
+    await expect
+      .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
+      .toContain('正则表达式无效')
+    await outputIs(app, '')
+    expect(await inPlugin(app, 'document.querySelector("#copy").disabled')).toBe(true)
+
+    await setOptions(app, { pattern: 'unmatched=(\\d+)' })
+    await expect
+      .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
+      .toContain('提取 0 条 · 未找到匹配')
+    expect(await inPlugin(app, 'document.querySelector("#copy").disabled')).toBe(true)
+
+    // 先以耗时正则确认 Worker 可以终止，再验证后续预览可恢复。
+    await enterText(app, `${'a'.repeat(36)}!`)
+    await setOptions(app, { pattern: '^(a+)+$' })
+    await expect
+      .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
+      .toContain('正则处理超时')
+
+    // 用 CRLF 作为匹配的一部分，确认剪贴板原始换行没有被 textarea 提前改写。
+    await setOptions(app, { pattern: 'order_id=(\\d+)\\r\\n', capture: true })
+    await inPlugin(
+      app,
+      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=lines]").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=sql]").click()'
+    )
+    await saveFlow(app, '日志编号清单')
+    await inPlugin(
+      app,
+      '(() => { window.stringTools.readClipboard = () => "订单 order_id=001\\r\\n重试 order_id=001\\r\\n订单 order_id=002\\r\\n" })()'
+    )
+    await openCommand(app, '字符串流 日志编号清单')
+    await outputIs(app, "'001','002'")
+    expect(await inPlugin(app, 'document.querySelector("#status").textContent')).toContain(
+      '第 1 步：提取 3 条'
+    )
   } finally {
     await closeApp(app)
     await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
@@ -557,6 +706,11 @@ test('手动复制和快捷键使用真实宿主剪贴板，输入不自动复�
   let previous: string | undefined
   try {
     app = await launch(root)
+    const formats = await app.evaluate(({ clipboard }) => clipboard.availableFormats())
+    test.skip(
+      formats.some((format) => format !== 'text/plain'),
+      '保留当前剪贴板中的非纯文本格式'
+    )
     previous = await app.evaluate(({ clipboard }) => clipboard.readText())
     const available = await app.evaluate(({ clipboard }) => {
       clipboard.writeText('a\nb')
@@ -576,6 +730,10 @@ test('手动复制和快捷键使用真实宿主剪贴板，输入不自动复�
       'document.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true,cancelable:true}))'
     )
     expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('c,d')
+    await app.evaluate(({ clipboard }) => clipboard.writeText('e\nf'))
+    await openCommand(app, '字符串流 多行转逗号')
+    await outputIs(app, 'e,f')
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('e\nf')
   } finally {
     if (app && previous !== undefined)
       await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), previous)

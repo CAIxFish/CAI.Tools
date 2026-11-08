@@ -684,10 +684,11 @@ describe('桌面伙伴宿主回归', () => {
     expect(m.runtime.setSurfaceVisible).not.toHaveBeenCalledWith(true)
     expect(h.isEnabled()).toBe(false)
   })
-  it('隐藏且没有旧窗口时可由托盘启动独立快跑', async () => {
+  it('托盘保留伙伴设置和快跑入口，隐藏旧设置页入口', async () => {
     const h = await host()
     await h.init()
     const items = m.tray.mock.calls.at(-1)![0]()
+    expect(items.map((item: any) => item.label)).toEqual(['显示桌面伙伴', '伙伴设置', '桌面快跑'])
     items.find((item: any) => item.label === '桌面快跑').click()
     expect(m.runner.open).toHaveBeenCalledOnce()
   })

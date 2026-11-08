@@ -234,6 +234,30 @@ export function replaceText(text, options = {}) {
 }
 
 /**
+ * 按出现顺序提取完整匹配或第一个捕获组，保留重复值。
+ * @param {string} text 本步骤的原文。
+ * @param {{pattern: string, capture?: boolean}} options 正则表达式及输出方式。
+ * @returns {{output: string, count: number}} 换行分隔的非空提取值及条数。
+ * @throws {Error} 正则表达式无效。
+ */
+export function extractMatches(text, { pattern, capture = false }) {
+  if (!pattern) return { output: '', count: 0 }
+  let expression
+  try {
+    expression = new RegExp(pattern, 'g')
+  } catch {
+    throw new Error('正则表达式无效，请检查括号、转义和字符范围')
+  }
+  const values = []
+  // matchAll 会在零宽匹配后推进；未参与匹配的捕获组和空值不生成空行。
+  for (const match of text.matchAll(expression)) {
+    const value = match[capture ? 1 : 0]
+    if (value) values.push(value)
+  }
+  return { output: values.join('\n'), count: values.length }
+}
+
+/**
  * 拆解十进制文本供精确排序，长 ID 和小数不经过浮点数转换。
  * @param {string} value 原始行文本。
  * @returns {{negative: boolean, integer: string, fraction: string}} 规范化数值部分。

@@ -42,7 +42,6 @@ const hostPath = resolve('resources/dsh-pet/lib/host.mjs')
 const hostEntry = pathToFileURL(hostPath).href
 const cleanups: Array<() => Promise<void>> = []
 const originalHome = process.env.CAI_DESKTOP_PET_HOME
-const originalInProcess = process.env.DSH_PET_IN_PROCESS
 
 beforeAll(
   /**
@@ -107,8 +106,6 @@ afterEach(
     } finally {
       if (originalHome === undefined) delete process.env.CAI_DESKTOP_PET_HOME
       else process.env.CAI_DESKTOP_PET_HOME = originalHome
-      if (originalInProcess === undefined) delete process.env.DSH_PET_IN_PROCESS
-      else process.env.DSH_PET_IN_PROCESS = originalInProcess
     }
   }
 )
@@ -129,7 +126,6 @@ async function startHost() {
     () => rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   )
   process.env.CAI_DESKTOP_PET_HOME = home
-  process.env.DSH_PET_IN_PROCESS = '1'
   const paths = host.configPathsFor(host.PACKAGE_ROOT, home)
   const defaults = host.readAllConfig(paths)
   const pets = defaults.main.pets.map(

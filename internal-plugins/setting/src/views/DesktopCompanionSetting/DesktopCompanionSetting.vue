@@ -23,7 +23,7 @@ const behaviorFields = [
   {
     key: 'whisperEnabled',
     label: '自动碎碎念',
-    hint: '需要可用模型，并在兼容视图中开启自动生成。'
+    hint: '需要可用模型，且伙伴的自动生成策略已启用。'
   },
   { key: 'workStatusEnabled', label: '工作状态联动', hint: '响应已接入的真实工作状态。' },
   { key: 'balanceEnabled', label: '余额反馈', hint: '沿用已有余额来源和绑定。' },
@@ -89,7 +89,7 @@ const pet = computed(selectedPet)
  */
 function effectiveState(): string {
   if (host.value?.error) return `伙伴未能启动：${host.value.error}`
-  if (!visible.value) return '伙伴已隐藏。数据和后台服务保留，对话与待办仍可打开。'
+  if (!visible.value) return '伙伴已隐藏。数据和后台服务保留。'
   if (host.value?.config.paused) return '桌面显示已开启，动画与自主调度已暂停。'
   return '桌面显示已开启。锁屏或系统挂起时暂时抑制，恢复后遵循当前显示偏好。'
 }
@@ -364,17 +364,6 @@ async function changePaused(event: Event): Promise<void> {
 }
 
 /**
- * 打开明确标注的尚未替代功能。
- * @returns 打开处理完成后的 Promise。
- */
-async function openCompatibility(): Promise<void> {
-  try {
-    await window.ztools.internal.openFullPetSettings()
-  } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : '兼容功能打开失败'
-  }
-}
-/**
  * 启动保留的独立快跑。
  * @returns 打开处理完成后的 Promise。
  */
@@ -576,11 +565,9 @@ onMounted(load)
         <p class="muted">其他精调字段目前仅供查看；如需手动编辑配置文件，请先备份。</p>
       </details>
       <section class="links">
-        <h3>对话、待办与素材</h3>
-        <p>日常功能正在逐项融入 CAI；兼容页面保留对话和待办，配置区域为只读。</p>
+        <h3>相关功能</h3>
         <div>
-          <button class="btn" @click="openCompatibility">打开对话与待办（兼容视图）</button
-          ><button class="btn" @click="openProviders">管理 CAI 提供商</button
+          <button class="btn" @click="openProviders">管理 CAI 提供商</button
           ><button class="btn" @click="openRunner">桌面快跑</button>
         </div>
       </section>

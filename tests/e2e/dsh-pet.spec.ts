@@ -248,22 +248,23 @@ async function openFullSettings(app: ElectronApplication): Promise<Page> {
  * 通过完整设置窗口请求真实本机服务，不绕过运行期鉴权。
  * @param page 完整设置页面。
  * @param endpoint 相对于桌宠服务的路径。
+ * @param init 可选的请求方法、请求头和正文。
  * @returns 服务返回的 JSON。
  */
-async function readPetApi(page: Page, endpoint: string): Promise<any> {
+async function requestPetApi(page: Page, endpoint: string, init?: RequestInit): Promise<any> {
   return page.evaluate(
     /**
      * 使用本窗口 session 的授权请求服务。
-     * @param endpoint 桌宠服务相对路径。
+     * @param request 桌宠服务相对路径和请求选项。
      * @returns 已解析的响应正文。
      * @throws 服务响应失败时抛错。
      */
-    async (endpoint) => {
-      const response = await fetch(`/dsh-pet-7340${endpoint}`)
-      if (!response.ok) throw new Error(`桌宠读取失败：${response.status}`)
+    async ({ endpoint, init }) => {
+      const response = await fetch(`/dsh-pet-7340${endpoint}`, init)
+      if (!response.ok) throw new Error(`桌宠服务请求失败：${response.status}`)
       return response.json()
     },
-    endpoint
+    { endpoint, init }
   )
 }
 
@@ -460,23 +461,20 @@ test('完整桌宠媒体、多宠物、待办、角色切换和访问控制', /*
     await expect.poll(() => petPages(app!).length).toBe(2)
     for (const page of petPages(app)) await waitForFrozenVideo(page)
     await setPaused(app, false)
-    const pets = await waitForPets(app, 2)
+    await waitForPets(app, 2)
     await captureSettingsView(app, testInfo, 'full-pet-settings')
-    // 兼容页只用于只读服务断言；进入多宠物后的写入已全部走原生设置。
+    // 配置通过原生设置写入；用已授权的本机服务验证历史待办的数据兼容。
     const fullSettings = await openFullSettings(app)
-
-    // 从宠物的真实菜单打开待办，新增后用相同授权服务读回。
-    const pet = pets[0]
-    await pet.locator('.pet-hit').dispatchEvent('contextmenu', { clientX: 250, clientY: 250 })
-    await pet.getByText('待办事项', { exact: true }).click()
-    await expect(pet.locator('.dsh-pet-todo-input')).toBeVisible()
-    await pet.locator('.dsh-pet-todo-input').fill('完整桌宠隔离测试待办')
-    await pet.locator('.dsh-pet-todo-add').click()
+    expect(
+      await requestPetApi(fullSettings, '/todos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: '完整桌宠隔离测试待办', dueAt: null })
+      })
+    ).toMatchObject({ ok: true })
     await expect
-      .poll(async () => JSON.stringify(await readPetApi(fullSettings, '/todos')))
+      .poll(async () => JSON.stringify(await requestPetApi(fullSettings, '/todos')))
       .toContain('完整桌宠隔离测试待办')
-    await expect(pet.locator('.dsh-pet-todo')).toContainText('完整桌宠隔离测试待办')
-    await capture(pet, testInfo, 'full-pet-todo')
     expect(await unauthorizedCalls(app)).toEqual({
       settingsDenied: true,
       configurationDenied: true,
@@ -492,7 +490,7 @@ test('完整桌宠媒体、多宠物、待办、角色切换和访问控制', /*
     expect(fullSettings.isClosed()).toBe(false)
     await inSettings(app, 'window.ztools.internal.setFloatingBallEnabled(false)')
     await expect.poll(() => petPages(app!).length).toBe(0)
-    expect(JSON.stringify(await readPetApi(fullSettings, '/todos'))).toContain(
+    expect(JSON.stringify(await requestPetApi(fullSettings, '/todos'))).toContain(
       '完整桌宠隔离测试待办'
     )
     await inSettings(app, 'window.ztools.internal.setFloatingBallEnabled(true)')
@@ -505,9 +503,9 @@ test('完整桌宠媒体、多宠物、待办、角色切换和访问控制', /*
     await openGeneralSettings(app)
     const reopened = await openFullSettings(app)
     await expect
-      .poll(async () => JSON.stringify(await readPetApi(reopened, '/todos')))
+      .poll(async () => JSON.stringify(await requestPetApi(reopened, '/todos')))
       .toContain('完整桌宠隔离测试待办')
-    const config = await readPetApi(reopened, '/config')
+    const config = await requestPetApi(reopened, '/config')
     expect(config.main.pets).toHaveLength(2)
     expect(config.main.pets[1].name).toBe('第二只测试大肥鱼')
     await inSettings(app, 'window.ztools.internal.setFloatingBallEnabled(false)')
@@ -555,6 +553,9 @@ test('原生伙伴设置保存并在重启后恢复', /**
       disabledDisplay: 'none'
     })
     await openCompanionSettings(app)
+    expect(
+      await inSettings(app, "document.querySelector('[data-testid=companion-page]').innerText")
+    ).not.toContain('兼容视图')
     await inSettings(
       app,
       `(() => {

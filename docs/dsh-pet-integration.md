@@ -1,6 +1,6 @@
 # 蓝色大肥鱼完整桌宠
 
-在「通用设置 → 桌面宠物」开启显示，选择「蓝色大肥鱼」，点击「打开设置」。小屁豚仍可切回。大肥鱼的大小、位置与多宠物配置在完整设置中独立管理。
+在 CAI「桌面伙伴」设置页开启显示，并管理蓝色大肥鱼的大小、位置和多实例配置。也可从系统托盘的「伙伴设置」进入该页。
 
 ## 迁入范围
 
@@ -21,7 +21,7 @@ DSH专属会话订阅、DSH窗口唤起、Cordis宿主安装、DSH账号凭据�
 
 ## 构建和验证
 
-运行 pnpm build:pet 可从固定vendor源码生成 resources/dsh-pet；electron-vite的源码构建也自动执行。生成物不提交，vendor源码不进入安装包；运行资源按resources规则解包。
+`pnpm build:pet` 使用仓库内固定源码、素材和补丁生成 `resources/dsh-pet`，源码构建也会执行同一流程。运行资源由 CAI.Tools 随包交付。上游改动由维护者手动审查和合入，见 [DSH-Pet 本地维护与手动更新](dsh-pet-upstream-maintenance.md)。
 
 单元测试：tests/main/dshPetModelService.test.ts、tests/main/dshPetSpeechService.test.ts、tests/scripts/fullPetBuild.test.ts。完整源码Electron专项在tests/e2e/dsh-pet.spec.ts；使用隔离数据，测试不得向真实模型或真实余额端点发请求。另有 tests/main/dshPetChatIntegration.test.ts 验证真实聊天路由到模拟模型、记忆持久化及语音路由。2026-11-03 完整源码 Electron 专项通过，覆盖真实媒体、暂停重建/恢复、多宠物、待办、角色切换、关闭重开、应用重启和访问控制。
 

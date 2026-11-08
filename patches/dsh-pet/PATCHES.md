@@ -15,7 +15,7 @@
 
 ## Ordered replay
 
-The source lock fixes eleven standard unified diffs in order:
+The source lock fixes fourteen standard unified diffs in order:
 
 1. `0001-cai-defaults.patch`: built-in display name and initial desktop surface.
 2. `0002-isolated-home.patch`: host-owned isolated data directory.
@@ -34,6 +34,12 @@ The source lock fixes eleven standard unified diffs in order:
 10. `0010-conditional-todo-update.patch`: optionally compare the exact text and dueAt baseline inside the todo transaction queue. A stale baseline returns `todo-conflict` without writing or notifying; callers without a baseline retain the original behavior.
 
 11. `0011-auto-sleep-ownership.patch`: track automatic sleep ownership in the authoritative SleepStore and expose a CAI-only synchronous adapter. Manual sleep takes ownership without replaying, manual wake and lock clear prior tokens, conditional wake cannot cancel a later manual sleep, and the host can check whether its token still owns sleep.
+
+12. `0012-hide-legacy-settings-entry.patch`: allow the CAI host to hide the helper's open entry and disable its shortcut and IPC action.
+
+13. `0013-cai-owned-desktop-runtime.patch`: keep asset path resolution and the lifecycle interface while removing the standalone Electron download and subprocess launch paths from the CAI build.
+
+14. `0014-simplify-desktop-context-menu.patch` limits the CAI desktop pet's context menu to chat and returning to the starting position.
 
 The optional host capabilities preserve original DSH behavior when absent. The snapshot now retains the project's committed Prettier formatting. The source revision is unchanged; `originalBytes` and `originalSha256` in the lock retain the original upstream evidence, while `bytes` and `sha256` describe the formatted snapshot. `source.snapshotTransformation` records the formatter version, configuration and evidence commit. The vendor's own provenance file continues to describe the original upstream bytes; the shipped CAI provenance describes the transformed snapshot.
 

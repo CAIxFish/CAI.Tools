@@ -259,7 +259,6 @@ class FloatingBallManager {
   private trayItems = (): Electron.MenuItemConstructorOptions[] => [
     { label: this.enabled ? '隐藏桌面伙伴' : '显示桌面伙伴', click: this.toggleVisible },
     { label: '伙伴设置', click: this.openNativeSettings },
-    { label: '对话与待办（兼容视图）', click: this.openCompatibility },
     { label: '桌面快跑', click: this.startRunner }
   ]
   /**
@@ -276,14 +275,6 @@ class FloatingBallManager {
   private openNativeSettings = (): void => {
     void windowManager.showSettings('DesktopCompanion').catch(console.error)
   }
-  /**
-   * 保留尚未替代的日常功能入口。
-   * @returns 无返回值。
-   */
-  private openCompatibility = (): void => {
-    void this.openFullPetSettings().catch(console.error)
-  }
-
   /**
    * 验证旧设置 IPC 背后的可信顶层身份。
    * @param event 当前调用事件。
@@ -814,7 +805,7 @@ class FloatingBallManager {
   }
 
   /**
-   * 打开尚未替代的日常兼容功能，不隐式显示伙伴。
+   * 供内部调用打开只读兼容页，不隐式显示伙伴。
    * @returns 页面打开后的 Promise。
    * @throws 启动或迁移失败时抛错。
    */

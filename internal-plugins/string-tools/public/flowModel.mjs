@@ -64,6 +64,11 @@ export const FLOW_TOOLS = {
       multiline: false
     }
   },
+  extract: {
+    name: '提取匹配',
+    hint: '按出现顺序提取非空值，每条用换行分隔。捕获组用括号标记，例如 order_id=(\\d+)。',
+    options: { pattern: '', capture: false }
+  },
   url: {
     name: 'URL 编解码',
     hint: '按 URI 组件编码；每步仅解码一次。默认保留 +，可选作为空格处理。',
@@ -78,6 +83,11 @@ export const FLOW_TOOLS = {
     name: 'JSON 字符串',
     hint: '转义生成含外层双引号的 JSON 字符串；反转义只接受完整 JSON 字符串。',
     options: { mode: 'decode' }
+  },
+  'json-format': {
+    name: 'JSON 格式化与校验',
+    hint: '校验完整 JSON。格式化使用两空格缩进，压缩仅移除排版空白。',
+    options: { mode: 'format' }
   }
 }
 
@@ -89,7 +99,8 @@ const enumOptions = {
   unicode: { mode: ['encode', 'decode'] },
   url: { mode: ['encode', 'decode'] },
   base64: { mode: ['encode', 'decode'] },
-  json: { mode: ['encode', 'decode'] }
+  json: { mode: ['encode', 'decode'] },
+  'json-format': { mode: ['format', 'compact'] }
 }
 
 /**

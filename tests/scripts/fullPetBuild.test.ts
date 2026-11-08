@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
@@ -8,7 +8,6 @@ import { pathToFileURL } from 'node:url'
 const entry = pathToFileURL(resolve('resources/dsh-pet/lib/host.mjs')).href
 const cleanups: Array<() => Promise<void>> = []
 const originalHome = process.env.CAI_DESKTOP_PET_HOME
-const originalInProcess = process.env.DSH_PET_IN_PROCESS
 
 beforeAll(
   /**
@@ -26,8 +25,6 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
   if (originalHome === undefined) delete process.env.CAI_DESKTOP_PET_HOME
   else process.env.CAI_DESKTOP_PET_HOME = originalHome
-  if (originalInProcess === undefined) delete process.env.DSH_PET_IN_PROCESS
-  else process.env.DSH_PET_IN_PROCESS = originalInProcess
 })
 
 describe('complete pet standalone bundle', () => {
@@ -38,6 +35,11 @@ describe('complete pet standalone bundle', () => {
     const config = host.readAllConfig(host.configPathsFor(host.PACKAGE_ROOT, home))
     expect(host.flattenPetList(config).length).toBeGreaterThan(0)
     expect(host.PACKAGE_ROOT.replaceAll('\\', '/')).toMatch(/resources\/dsh-pet$/)
+    await expect(access('resources/dsh-pet/runtime/electron-helper/main.js')).rejects.toMatchObject(
+      {
+        code: 'ENOENT'
+      }
+    )
     const provenance = JSON.parse(await readFile('patches/dsh-pet/provenance.json', 'utf8'))
     const animations = provenance.files.filter((file: { file: string }) =>
       file.file.startsWith('assets/webm/')
@@ -59,7 +61,6 @@ describe('complete pet standalone bundle', () => {
     const home = await mkdtemp(join(tmpdir(), 'cai-full-pet-'))
     cleanups.push(() => rm(home, { recursive: true, force: true }))
     process.env.CAI_DESKTOP_PET_HOME = home
-    process.env.DSH_PET_IN_PROCESS = '1'
     const log = { info() {}, warn() {}, error() {}, debug() {} }
     const context = host.createStandaloneContext({ port: 0, logger: log })
     cleanups.push(() => context.dispose())
