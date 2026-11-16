@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nativeImage } from 'electron'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { DbDoc } from '../../src/main/core/lmdb/types'
@@ -62,7 +63,7 @@ vi.mock('electron', () => ({
     writeText: mocks.writeText,
     writeImage: mocks.writeImage
   },
-  nativeImage: { createFromBuffer: image }
+  nativeImage: { createFromBuffer: vi.fn(image) }
 }))
 
 vi.mock('fs', () => ({
@@ -163,6 +164,10 @@ import { registerClipboardHistoryIPC } from '../../src/main/core/clipboardHistor
 const pluginPath = path.resolve('internal-plugins', 'clipboard-history', 'public')
 const entry = pathToFileURL(path.join(pluginPath, 'index.html')).href
 const imageDir = path.resolve('.test-tmp', 'clipboard-host-mock', 'images')
+const previewPng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jk1sAAAAASUVORK5CYII=',
+  'base64'
+)
 const listQuery = { view: 'history', type: 'all', query: '', offset: 0, limit: 50 }
 const trustedFrame = { url: entry }
 const source = {
@@ -267,10 +272,9 @@ describe('clipboard history host', () => {
     ).resolves.toMatchObject({ success: false })
   })
 
-  it('filters history, omits managed image paths, and decodes previews on request', async () => {
+  it('filters history and serves stored PNG previews without decoding in the main process', async () => {
     const imagePath = path.join(imageDir, 'sample.png')
-    const bytes = Buffer.from('fixture')
-    mocks.files.set(imagePath, bytes)
+    mocks.files.set(imagePath, previewPng)
     seed('image', { type: 'image', imagePath, favorite: true, preview: '示例图片' })
     seed('legacy', { timestamp: Date.now() - 1000 })
     await expect(invoke('list', listQuery)).resolves.toMatchObject({
@@ -291,8 +295,11 @@ describe('clipboard history host', () => {
     expect(items[0]).not.toHaveProperty('imagePath')
     await expect(invoke('preview', { id: 'image' })).resolves.toEqual({
       success: true,
-      dataUrl: `data:image/png;base64,${bytes.toString('base64')}`
+      dataUrl: `data:image/png;base64,${previewPng.toString('base64')}`
     })
+    expect(nativeImage.createFromBuffer).not.toHaveBeenCalled()
+    mocks.files.set(imagePath, Buffer.from('not a PNG'))
+    await expect(invoke('preview', { id: 'image' })).resolves.toMatchObject({ success: false })
     mocks.files.delete(imagePath)
     await expect(invoke('preview', { id: 'image' })).resolves.toMatchObject({ success: false })
   })
@@ -331,6 +338,7 @@ describe('clipboard history host', () => {
     }
 
     mocks.image = Buffer.alloc(2 * mib, 1)
+    previewPng.copy(mocks.image)
     mocks.onClipboardChange!()
     await expect(invoke('imageUsage')).resolves.toEqual({
       success: true,

@@ -14,6 +14,7 @@ const icons = {
 const labels = { text: '文本', image: '图片', file: '文件' }
 const pageSize = 50
 const maxSelection = 100
+const textPreviewLimit = 8192
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {
   month: 'numeric',
   day: 'numeric',
@@ -470,6 +471,38 @@ function fileMarkup(files) {
 }
 
 /**
+ * 限制浏览器需要排版的预览文本量，复制和粘贴仍从宿主读取原文。
+ * @param {Array<object>} group 按预览顺序排列的文本记录。
+ * @param {HTMLElement} container 当前预览内容节点。
+ * @returns {void} 无返回值。
+ */
+function paintText(group, container) {
+  let preview = ''
+  for (const [index, item] of group.entries()) {
+    const separator = index > 0 ? '\n' : ''
+    const text = item.content ?? ''
+    const remaining = textPreviewLimit - preview.length
+    if (remaining >= separator.length + text.length) {
+      preview += separator + text
+      continue
+    }
+
+    // 截断时去掉残留的高代理项，避免把一个字符拆开显示。
+    if (remaining > 0) {
+      preview +=
+        separator + text.slice(0, remaining - separator.length).replace(/[\uD800-\uDBFF]$/, '')
+    }
+    container.textContent = preview
+    const note = document.createElement('p')
+    note.className = 'detail-info'
+    note.textContent = '仅显示开头部分，复制或粘贴可获取全文。'
+    container.after(note)
+    return
+  }
+  container.textContent = preview
+}
+
+/**
  * 将一张真实历史图片放入原位预览。
  * @param {object} item 图片记录。
  * @param {HTMLElement} container 当前预览内容节点。
@@ -490,7 +523,14 @@ async function paintImage(item, container) {
   image.className = 'image-preview'
   image.alt = itemTitle(item)
   image.src = result.dataUrl
-  container.replaceChildren(image)
+  // 由渲染进程异步解码，图片损坏时保留可读的错误提示。
+  const decoded = await image.decode().then(
+    () => true,
+    () => false
+  )
+  if (!container.isConnected) return
+  if (decoded) container.replaceChildren(image)
+  else container.textContent = '图片已不可用'
 }
 
 /**
@@ -526,7 +566,7 @@ function paintDetail(group, warning) {
   // 禁止合并的内容只显示原因，避免预览暗示部分结果会被写入。
   if (batch && warning) return
   if (item.type === 'text') {
-    content.textContent = group.map((entry) => entry.content ?? '').join('\n')
+    paintText(group, content)
   } else if (item.type === 'file') {
     content.innerHTML = fileMarkup(group.flatMap((entry) => entry.files ?? []))
   } else if (item.available) {
@@ -736,14 +776,9 @@ function onRowClick(event) {
   paintSelection()
   list.focus({ preventScroll: true })
   if (!multiMode && event.detail === 1) {
-    // 收起上方预览可能让原行离开指针位置，保留首次点击的目标。
+    // 记录首次点击的目标，等第二击时再检查指针是否因重排落到其他控件。
     const { clientX, clientY } = event
-    rowClickOrigin = {
-      id: activeId,
-      clientX,
-      clientY,
-      moved: !row.contains(document.elementFromPoint(clientX, clientY))
-    }
+    rowClickOrigin = { id: activeId, clientX, clientY }
   }
 }
 
@@ -753,12 +788,19 @@ function onRowClick(event) {
  * @returns {boolean} 是否属于同一个物理点击位置。
  */
 function isRetargetedClick(event) {
-  return (
-    event.detail === 2 &&
-    rowClickOrigin?.moved === true &&
-    Math.abs(event.clientX - rowClickOrigin.clientX) <= 2 &&
-    Math.abs(event.clientY - rowClickOrigin.clientY) <= 2
-  )
+  const origin = rowClickOrigin
+  if (
+    event.detail !== 2 ||
+    !origin ||
+    Math.abs(event.clientX - origin.clientX) > 2 ||
+    Math.abs(event.clientY - origin.clientY) > 2
+  ) {
+    return false
+  }
+
+  // 单击后让浏览器正常排版，只有同位置的第二击才需要重新命中测试。
+  const row = rows.get(origin.id)
+  return !!row && !row.contains(document.elementFromPoint(origin.clientX, origin.clientY))
 }
 
 /**

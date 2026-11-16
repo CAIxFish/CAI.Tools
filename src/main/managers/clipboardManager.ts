@@ -951,18 +951,18 @@ class ClipboardManager {
   }
 
   /**
-   * 读取并解码历史图片，确保记录不能通过链接读取托管目录外的文件。
-   * @param item 历史图片记录。
-   * @returns 解码完成的图片。
-   * @throws 路径不存在或内容无法解码时抛错。
+   * 读取历史图片文件，限制记录只能引用托管目录内的普通文件。
+   * @param imagePath 历史记录保存的图片路径。
+   * @returns 已保存的图片字节。
+   * @throws 路径不可用或读取失败时抛错。
    */
-  private async loadHistoryImage(item: ClipboardItem): Promise<NativeImage> {
-    if (!this.isOwnedImagePath(item.imagePath)) throw new ClipboardHistoryError('图片已不可用')
+  private async readHistoryImageFile(imagePath?: string): Promise<Buffer> {
+    // 拒绝目录外路径和符号链接，预览与写回共用此边界。
+    if (!this.isOwnedImagePath(imagePath)) throw new ClipboardHistoryError('图片已不可用')
     try {
-      const info = await fs.lstat(item.imagePath)
+      const info = await fs.lstat(imagePath)
       if (!info.isFile()) throw new ClipboardHistoryError('图片已不可用')
-      const image = nativeImage.createFromBuffer(await fs.readFile(item.imagePath))
-      if (!image.isEmpty()) return image
+      return await fs.readFile(imagePath)
     } catch (error) {
       if (!(error instanceof ClipboardHistoryError)) {
         console.error('[Clipboard] 读取历史图片失败:', error)
@@ -972,17 +972,40 @@ class ClipboardManager {
   }
 
   /**
-   * 按需读取图片预览，无需暴露托管文件路径。
+   * 解码即将写回系统剪贴板的历史图片。
+   * @param item 历史图片记录。
+   * @returns 解码完成的图片。
+   * @throws 文件无法读取或解码时抛错。
+   */
+  private async loadHistoryImage(item: ClipboardItem): Promise<NativeImage> {
+    const bytes = await this.readHistoryImageFile(item.imagePath)
+    try {
+      // 写回前验证图片可用，避免用空图覆盖系统剪贴板。
+      const image = nativeImage.createFromBuffer(bytes)
+      if (!image.isEmpty()) return image
+    } catch (error) {
+      console.error('[Clipboard] 解码历史图片失败:', error)
+    }
+    throw new ClipboardHistoryError('图片已不可用')
+  }
+
+  /**
+   * 按需读取已保存的 PNG，交由预览页面解码。
    * @param id 图片历史记录 ID。
    * @returns 可直接用于页面显示的图片 Data URL。
-   * @throws 记录不存在或图片不可用时抛错。
+   * @throws 记录不存在、文件不可用或格式不是 PNG 时抛错。
    */
   public previewHistoryImage(id: string): Promise<string> {
     return this.enqueueHistory(async () => {
       const [doc] = await this.loadHistoryDocs([id])
       if (doc.type !== 'image') throw new ClipboardHistoryError('这条记录不是图片')
-      const image = await this.loadHistoryImage(this.toHistoryItem(doc))
-      return image.toDataURL()
+      const bytes = await this.readHistoryImageFile(this.toHistoryItem(doc).imagePath)
+      // 历史图片保存为 PNG。检查文件签名后直接发送原字节，跳过主进程解码和重编码。
+      const signature = Buffer.from('89504e470d0a1a0a', 'hex')
+      if (!bytes.subarray(0, signature.length).equals(signature)) {
+        throw new ClipboardHistoryError('图片已不可用')
+      }
+      return `data:image/png;base64,${bytes.toString('base64')}`
     })
   }
 

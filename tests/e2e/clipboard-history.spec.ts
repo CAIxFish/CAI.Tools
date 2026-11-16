@@ -6,7 +6,7 @@ import { open } from 'lmdb'
 const projectRoot = path.resolve(__dirname, '../..')
 const pluginEntry = '/clipboard-history/public/index.html'
 const firstText = '  松林会议室\n下午三点  '
-const secondText = '评审议程\n确认剪贴板流程'
+const secondText = '评审议程\n确认剪贴板流程\n'.repeat(1000)
 
 /**
  * 预置隔离的历史文档及图片，以真实 IPC 和存储验证界面。
@@ -120,6 +120,9 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
       }
     })
     await inPlugin(app, 'document.querySelector("[data-id=e2e-first]").click()')
+    expect(await inPlugin(app, 'document.querySelector("#detail .content").textContent')).toBe(
+      firstText
+    )
     await inPlugin(app, 'document.querySelector("[data-action=copy]").click()')
     await expect
       .poll(() => app.evaluate(() => Reflect.get(globalThis, 'clipboardHistoryE2EWrites')))
@@ -133,6 +136,38 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
       .poll(() => app.evaluate(() => Reflect.get(globalThis, 'clipboardHistoryE2EWrites')))
       .toEqual([firstText, `${firstText}\n${secondText}`])
     await inPlugin(app, 'document.querySelector("#multi-mode").click()')
+
+    // 单击超长文本时，预览的排版范围有上限，鼠标命中测试留到第二击。
+    const longPreview = await inPlugin(
+      app,
+      `(() => {
+        const row = document.querySelector('[data-id=e2e-second]')
+        const point = row.getBoundingClientRect()
+        const hitTest = document.elementFromPoint
+        let hitTests = 0
+        document.elementFromPoint = function (...args) {
+          hitTests++
+          return hitTest.apply(this, args)
+        }
+        try {
+          row.dispatchEvent(new MouseEvent('click', {
+            bubbles: true, detail: 1, clientX: point.left + 10, clientY: point.top + 10
+          }))
+          return {
+            text: row.nextElementSibling.querySelector('.content').textContent,
+            note: row.nextElementSibling.querySelector('.detail-info')?.textContent,
+            hitTests
+          }
+        } finally {
+          document.elementFromPoint = hitTest
+        }
+      })()`
+    )
+    expect(longPreview).toEqual({
+      text: secondText.slice(0, 8192),
+      note: '仅显示开头部分，复制或粘贴可获取全文。',
+      hitTests: 0
+    })
 
     await inPlugin(app, 'document.querySelector("[data-id=e2e-image]").click()')
     await expect
