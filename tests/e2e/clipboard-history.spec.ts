@@ -111,6 +111,34 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
       .toBe(3)
     expect(await inPlugin(app, 'document.querySelectorAll("#list .check").length')).toBe(0)
 
+    // 缩短可用高度，让列表裁切第二条记录的图标，复现图标贴住底部操作栏的场景。
+    const listBoundary = await inPlugin(
+      app,
+      `(() => {
+        const windowLayout = document.querySelector('.window')
+        const list = document.querySelector('#list')
+        const dock = document.querySelector('#dock')
+        const symbol = document.querySelector('[data-id=e2e-second] .item-symbol')
+        const symbolBounds = symbol.getBoundingClientRect()
+        const height = windowLayout.clientHeight - list.clientHeight
+          + symbolBounds.top - list.getBoundingClientRect().top + symbolBounds.height / 2
+        windowLayout.style.height = height + 'px'
+        try {
+          const scrollBottom = list.getBoundingClientRect().top + list.clientTop + list.clientHeight
+          const { top, bottom } = symbol.getBoundingClientRect()
+          return {
+            symbolClipped: top < scrollBottom && scrollBottom < bottom,
+            gapToDock: dock.getBoundingClientRect().top - scrollBottom
+          }
+        } finally {
+          windowLayout.style.removeProperty('height')
+        }
+      })()`
+    )
+    expect(listBoundary).toMatchObject({ symbolClipped: true })
+    // clientHeight 会取整，允许滚动区边缘与布局坐标之间有不到 1px 的误差。
+    expect(listBoundary?.gapToDock).toBeGreaterThan(5)
+
     // 拦截系统写回，验证主进程收到原文而不接触测试机器的真实剪贴板。
     await app.evaluate(({ clipboard }) => {
       const capture: string[] = []

@@ -295,6 +295,8 @@ kbd {
   scrollbar-color: var(--control) transparent;
   scrollbar-gutter: stable;
   padding: 6px 10px 4px;
+  /* 在滚动裁切边缘和操作栏之间留空，也为列表底部的焦点描边留出空间。 */
+  border-bottom: 6px solid transparent;
 }
 .list:focus-visible {
   outline-offset: -2px;
@@ -302,6 +304,7 @@ kbd {
 .list:empty {
   flex: 0 0 0;
   padding-block: 0;
+  border-bottom-width: 0;
 }
 .item {
   display: flex;
