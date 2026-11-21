@@ -64,7 +64,11 @@ JSON 格式化与压缩保留字段顺序、重复键、长数字和字符串转
 
 静态资源位于 `public/`，宿主直接加载；不需要额外插件开发服务器。图标是无字体依赖的 SVG，以 Aa 和转换箭头表达文本处理。
 
-- 转换与接入测试：`pnpm exec vitest run tests/main/stringTools.test.ts tests/main/stringToolsCodecs.test.ts tests/main/stringToolsFlows.test.ts tests/main/stringToolsRecommendations.test.ts tests/main/internalPlugins.test.ts tests/main/pluginDevelopmentRegistry.test.ts tests/renderer/stringToolsSearchContext.test.ts`
+JSON 文档工具随附 Microsoft `jsonc-parser` 3.3.1 的浏览器模块及 MIT 许可证。源归档为 [npm 发布包](https://registry.npmjs.org/jsonc-parser/-/jsonc-parser-3.3.1.tgz)，完整性校验值为 `sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==`。
+
+更新时校验并解压归档，将 `lib/esm/main.js` 的 `createScanner`、`format`、`ScanError` 和 `SyntaxKind` 作为入口导出，用 esbuild 0.27.2 以 `bundle: true`、`minify: true`、`platform: 'browser'`、`format: 'esm'`、`legalComments: 'none'` 生成 `public/vendor/jsonc-parser.mjs`。保留模块顶部的版本与许可证标注，并将归档内的 `LICENSE.md` 原样复制为 `public/vendor/jsonc-parser.LICENSE.md`。
+
+- 转换与接入测试：`pnpm exec vitest run tests/main/stringTools.test.ts tests/main/stringToolsCodecs.test.ts tests/main/stringToolsJsonDocument.test.ts tests/main/stringToolsFlows.test.ts tests/main/stringToolsRecommendations.test.ts tests/main/internalPlugins.test.ts tests/main/pluginDevelopmentRegistry.test.ts tests/renderer/stringToolsSearchContext.test.ts`
 - 源码 Electron E2E：`pnpm test:e2e tests/e2e/string-tools.spec.ts`，使用临时数据和旧数据目录，不打包、不访问真实用户数据库。
 - 界面截图来自插件 WebContentsView 当前区域，输出到 `test-results/playwright`，不提交版本库。
 - 本轮设计见 [处理流设计](../../docs/string-tools-favorites-design.md)，执行步骤见 [实施计划](../../docs/superpowers/plans/2026-10-26-string-tools-flows-codecs.md)。历史原型仅供设计参考，不代表正式宿主验证。

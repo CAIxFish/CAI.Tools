@@ -12,6 +12,7 @@ export default defineConfig(
       '**/out',
       'build/**',
       'resources/**',
+      'internal-plugins/string-tools/public/vendor/jsonc-parser.mjs',
       'ztools-api-types/**',
       'ztools-plugin-cli/templates/**'
     ]

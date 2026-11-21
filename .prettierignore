@@ -6,6 +6,7 @@ tsconfig.json
 tsconfig.*.json
 vendor/dsh-pet/**
 vendor/dsh-pet.lock.json
+internal-plugins/string-tools/public/vendor/jsonc-parser.*
 patches/dsh-pet/**
 .agy-runs/**
 .pnpm-store/**
