@@ -77,30 +77,30 @@ export function getProcessedVersion() {
   }
 }
 
-// 生成下载URL
-export function getDownloadUrl(isDev, version) {
-  if (isDev) {
-    return 'https://github.com/ZToolsCenter/ZTools/releases/download/dev'
-  } else {
-    return `https://github.com/ZToolsCenter/ZTools/releases/download/v${version}`
+/**
+ * 生成 CAI.Tools 发布页链接，以及当前版本已有制品的下载链接。
+ * @param {string} version 实际构建的应用版本。
+ * @param {string[]} artifactNames 构建目录中实际存在的文件名。
+ * @param {boolean} isDev 是否为本地开发构建。
+ * @returns {string} 可追加到更新说明的下载链接 Markdown。
+ */
+export function generateDownloadLinksMarkdown(version, artifactNames, isDev) {
+  const releases = 'https://github.com/Caicy/CAI.Tools/releases'
+  const tag = `v${encodeURIComponent(version)}`
+  const releasePage = isDev ? releases : `${releases}/tag/${tag}`
+  const links = [`- [CAI.Tools 发布页](${releasePage})`]
+
+  // 本地开发构建没有发布标签，只链接发布列表。
+  if (!isDev) {
+    const prefixes = ['CAI.Tools', 'CAI'].map((product) => `${product}-${version}-`)
+    const artifactTypes = /^(?:win-x64(?:-setup\.exe|\.zip)|mac-(?:x64|arm64)\.(?:dmg|zip))$/
+    for (const name of [...new Set(artifactNames)].sort()) {
+      const prefix = prefixes.find((candidate) => name.startsWith(candidate))
+      if (prefix && artifactTypes.test(name.slice(prefix.length))) {
+        links.push(`- [${name}](${releases}/download/${tag}/${encodeURIComponent(name)})`)
+      }
+    }
   }
-}
 
-// 生成下载链接的 Markdown
-export function generateDownloadLinksMarkdown(downloadUrl, version) {
-  let links = '\n\n---\n\n### 下载地址：\n\n'
-
-  links += '#### Windows 10/11 (x64)：\n\n'
-  links += `- 安装版：[ZTools-${version}-win-x64-setup.exe](${downloadUrl}/ZTools-${version}-win-x64-setup.exe)\n`
-  links += `- 便携版：[ZTools-${version}-win-x64.zip](${downloadUrl}/ZTools-${version}-win-x64.zip)\n\n`
-
-  links += '#### macOS 11+ (Apple Silicon)：\n\n'
-  links += `- DMG：[ZTools-${version}-mac-arm64.dmg](${downloadUrl}/ZTools-${version}-mac-arm64.dmg)\n`
-  links += `- ZIP：[ZTools-${version}-mac-arm64.zip](${downloadUrl}/ZTools-${version}-mac-arm64.zip)\n\n`
-
-  links += '#### macOS 10.13+ (Intel)：\n\n'
-  links += `- DMG：[ZTools-${version}-mac-x64.dmg](${downloadUrl}/ZTools-${version}-mac-x64.dmg)\n`
-  links += `- ZIP：[ZTools-${version}-mac-x64.zip](${downloadUrl}/ZTools-${version}-mac-x64.zip)\n`
-
-  return links
+  return `\n\n---\n\n### 下载地址\n\n${links.join('\n')}\n`
 }

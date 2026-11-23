@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'fs'
 import path from 'path'
 import {
   getProcessedVersion,
+  getReleaseVersion,
   isDevBuild,
-  getDownloadUrl,
   generateDownloadLinksMarkdown
 } from './version-utils.mjs'
 import {
@@ -16,21 +16,15 @@ import {
 } from './update-metadata.mjs'
 
 // 读取 changelog.md
-let changelog = readFileSync('changelog.md', 'utf-8')
+const changelog = readFileSync('changelog.md', 'utf-8')
 
 // 获取处理后的版本号
 const version = getProcessedVersion()
-const isDev = isDevBuild()
-const downloadUrl = getDownloadUrl(isDev, version)
+const isDev = isDevBuild() && !getReleaseVersion()
 
 console.log(`📦 生成更新信息...`)
 console.log(`版本号: ${version}`)
 console.log(`构建类型: ${isDev ? 'dev' : 'release'}`)
-console.log(`下载地址: ${downloadUrl}`)
-
-// 生成下载链接并追加到 changelog
-const downloadLinks = generateDownloadLinksMarkdown(downloadUrl, version)
-const updatedChangelog = changelog + downloadLinks
 
 // CI 使用独立目录避免两个 macOS job 的同名 latest-mac.yml 相互覆盖。
 const windowsMetadataPath = process.env.WINDOWS_UPDATE_METADATA || 'dist/latest.yml'
@@ -73,7 +67,19 @@ if (macX64MetadataPath || macArm64MetadataPath) {
   throw new Error('缺少 macOS 双架构更新元数据路径')
 }
 
-writeFileSync('changelog.md', updatedChangelog)
+// 从各平台的构建目录读取实际制品，避免生成缺失文件的链接。
+const artifactDirectories = new Set(
+  [windowsMetadataPath, macX64MetadataPath, macArm64MetadataPath]
+    .filter(Boolean)
+    .map((file) => path.dirname(file))
+)
+const artifactNames = [...artifactDirectories].filter(existsSync).flatMap((directory) =>
+  readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+)
+const downloadLinks = generateDownloadLinksMarkdown(version, artifactNames, isDev)
+writeFileSync('changelog.md', changelog + downloadLinks)
 
 console.log(`✅ 标准更新元数据已保留 files 中 electron-builder 生成的 SHA-512`)
 console.log(`✅ 已更新 changelog.md（添加下载链接）`)
