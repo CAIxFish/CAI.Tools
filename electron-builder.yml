@@ -23,6 +23,8 @@ files:
   - '!dist/**'
   - '!test-results/**'
   - '!.agy-runs/**'
+  - '!.pnpm-store/**'
+  - '!.test-tmp/**'
   - '!design-output/**'
   - '!designs/windows-context-menu-redesign/**'
   - '!tests/**'
