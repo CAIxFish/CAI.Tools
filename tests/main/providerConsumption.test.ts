@@ -206,4 +206,32 @@ describe('plugin preload provider consumption surface', () => {
       providerId: undefined
     })
   })
+
+  it('exposes listVoices, tts and stt shortcuts on plugin preload', async () => {
+    require(preloadPath)
+    const ztools = (globalThis as any).window.ztools
+
+    await ztools.providers.listVoices('builtin-local-tts')
+    await ztools.tts('你好', { voice: 'zf_001', rate: '+10%', providerId: 'builtin-local-tts' })
+    const rawWav = Uint8Array.from([0x52, 0x49, 0x46, 0x46])
+    await ztools.stt(rawWav, { language: 'zh', providerId: 'builtin-local-stt' })
+
+    expect(ipcInvoke).toHaveBeenNthCalledWith(1, 'plugin.api', 'providersListVoices', {
+      providerId: 'builtin-local-tts'
+    })
+    expect(ipcInvoke).toHaveBeenNthCalledWith(2, 'plugin.api', 'providersInvoke', {
+      type: 'tts',
+      input: { text: '你好', voice: 'zf_001', rate: '+10%' },
+      providerId: 'builtin-local-tts'
+    })
+    expect(ipcInvoke).toHaveBeenNthCalledWith(3, 'plugin.api', 'providersInvoke', {
+      type: 'stt',
+      input: {
+        audioBase64: Buffer.from(rawWav).toString('base64'),
+        mimeType: 'audio/wav',
+        language: 'zh'
+      },
+      providerId: 'builtin-local-stt'
+    })
+  })
 })

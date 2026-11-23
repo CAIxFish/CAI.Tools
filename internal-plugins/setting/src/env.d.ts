@@ -921,9 +921,11 @@ declare global {
           ) => Promise<{ success: boolean; data?: AiRemoteModel[]; error?: string }>
         }
 
-        // Provider（翻译 / OCR 等）管理
+        // Provider（翻译 / OCR / 语音等）管理
         providers: {
-          getAll: <T extends 'translation' | 'ocr' = 'translation' | 'ocr'>(
+          getAll: <
+            T extends 'translation' | 'ocr' | 'tts' | 'stt' = 'translation' | 'ocr' | 'tts' | 'stt'
+          >(
             type?: T
           ) => Promise<{
             success: boolean
@@ -942,8 +944,8 @@ declare global {
           getSettings: () => Promise<{
             success: boolean
             data?: {
-              enabled: Partial<Record<'translation' | 'ocr', string[]>>
-              defaultId: Partial<Record<'translation' | 'ocr', string>>
+              enabled: Partial<Record<'translation' | 'ocr' | 'tts' | 'stt', string[]>>
+              defaultId: Partial<Record<'translation' | 'ocr' | 'tts' | 'stt', string>>
               params: Record<string, Record<string, unknown>>
             }
             error?: string
@@ -954,20 +956,20 @@ declare global {
           ) => Promise<{
             success: boolean
             data?: {
-              enabled: Partial<Record<'translation' | 'ocr', string[]>>
-              defaultId: Partial<Record<'translation' | 'ocr', string>>
+              enabled: Partial<Record<'translation' | 'ocr' | 'tts' | 'stt', string[]>>
+              defaultId: Partial<Record<'translation' | 'ocr' | 'tts' | 'stt', string>>
               params: Record<string, Record<string, unknown>>
             }
             error?: string
           }>
           setDefault: (
-            type: 'translation' | 'ocr',
+            type: 'translation' | 'ocr' | 'tts' | 'stt',
             providerId: string
           ) => Promise<{
             success: boolean
             data?: {
-              enabled: Partial<Record<'translation' | 'ocr', string[]>>
-              defaultId: Partial<Record<'translation' | 'ocr', string>>
+              enabled: Partial<Record<'translation' | 'ocr' | 'tts' | 'stt', string[]>>
+              defaultId: Partial<Record<'translation' | 'ocr' | 'tts' | 'stt', string>>
               params: Record<string, Record<string, unknown>>
             }
             error?: string
@@ -985,6 +987,69 @@ declare global {
             error?: string
           }>
           setTranslationEnabled: (enabled: boolean) => Promise<{ success: boolean }>
+          // 语音提供商音色、试听与本地神经语音管理
+          listVoices: (providerId?: string) => Promise<{
+            success: boolean
+            data?: Array<{
+              id: string
+              name: string
+              locale?: string
+              tag?: string
+              default?: boolean
+            }>
+            error?: string
+          }>
+          testVoice: (payload?: {
+            providerId?: string
+            text?: string
+            voice?: string
+            rate?: string
+          }) => Promise<{
+            success: boolean
+            data?: { audioBase64: string; mimeType: string; voiceId?: string }
+            error?: string
+          }>
+          getLocalVoiceStatus: () => Promise<{
+            success: boolean
+            data?: {
+              tts: {
+                status: 'idle' | 'downloading' | 'extracting' | 'initializing' | 'ready' | 'error'
+                progress?: number
+                message?: string
+                error?: string
+                installed?: boolean
+                diskBytes?: number
+              }
+              stt: {
+                status: 'idle' | 'downloading' | 'extracting' | 'initializing' | 'ready' | 'error'
+                progress?: number
+                message?: string
+                error?: string
+                installed?: boolean
+                diskBytes?: number
+              }
+              manifests?: {
+                tts?: { engineName: string; license: string; approxSizeLabel: string }
+                stt?: { engineName: string; license: string; approxSizeLabel: string }
+              }
+            }
+            error?: string
+          }>
+          downloadLocalVoice: (kind: 'tts' | 'stt') => Promise<{
+            success: boolean
+            data?: any
+            error?: string
+          }>
+          cancelLocalVoiceDownload: (kind: 'tts' | 'stt') => Promise<{
+            success: boolean
+            data?: any
+            error?: string
+          }>
+          uninstallLocalVoice: (kind: 'tts' | 'stt') => Promise<{
+            success: boolean
+            data?: any
+            error?: string
+          }>
         }
 
         // 网页快开

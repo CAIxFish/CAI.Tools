@@ -8,12 +8,16 @@ ZTools 把「翻译」「OCR」等能力抽象为 **Provider（提供商）**。
 
 ## 支持的 Provider 类型
 
-| type          | 说明         | 入参                   | 返回                             |
-| ------------- | ------------ | ---------------------- | -------------------------------- |
-| `translation` | 文本翻译     | `{ text, from?, to? }` | `{ text, detectedFrom? }`        |
-| `ocr`         | 图片文字识别 | `{ image, lang? }`     | `{ text, blocks?, confidence? }` |
+| type          | 说明         | 入参                                    | 返回                                  |
+| ------------- | ------------ | --------------------------------------- | ------------------------------------- |
+| `translation` | 文本翻译     | `{ text, from?, to? }`                  | `{ text, detectedFrom? }`             |
+| `ocr`         | 图片文字识别 | `{ image, lang? }`                      | `{ text, blocks?, confidence? }`      |
+| `tts`         | 语音合成     | `{ text, voice?, rate? }`               | `{ audioBase64, mimeType, voiceId? }` |
+| `stt`         | 语音识别     | `{ audioBase64, mimeType?, language? }` | `{ text, detectedLanguage? }`         |
 
 - `translation.image` / `ocr.image` 可为：本地路径 / `data:` URI / `http(s)` URL（具体支持取决于实现）。
+- `tts` 输出的 `audioBase64` 必须为合法 `audio/mpeg`、`audio/wav`、`audio/ogg` 或 `audio/webm` 音频（解码后 ≤ 5 MiB），主进程会执行魔数校验。
+- `stt` 输入的 `audioBase64` 为 16kHz 单声道 PCM16 WAV（解码后 ≤ 768 KiB）。
 - 完整契约定义见主程序源码 `src/shared/providerShared.ts`。
 
 ---
@@ -123,9 +127,10 @@ ztools.registerProvider('translation', async (input) => {
 
 ## 内置 provider
 
-主程序内置了 **Bergamot 离线翻译引擎**（type `translation`，id `builtin-bergamot`），仅支持英译中。它与插件 provider 并列展示、可设为默认，用户可随时切换。
-
-OCR 暂无内置实现，完全由插件提供。
+- **翻译**：内置 Bergamot 离线翻译引擎（`builtin-bergamot`），首次启用按需下载约 55MB 模型。
+- **OCR**：暂无内置实现，由插件提供。
+- **语音合成（TTS）**：内置 `builtin-system-tts`（系统原生离线兜底）、`builtin-local-tts`（Kokoro-82M v1.1-zh 按需下载离线高音质）与 `builtin-openai-tts`（复用 AI 供应商 `/audio/speech`）。
+- **语音识别（STT）**：内置 `builtin-openai-stt`（复用 AI 供应商 `/audio/transcriptions`）与 `builtin-local-stt`（SenseVoice-Small 按需下载离线转写）。
 
 ---
 
@@ -147,13 +152,17 @@ const def = await ztools.providers.getDefaultProvider('translation')
 // 统一调用入口：providerId 可选，缺省走该 type 的默认渠道
 const out = await ztools.providers.invokeProvider('translation', { text: 'hello', to: 'zh' })
 // → { text: '你好', detectedFrom?: 'en' }
+
+// 查询指定或默认 TTS 渠道的可选音色列表
+const voices = await ztools.providers.listVoices()
+// → [{ id, name, locale?, tag?, default? }, ...]
 ```
 
 `invokeProvider` 失败会抛错（如没有可用 provider、provider 加载超时等），调用方需 `try/catch`。
 
-### 便捷封装：`ztools.translate` / `ztools.ocr`
+### 便捷封装：`ztools.translate` / `ztools.ocr` / `ztools.tts` / `ztools.stt`
 
-为最常用的两种调用提供语法糖，签名更贴近直觉：
+为最常用的四种调用提供语法糖，签名更贴近直觉：
 
 ```js
 // 翻译：options: { from?, to?, providerId? }
@@ -164,6 +173,14 @@ console.log(result.detectedFrom) // 实际识别到的源语言（可选）
 // OCR：options: { lang?, providerId? }，image 为本地路径 / data URI / URL
 const ocrResult = await ztools.ocr('/path/to/image.png', { lang: 'eng' })
 console.log(ocrResult.text)
+
+// 语音合成：options: { voice?, rate?, providerId? } → { audioBase64, mimeType, voiceId? }
+const ttsResult = await ztools.tts('你好，世界', { rate: '+0%' })
+console.log(ttsResult.mimeType, ttsResult.audioBase64.length)
+
+// 语音识别：audio 可为 WAV 的 Base64 字符串或 Uint8Array/ArrayBuffer
+const sttResult = await ztools.stt(wavBytes, { language: 'zh' })
+console.log(sttResult.text)
 ```
 
 - `providerId` 缺省时使用用户在该 type 下设置的默认渠道；显式传入则调用指定渠道。

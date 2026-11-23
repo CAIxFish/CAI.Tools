@@ -5569,14 +5569,14 @@
     {
       "file": "patches/dsh-pet/NOTICE.md",
       "artifactName": "NOTICE.md",
-      "sha256": "8804b1dfd003c891abdd92925277e13a65f6357dc6fe6c51fb46da4d2457ab32",
-      "bytes": 1246
+      "sha256": "f82fe6ccb697a38cb5957f68d7cfa142c32449cc38c45c35670fa349620bc937",
+      "bytes": 1386
     },
     {
       "file": "patches/dsh-pet/PATCHES.md",
       "artifactName": "PATCHES.md",
-      "sha256": "ba4a08014c932239b1e12676ce5363ace4f037570eadb4952347fcf84da6a538",
-      "bytes": 5215
+      "sha256": "6c24177eb3788efabfdfc26bd9711af0bee550ad130a35e1fccaea6eab4a041a",
+      "bytes": 5713
     },
     {
       "file": "patches/dsh-pet/provenance.json",
@@ -5655,6 +5655,16 @@
       "file": "patches/dsh-pet/0014-simplify-desktop-context-menu.patch",
       "sha256": "b63186424a60548f1ac6518c223a1fba9dad294a2c47d8d9575a896983539641",
       "bytes": 5787
+    },
+    {
+      "file": "patches/dsh-pet/0015-external-voice-providers.patch",
+      "bytes": 12256,
+      "sha256": "55a43ea6a722dcc6e3ba679d04dbc1dfff9f8c450954f45a4f52dd6d64c7a52b"
+    },
+    {
+      "file": "patches/dsh-pet/0016-voice-provider-voices-and-mime.patch",
+      "bytes": 16946,
+      "sha256": "14970e3d373dbf2a0ec1de89813a5e648d4386772e4e8a9514b60fe60670e020"
     }
   ],
   "patchedFiles": [
@@ -5787,6 +5797,41 @@
       "file": "src/host/plugin/desktop/spawn.ts",
       "bytes": 1700,
       "sha256": "d7c56bd261c0623f01ff01b6673599218adbda2738302141cfdb4f19b9a45df0"
+    },
+    {
+      "file": "package.json",
+      "bytes": 7220,
+      "sha256": "38c02f884466fc8ecdf731f5274bc2ce4634e4e23256c2e5e5527e96ee95766c"
+    },
+    {
+      "file": "src/host/voice/registry.ts",
+      "bytes": 3498,
+      "sha256": "f97cc860cae6e17920417d96445c3ac24e30ce82daeb8829295aaf74715f2c23"
+    },
+    {
+      "file": "src/host/voice/speak.ts",
+      "bytes": 12430,
+      "sha256": "ec00ec2b97c90fd01f05b962b3c946158789da144207d2c13a5dbfd49430952a"
+    },
+    {
+      "file": "src/host/voice/voices.ts",
+      "bytes": 1828,
+      "sha256": "67f0909a42dff643223fb5fff92d320de1a155d9be0c109ba81a6c8661bcf70a"
+    },
+    {
+      "file": "src/host/config/validate.ts",
+      "bytes": 10266,
+      "sha256": "70d672e4a5230cc3ec9c3b2e339498d5f906ab8831495f29cd2b6089798f0ca2"
+    },
+    {
+      "file": "src/host/voice/cache.ts",
+      "bytes": 4175,
+      "sha256": "7e0330c33c400f4891a2494fa99fd084373bae703a4d3df735608c3d6c29fc90"
+    },
+    {
+      "file": "src/host/routes/voice.ts",
+      "bytes": 1863,
+      "sha256": "c01b8a671fc90319f60a7c048e6b18fdf5ba819b8d946146d514978fd15eaa42"
     }
   ]
 }

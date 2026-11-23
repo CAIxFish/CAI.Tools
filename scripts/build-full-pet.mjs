@@ -34,15 +34,9 @@ function dependency(name) {
 export async function buildRuntime(vendor, output, lock) {
   // Resolve every mandatory dependency before touching existing build artifacts.
   const dependencies = Object.fromEntries(
-    [
-      'zod',
-      'openai',
-      '@anthropic-ai/sdk',
-      '@andresaya/edge-tts',
-      'react',
-      'react-dom/client',
-      'react/jsx-runtime'
-    ].map((name) => [name, dependency(name)])
+    ['zod', 'openai', '@anthropic-ai/sdk', 'react', 'react-dom/client', 'react/jsx-runtime'].map(
+      (name) => [name, dependency(name)]
+    )
   )
   await mkdir(join(output, 'lib'), { recursive: true })
   await cp(join(vendor, 'assets'), join(output, 'assets'), { recursive: true })

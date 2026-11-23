@@ -1,0 +1,384 @@
+diff --git a/src/host/voice/voices.ts b/src/host/voice/voices.ts
+index e3948b11..20f26142 100644
+--- a/src/host/voice/voices.ts
++++ b/src/host/voice/voices.ts
+@@ -25,11 +25,16 @@ export const VOICES: readonly VoiceInfo[] = [
+ /** 默认音色 id；请求与配置都没指定时用它，必须与 {@link VOICES} 里 `default` 标记的那个一致。 */
+ export const DEFAULT_VOICE = 'zh-CN-XiaoyiNeural'
+ 
++/** 允许外部语音提供者使用的安全音色标识模式（禁止控制字符和路径分隔符）。 */
++const SAFE_VOICE_ID_PATTERN = /^[^\x00-\x1f\x7f/\\]{1,128}$/
++
+ /**
+- * 判断音色是否在白名单内。
++ * 判断音色标识是否合法：兼容原有白名单，并放行外部提供者的安全音色标识。
+  * @param id - 待校验的音色 id。
+- * @returns 属于白名单时为 true。
++ * @returns 属于合法音色标识时为 true。
+  */
+ export function isKnownVoice(id: string): boolean {
+-  return VOICES.some((voice) => voice.id === id)
++  if (typeof id !== 'string') return false
++  const trimmed = id.trim()
++  return trimmed.length > 0 && SAFE_VOICE_ID_PATTERN.test(trimmed)
+ }
+diff --git a/src/host/config/validate.ts b/src/host/config/validate.ts
+index a3a4fb5b..82f18f37 100644
+--- a/src/host/config/validate.ts
++++ b/src/host/config/validate.ts
+@@ -172,8 +172,8 @@ export function topFieldValid(key: string, value: unknown): boolean {
+       // 语音播报开关（全局布尔）：只决定念不念，不影响气泡与记忆
+       return typeof value === 'boolean'
+     case 'voiceName':
+-      // 音色必须是白名单内的 id；写错即非法，读取侧回落到默认音色并告警
+-      return typeof value === 'string' && isKnownVoice(value)
++      // 空串表示跟随当前语音提供商默认音色；非空时按安全音色标识校验。
++      return typeof value === 'string' && (value === '' || isKnownVoice(value))
+     case 'voiceVolume':
+       // 播放音量系数：0–1 的有限数，与 Audio.volume 同量纲；越界即非法（不夹取，读取侧回落默认）
+       return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1
+diff --git a/src/host/voice/registry.ts b/src/host/voice/registry.ts
+index c0db21ba..f7ce9a94 100644
+--- a/src/host/voice/registry.ts
++++ b/src/host/voice/registry.ts
+@@ -11,19 +11,33 @@
+ /** 历史内置实现的缓存标识，为既有缓存保留。 */
+ export const BUILTIN_VOICE_ID = 'edge'
+ 
+-/** 第三方语音实现：给一段文本，返回 mp3 字节。 */
++import type { VoiceInfo } from './voices.ts'
++
++/** 语音合成二进制输出：支持直接返回音频字节或携带真实 MIME 类型。 */
++export type VoiceSynthesizeOutput =
++  | Uint8Array
++  | { readonly audio: Uint8Array; readonly mimeType?: string }
++
++/** 第三方语音实现：给一段文本，返回音频字节及可选元信息。 */
+ export interface VoiceProvider {
+   /** 唯一标识；参与缓存键，换实现不会命中旧音频。 */
+   readonly id: string
+   /** 展示名，只用于排障。 */
+   readonly name: string
+   /**
+-   * 把一段文本合成为 mp3。
++   * 把一段文本合成为音频字节（支持 mp3 / wav / ogg / webm）。
+    *
+    * 失败必须抛错——宿主会归一成 `generate-error` 并记日志；自己吞掉会让上层以为成功。
+-   * 音色由提供者自行决定。
+    */
+-  synthesize(input: { readonly text: string; readonly rate: string }): Promise<Uint8Array>
++  synthesize(input: {
++    readonly text: string
++    readonly rate: string
++    readonly voice?: string
++  }): Promise<VoiceSynthesizeOutput>
++  /** 可选动态音色枚举，供设置页与 /voice/voices 返回当前通道真实音色。 */
++  listVoices?(): Promise<readonly VoiceInfo[]> | readonly VoiceInfo[]
++  /** 可选缓存作用域标识；底层提供商或参数变更时自动隔离旧缓存。 */
++  cacheScope?(): string
+ }
+ 
+ /** 当前生效的第三方实现；`null` 表示没有可用提供者。 */
+diff --git a/src/host/voice/cache.ts b/src/host/voice/cache.ts
+index 02ac2b9b..ec21b87b 100644
+--- a/src/host/voice/cache.ts
++++ b/src/host/voice/cache.ts
+@@ -14,9 +14,27 @@ export const CACHE_MAX_BYTES = 20 * 1024 * 1024
+ /** 缓存文件条数上限。 */
+ export const CACHE_MAX_FILES = 200
+ 
+-/** 缓存文件的完整路径：`<userRoot>/voice-cache/<key>.mp3`。 */
+-export function cachePath(userRoot: string, key: string): string {
+-  return join(userRoot, 'voice-cache', `${key}.mp3`)
++/** 支持的音频缓存扩展名与 MIME 映射。 */
++export const AUDIO_CACHE_EXTENSIONS: ReadonlyArray<readonly [string, string]> = [
++  ['audio/mpeg', '.mp3'],
++  ['audio/wav', '.wav'],
++  ['audio/ogg', '.ogg'],
++  ['audio/webm', '.webm']
++]
++
++/**
++ * 将音频 MIME 类型映射为规范缓存扩展名，未知类型回退 .mp3。
++ * @param mimeType - 音频 MIME 类型。
++ * @returns 带点号的扩展名。
++ */
++export function extensionForMime(mimeType?: string): string {
++  const matched = AUDIO_CACHE_EXTENSIONS.find(([mime]) => mime === mimeType)
++  return matched ? matched[1] : '.mp3'
++}
++
++/** 缓存文件的完整路径：`<userRoot>/voice-cache/<key><ext>`。 */
++export function cachePath(userRoot: string, key: string, mimeType = 'audio/mpeg'): string {
++  return join(userRoot, 'voice-cache', `${key}${extensionForMime(mimeType)}`)
+ }
+ 
+ /**
+@@ -66,7 +84,7 @@ export async function pruneCache(
+   }
+   const entries: { file: string; size: number; mtimeMs: number }[] = []
+   for (const name of names) {
+-    if (!name.endsWith('.mp3')) continue
++    if (!AUDIO_CACHE_EXTENSIONS.some(([, ext]) => name.endsWith(ext))) continue
+     const file = join(dir, name)
+     try {
+       const info = await stat(file)
+diff --git a/src/host/voice/speak.ts b/src/host/voice/speak.ts
+index 03ae6bfd..98e01586 100644
+--- a/src/host/voice/speak.ts
++++ b/src/host/voice/speak.ts
+@@ -7,9 +7,15 @@
+  * @module dsh-pet/src/host/voice/speak
+  */
+ import { rename, rm, stat, writeFile } from 'node:fs/promises'
+-import { cacheKey, cachePath, ensureCacheDir, pruneCache } from './cache.ts'
++import {
++  AUDIO_CACHE_EXTENSIONS,
++  cacheKey,
++  cachePath,
++  ensureCacheDir,
++  pruneCache
++} from './cache.ts'
+ import { activeVoiceProvider, type VoiceProvider } from './registry.ts'
+-import { DEFAULT_VOICE, VOICES, isKnownVoice, type VoiceInfo } from './voices.ts'
++import { VOICES, isKnownVoice, type VoiceInfo } from './voices.ts'
+ 
+ /** 单次请求允许的最大文本长度（字符，按 UTF-16 计）。 */
+ export const MAX_TEXT_CHARS = 500
+@@ -30,23 +36,24 @@ const STALE_WAIT_MS = 28_000
+ /** 一次合成的输入（已校验）。 */
+ interface SpeakInput {
+   readonly text: string
++  readonly voice?: string
+   readonly rate: string
+ }
+ 
+ /** 失败原因；路由层原样映射成 `result.ts` 的 reason。 */
+ export type SpeakFailure = 'bad-request' | 'voice-busy' | 'generate-error' | 'unsupported'
+ 
+-/** 合成结果：成功时给出最终 mp3 的绝对路径。 */
++/** 合成结果：成功时给出最终音频绝对路径与真实 MIME 类型。 */
+ export type SpeakResult =
+-  | { ok: true; file: string }
++  | { ok: true; file: string; contentType: string }
+   | { ok: false; reason: SpeakFailure; message: string }
+ 
+ /** 语音服务：路由层只依赖这两个方法。 */
+ export interface VoiceService {
+   /** 合成一段文本；同一输入命中缓存时不再联网。 */
+   speak(raw: unknown): Promise<SpeakResult>
+-  /** 兼容既有音色设置的白名单；第三方提供者自行选择音色。 */
+-  listVoices(): readonly VoiceInfo[]
++  /** 列出当前语音提供者支持的音色；未注册提供者时回退历史默认清单。 */
++  listVoices(): Promise<readonly VoiceInfo[]> | readonly VoiceInfo[]
+ }
+ 
+ /** 解析结论：成功给已校验输入，失败给一句可直接回给调用方的说明。 */
+@@ -63,23 +70,23 @@ function parseSpeakInput(raw: unknown): ParseResult {
+   if (!text) return { ok: false, message: 'text is required' }
+   if (text.length > MAX_TEXT_CHARS)
+     return { ok: false, message: `text too long (max ${MAX_TEXT_CHARS} chars)` }
+-  // 保留已有音色配置的校验行为，合成时由第三方提供者决定实际音色。
+-  const voice = body.voice === undefined ? DEFAULT_VOICE : body.voice
+-  if (typeof voice !== 'string' || !isKnownVoice(voice)) {
+-    return {
+-      ok: false,
+-      message: `unknown voice; allowed: ${VOICES.map((item) => item.id).join(', ')}`
++  const rawVoice = body.voice === undefined || body.voice === '' ? undefined : body.voice
++  let voice: string | undefined
++  if (rawVoice !== undefined) {
++    if (typeof rawVoice !== 'string' || !isKnownVoice(rawVoice)) {
++      return { ok: false, message: 'invalid voice identifier' }
+     }
++    voice = rawVoice.trim()
+   }
+   const rate = body.rate === undefined ? '+0%' : body.rate
+   if (typeof rate !== 'string' || !RATE_PATTERN.test(rate)) {
+     return { ok: false, message: 'rate must look like +0% or -10%' }
+   }
+-  const percent = Number(rate.slice(1, -1))
++  const percent = Number(rate.slice(0, -1))
+   if (!Number.isFinite(percent) || percent < RATE_MIN_PERCENT || percent > RATE_MAX_PERCENT) {
+     return { ok: false, message: `rate out of range (${RATE_MIN_PERCENT}%..+${RATE_MAX_PERCENT}%)` }
+   }
+-  return { ok: true, value: { text, rate } }
++  return { ok: true, value: { text, ...(voice ? { voice } : {}), rate } }
+ }
+ 
+ /** 断言用：`SpeakResult` 的构造点都经过这里，避免各处手写同一句文案。 */
+@@ -141,14 +148,20 @@ export function createVoiceService(options: {
+     })
+   }
+ 
+-  /** 缓存命中返回文件路径；不存在或空文件返回 undefined。 */
+-  async function findCached(target: string): Promise<string | undefined> {
+-    try {
+-      const info = await stat(target)
+-      return info.isFile() && info.size > 0 ? target : undefined
+-    } catch {
+-      return undefined
++  /** 按键检查所有支持的音频扩展名，命中即返回路径与对应 MIME 类型。 */
++  async function findCached(
++    key: string
++  ): Promise<{ file: string; contentType: string } | undefined> {
++    for (const [contentType] of AUDIO_CACHE_EXTENSIONS) {
++      const candidate = cachePath(userRoot, key, contentType)
++      try {
++        const info = await stat(candidate)
++        if (info.isFile() && info.size > 0) return { file: candidate, contentType }
++      } catch {
++        /* 尝试下一个扩展名 */
++      }
+     }
++    return undefined
+   }
+ 
+   /**
+@@ -159,18 +172,19 @@ export function createVoiceService(options: {
+   async function speak(raw: unknown): Promise<SpeakResult> {
+     const parsed = parseSpeakInput(raw)
+     if (!parsed.ok) return { ok: false, reason: 'bad-request', message: parsed.message }
+-    const { text, rate } = parsed.value
++    const { text, voice, rate } = parsed.value
+     // 每次请求现查一次：第三方可能运行中才注册、也可能被卸载，启动快照会漏掉这两种
+     const provider = activeVoiceProvider()
+     if (!provider) return { ok: false, reason: 'unsupported', message: '未注册语音提供者' }
+-    const source = provider.id
+-    // 来源进缓存键，提供者切换后不会命中旧实现的音频。
+-    const target = cachePath(userRoot, cacheKey(source, '', rate, text))
++    const scope = typeof provider.cacheScope === 'function' ? provider.cacheScope() : ''
++    const source = scope ? `${provider.id}:${scope}` : provider.id
++    // 来源、作用域与音色均进入缓存键，切换引擎或音色后不会命中旧音频。
++    const key = cacheKey(source, voice ?? '', rate, text)
+     const startedMs = Date.now()
+-    const cached = await findCached(target)
++    const cached = await findCached(key)
+     if (cached) {
+       log?.info?.(`[dsh-pet] voice speak: cache=hit chars=${text.length} voice=${source}`)
+-      return { ok: true, file: cached }
++      return { ok: true, file: cached.file, contentType: cached.contentType }
+     }
+     if (queueUsed >= MAX_QUEUE) {
+       log?.warn?.(
+@@ -178,7 +192,7 @@ export function createVoiceService(options: {
+       )
+       return { ok: false, reason: 'voice-busy', message: 'voice queue is full, retry later' }
+     }
+-    const queue = { dropped: false }
++    const queue = { dropped: false, file: '', contentType: 'audio/mpeg' }
+     const queuedMs = Date.now()
+     try {
+       await enqueue(async () => {
+@@ -187,7 +201,9 @@ export function createVoiceService(options: {
+           return
+         }
+         const dir = await ensureCacheDir(userRoot)
+-        await synthesizeWithProvider(provider, { text, rate }, target)
++        const written = await synthesizeWithProvider(provider, { text, voice, rate }, userRoot, key)
++        queue.file = written.file
++        queue.contentType = written.contentType
+         // 淘汰放在成功之后：失败时不该为腾地方而删掉还能用的缓存
+         await pruneCache(dir)
+       })
+@@ -208,10 +224,27 @@ export function createVoiceService(options: {
+     log?.info?.(
+       `[dsh-pet] voice speak: cache=miss chars=${text.length} voice=${source} ms=${Date.now() - startedMs}`
+     )
+-    return { ok: true, file: target }
++    return { ok: true, file: queue.file, contentType: queue.contentType }
++  }
++
++  /**
++   * 返回当前已注册语音提供者的动态音色清单，未注册或未实现时回退历史默认清单。
++   * @returns 可选音色列表。
++   */
++  async function listVoices(): Promise<readonly VoiceInfo[]> {
++    const provider = activeVoiceProvider()
++    if (provider?.listVoices) {
++      try {
++        const list = await provider.listVoices()
++        if (Array.isArray(list)) return list
++      } catch {
++        /* 音色枚举失败时回退默认清单 */
++      }
++    }
++    return VOICES
+   }
+ 
+-  return { listVoices: () => VOICES, speak }
++  return { listVoices, speak }
+ }
+ 
+ /** 给一个 Promise 套超时；超时 reject，原 Promise 不被取消（provider 自己该处理放弃）。 */
+@@ -233,20 +266,35 @@ function withTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T> {
+ }
+ 
+ /**
+- * 用第三方实现合成音频并原子写入缓存。
++ * 用第三方实现合成音频并按真实 MIME 类型原子写入缓存。
+  * @param provider 本次请求选定的语音提供者。
+- * @param input 已校验的文本与语速。
+- * @param target 最终缓存文件路径。
+- * @returns 完整音频写入后结束的 Promise。
++ * @param input 已校验的文本、可选音色与语速。
++ * @param userRoot 用户数据根。
++ * @param key 缓存键。
++ * @returns 最终音频路径与 MIME 类型。
+  * @throws 提供者失败、超时、返回空音频或写入失败时抛错。
+  */
+ async function synthesizeWithProvider(
+   provider: VoiceProvider,
+   input: SpeakInput,
+-  target: string
+-): Promise<void> {
+-  const bytes = await withTimeout(provider.synthesize(input), PROVIDER_TIMEOUT_MS)
+-  if (bytes.length === 0) throw new Error('voice provider returned empty audio')
++  userRoot: string,
++  key: string
++): Promise<{ file: string; contentType: string }> {
++  const raw = await withTimeout(
++    provider.synthesize({
++      text: input.text,
++      rate: input.rate,
++      ...(input.voice ? { voice: input.voice } : {})
++    }),
++    PROVIDER_TIMEOUT_MS
++  )
++  const bytes = raw instanceof Uint8Array ? raw : raw.audio
++  const contentType =
++    raw instanceof Uint8Array || !raw.mimeType ? 'audio/mpeg' : raw.mimeType
++  if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
++    throw new Error('voice provider returned empty audio')
++  }
++  const target = cachePath(userRoot, key, contentType)
+   // 只有完整文件才进入缓存，避免并发调用读到写到一半的音频。
+   const staging = `${target}.part`
+   try {
+@@ -256,4 +304,5 @@ async function synthesizeWithProvider(
+     await rm(staging, { force: true }).catch(() => undefined)
+     throw error
+   }
++  return { file: target, contentType }
+ }
+diff --git a/src/host/routes/voice.ts b/src/host/routes/voice.ts
+index e5cf653f..6028068a 100644
+--- a/src/host/routes/voice.ts
++++ b/src/host/routes/voice.ts
+@@ -18,7 +18,7 @@ export async function handleVoiceRoutes(
+ 
+   if (rest === 'voice/voices') {
+     if (method !== 'GET') return methodNotAllowed()
+-    return okResult({ ok: true, voices: deps.voice.listVoices() })
++    return okResult({ ok: true, voices: await deps.voice.listVoices() })
+   }
+ 
+   if (rest === 'voice/speak') {
+@@ -31,7 +31,7 @@ export async function handleVoiceRoutes(
+     }
+     const result = await deps.voice.speak(parsed)
+     if (!result.ok) return failResult(result.reason, result.message)
+-    return { kind: 'file', file: result.file, contentType: 'audio/mpeg' }
++    return { kind: 'file', file: result.file, contentType: result.contentType }
+   }
+ 
+   // 与 /voice/speak 反向：音频进、文字出。格式由宿主 provider 校验，这里只转发结论。

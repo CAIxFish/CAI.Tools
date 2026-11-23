@@ -19,6 +19,8 @@ const error = ref('')
 const notice = ref('')
 const advanced = ref('')
 const advancedError = ref('')
+const voiceChoices = ref<Array<{ id: string; name: string; tag?: string; locale?: string }>>([])
+const activeVoiceSummary = ref('')
 const behaviorFields = [
   {
     key: 'whisperEnabled',
@@ -126,6 +128,7 @@ async function load(): Promise<void> {
     visible.value = enabled
     if (!instances.value.some(matchesSelection)) selection.value = instances.value[0]?.key || ''
     refreshAdvanced()
+    await loadVoiceOptions()
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : '伙伴配置读取失败，请重试。'
   } finally {
@@ -212,12 +215,34 @@ function updatePosition(key: string, value: string | number): void {
 }
 
 /**
+ * 加载当前默认语音通道摘要与可选音色列表，失败时不阻断伙伴设置页。
+ * @returns 读取完成后结束的 Promise。
+ */
+async function loadVoiceOptions(): Promise<void> {
+  try {
+    const [ttsRes, setRes, voicesRes] = await Promise.all([
+      window.ztools.internal.providers.getAll('tts'),
+      window.ztools.internal.providers.getSettings(),
+      window.ztools.internal.providers.listVoices()
+    ])
+    const allTts = ttsRes.success && ttsRes.data ? ttsRes.data : []
+    const defaultId = setRes.success && setRes.data ? setRes.data.defaultId.tts : undefined
+    const active = allTts.find((item) => item.id === defaultId) ?? allTts[0]
+    activeVoiceSummary.value = active ? `当前朗读通道：${active.label}` : '当前尚未配置朗读通道'
+    voiceChoices.value = voicesRes.success && voicesRes.data ? voicesRes.data : []
+  } catch {
+    activeVoiceSummary.value = '语音通道状态暂不可用'
+    voiceChoices.value = []
+  }
+}
+
+/**
  * 编辑 main 层全局偏好，不改其他种类默认值。
  * @param key 全局字段名。
  * @param value 新偏好值。
  * @returns 无返回值。
  */
-function updateGlobal(key: string, value: boolean): void {
+function updateGlobal(key: string, value: boolean | string | number): void {
   editor.layers.main[key] = value
   notice.value = ''
   refreshAdvanced()
@@ -382,6 +407,14 @@ function openProviders(): Promise<unknown> {
   return router.push('/providers')
 }
 
+/**
+ * 直达 CAI 提供商设置中的语音 Tab。
+ * @returns 路由切换结果。
+ */
+function openVoiceProviders(): Promise<unknown> {
+  return router.push({ path: '/providers', query: { tab: 'voice' } })
+}
+
 onMounted(load)
 </script>
 
@@ -536,6 +569,57 @@ onMounted(load)
         :disabled="saving || !!advancedError || editor.conflicts.has(current.entry)"
       >
         <legend>声音与提醒 <span>全局默认偏好</span></legend>
+        <div class="voice-provider-bar">
+          <p data-testid="companion-voice-summary">
+            {{ activeVoiceSummary || '语音朗读通过 CAI 统一语音提供商驱动。' }}
+          </p>
+          <button
+            type="button"
+            class="btn"
+            data-testid="companion-open-voice-providers"
+            @click="openVoiceProviders"
+          >
+            配置语音提供商
+          </button>
+        </div>
+        <label class="field">
+          <span>朗读音色</span>
+          <select
+            class="select"
+            data-testid="companion-voice-name"
+            :value="String(editor.layers.main.voiceName ?? '')"
+            @change="updateGlobal('voiceName', text($event))"
+          >
+            <option value="">跟随提供商默认音色</option>
+            <option
+              v-if="
+                editor.layers.main.voiceName &&
+                !voiceChoices.some((item) => item.id === editor.layers.main.voiceName)
+              "
+              :value="String(editor.layers.main.voiceName)"
+            >
+              当前已保存（{{ editor.layers.main.voiceName }}）
+            </option>
+            <option v-for="voice in voiceChoices" :key="voice.id" :value="voice.id">
+              {{ voice.name }} <template v-if="voice.tag">· {{ voice.tag }}</template>
+            </option>
+          </select>
+        </label>
+        <label class="field">
+          <span
+            >朗读音量（{{ Math.round(Number(editor.layers.main.voiceVolume ?? 1) * 100) }}%）</span
+          >
+          <input
+            class="input"
+            data-testid="companion-voice-volume"
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            :value="Number(editor.layers.main.voiceVolume ?? 1)"
+            @input="updateGlobal('voiceVolume', Number(text($event)))"
+          />
+        </label>
         <label v-for="field in globalFields" :key="field.key" class="switch-row"
           ><span>{{ field.label }}</span
           ><input
@@ -715,6 +799,14 @@ pre {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.voice-provider-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
 }
 footer {
   position: sticky;

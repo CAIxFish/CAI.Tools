@@ -63,6 +63,7 @@ import { startProviderBridgeHost } from '../core/provider/providerBridgeHost'
 import { runStartupDataMigrations } from '../core/startupDataMigrations'
 import superPanelManager from '../core/superPanelManager'
 import translationManager from '../core/translationManager'
+import { cleanupVoiceProviders, registerVoiceProviders } from '../core/voice/voiceProviderRegistry'
 
 /**
  * 快捷键触发时携带的文件输入
@@ -205,6 +206,9 @@ class APIManager {
       }
     })
 
+    // 注册全部内置语音（TTS / STT）提供商并异步探测本地神经语音模型状态。
+    registerVoiceProviders()
+
     // 设置一些特殊的IPC处理器
     this.setupSpecialHandlers()
 
@@ -259,9 +263,11 @@ class APIManager {
 
   /**
    * 清理 API 管理器持有的运行时资源。
+   * @returns 无返回值。
    */
   public cleanup(): void {
     settingsAPI.cleanup()
+    cleanupVoiceProviders()
   }
 
   /**

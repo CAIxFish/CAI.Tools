@@ -964,6 +964,10 @@ window.ztools = {
     // 统一调用入口：providerId 可选，缺省走该 type 的默认渠道。
     invokeProvider: async (type, input, providerId) => {
       return await ipcInvoke('providersInvoke', { type, input, providerId })
+    },
+    // 查询指定或默认 TTS 提供商的可选音色列表。
+    listVoices: async (providerId) => {
+      return await ipcInvoke('providersListVoices', { providerId })
     }
   },
 
@@ -983,6 +987,44 @@ window.ztools = {
     return await ipcInvoke('providersInvoke', {
       type: 'ocr',
       input: { image, lang },
+      providerId
+    })
+  },
+
+  /**
+   * 语音合成便捷封装：ztools.tts(text, { voice?, rate?, providerId? }) → { audioBase64, mimeType, voiceId? }
+   * @param {string} text 待合成文本。
+   * @param {{ voice?: string, rate?: string, providerId?: string }} [options] 可选音色、语速和指定提供商。
+   * @returns {Promise<{ audioBase64: string, mimeType: string, voiceId?: string }>} 合成音频结果。
+   */
+  tts: async (text, options = {}) => {
+    const { voice, rate, providerId } = options || {}
+    return await ipcInvoke('providersInvoke', {
+      type: 'tts',
+      input: { text, voice, rate },
+      providerId
+    })
+  },
+
+  /**
+   * 语音识别便捷封装：ztools.stt(audio, { language?, providerId? }) → { text, detectedLanguage? }
+   * @param {string | Uint8Array | ArrayBuffer} audio WAV 音频 Base64 字符串或原始字节。
+   * @param {{ language?: string, providerId?: string }} [options] 可选语言提示和指定提供商。
+   * @returns {Promise<{ text: string, detectedLanguage?: string }>} 转写结果。
+   */
+  stt: async (audio, options = {}) => {
+    const { language, providerId } = options || {}
+    let audioBase64 = ''
+    if (typeof audio === 'string') {
+      audioBase64 = audio
+    } else if (audio instanceof Uint8Array) {
+      audioBase64 = Buffer.from(audio).toString('base64')
+    } else if (audio instanceof ArrayBuffer) {
+      audioBase64 = Buffer.from(new Uint8Array(audio)).toString('base64')
+    }
+    return await ipcInvoke('providersInvoke', {
+      type: 'stt',
+      input: { audioBase64, mimeType: 'audio/wav', language },
       providerId
     })
   },
@@ -1760,7 +1802,20 @@ window.ztools = {
       getTranslationStatus: async () =>
         await electron.ipcRenderer.invoke('internal:providers-translation-status'),
       setTranslationEnabled: async (enabled) =>
-        await electron.ipcRenderer.invoke('internal:providers-translation-set-enabled', enabled)
+        await electron.ipcRenderer.invoke('internal:providers-translation-set-enabled', enabled),
+      // 语音提供商音色、试听与本地神经语音生命周期管理
+      listVoices: async (providerId) =>
+        await electron.ipcRenderer.invoke('internal:providers-list-voices', providerId),
+      testVoice: async (payload) =>
+        await electron.ipcRenderer.invoke('internal:providers-test-voice', payload),
+      getLocalVoiceStatus: async () =>
+        await electron.ipcRenderer.invoke('internal:providers-local-voice-status'),
+      downloadLocalVoice: async (kind) =>
+        await electron.ipcRenderer.invoke('internal:providers-local-voice-download', kind),
+      cancelLocalVoiceDownload: async (kind) =>
+        await electron.ipcRenderer.invoke('internal:providers-local-voice-cancel', kind),
+      uninstallLocalVoice: async (kind) =>
+        await electron.ipcRenderer.invoke('internal:providers-local-voice-uninstall', kind)
     },
 
     // ==================== 网页快开 API ====================

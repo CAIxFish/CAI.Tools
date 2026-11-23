@@ -36,6 +36,16 @@ class PluginProvidersAPI {
       },
 
       /**
+       * 查询指定或默认 TTS 提供商的可选音色列表。
+       * @param _event 当前插件 IPC 事件。
+       * @param payload 可选 providerId。
+       * @returns 音色元数据数组。
+       */
+      providersListVoices: async (_event, payload?: { providerId?: string }) => {
+        return await providerManager.listVoices(payload?.providerId)
+      },
+
+      /**
        * 统一调用入口：type 必填，input 必填，providerId 可选（缺省走默认）。
        * 成功直接返回 provider 的输出；失败抛 Error（分发器已处理前缀去除）。
        */

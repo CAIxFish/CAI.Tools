@@ -11,6 +11,8 @@ import httpServer from '../../core/httpServer.js'
 import mcpServer from '../../core/mcpServer.js'
 import superPanelManager from '../../core/superPanelManager.js'
 import translationManager from '../../core/translationManager.js'
+import { localNeuralVoiceManager } from '../../core/voice/voiceProviderRegistry'
+import type { LocalNeuralVoiceKind } from '../../core/voice/localNeuralVoiceManager'
 import providerManager from '../../core/provider/providerManager.js'
 import aiModelsAPI from '../renderer/aiModels.js'
 import commandsAPI from '../renderer/commands.js'
@@ -1012,6 +1014,139 @@ export class InternalPluginAPI {
         }
         translationManager.updateEnabled(enabled)
         return { success: true }
+      }
+    )
+
+    // 语音提供商音色枚举、试听与本地神经语音生命周期管理（仅限设置内置插件）。
+    ipcMain.handle('internal:providers-list-voices', async (event, providerId?: string) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:providers-list-voices')
+      }
+      try {
+        const data = await providerManager.listVoices(providerId)
+        return { success: true, data }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '获取音色列表失败'
+        }
+      }
+    })
+
+    ipcMain.handle(
+      'internal:providers-test-voice',
+      async (
+        event,
+        payload?: { providerId?: string; text?: string; voice?: string; rate?: string }
+      ) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:providers-test-voice')
+        }
+        try {
+          const text =
+            typeof payload?.text === 'string' && payload.text.trim()
+              ? payload.text.trim()
+              : '你好，这是 CAI 语音合成试听测试。'
+          const data = await providerManager.invoke(
+            'tts',
+            {
+              text,
+              ...(payload?.voice ? { voice: payload.voice } : {}),
+              ...(payload?.rate ? { rate: payload.rate } : {})
+            },
+            payload?.providerId ? { providerId: payload.providerId } : undefined
+          )
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '语音试听失败'
+          }
+        }
+      }
+    )
+
+    ipcMain.handle('internal:providers-local-voice-status', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:providers-local-voice-status')
+      }
+      try {
+        await localNeuralVoiceManager.init()
+        return {
+          success: true,
+          data: {
+            ...localNeuralVoiceManager.getAllStatus(),
+            manifests: {
+              tts: {
+                engineName: localNeuralVoiceManager.getManifest('tts').engineName,
+                license: localNeuralVoiceManager.getManifest('tts').license,
+                approxSizeLabel: localNeuralVoiceManager.getManifest('tts').approxSizeLabel
+              },
+              stt: {
+                engineName: localNeuralVoiceManager.getManifest('stt').engineName,
+                license: localNeuralVoiceManager.getManifest('stt').license,
+                approxSizeLabel: localNeuralVoiceManager.getManifest('stt').approxSizeLabel
+              }
+            }
+          }
+        }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '读取本地语音引擎状态失败'
+        }
+      }
+    })
+
+    ipcMain.handle(
+      'internal:providers-local-voice-download',
+      async (event, kind: LocalNeuralVoiceKind) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:providers-local-voice-download')
+        }
+        if (kind !== 'tts' && kind !== 'stt') {
+          return { success: false, error: '不支持的本地语音能力类型' }
+        }
+        // 后台启动下载，设置页通过轮询状态展示实时进度与最终结果。
+        void localNeuralVoiceManager.downloadAndInstall(kind).catch((error) => {
+          console.warn(`[Voice] 本地语音(${kind})下载失败:`, error)
+        })
+        return { success: true, data: localNeuralVoiceManager.getStatus(kind) }
+      }
+    )
+
+    ipcMain.handle(
+      'internal:providers-local-voice-cancel',
+      async (event, kind: LocalNeuralVoiceKind) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:providers-local-voice-cancel')
+        }
+        if (kind !== 'tts' && kind !== 'stt') {
+          return { success: false, error: '不支持的本地语音能力类型' }
+        }
+        localNeuralVoiceManager.cancelDownload(kind)
+        return { success: true, data: localNeuralVoiceManager.getStatus(kind) }
+      }
+    )
+
+    ipcMain.handle(
+      'internal:providers-local-voice-uninstall',
+      async (event, kind: LocalNeuralVoiceKind) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:providers-local-voice-uninstall')
+        }
+        if (kind !== 'tts' && kind !== 'stt') {
+          return { success: false, error: '不支持的本地语音能力类型' }
+        }
+        try {
+          const data = await localNeuralVoiceManager.uninstall(kind)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '卸载本地语音模型失败'
+          }
+        }
       }
     )
 

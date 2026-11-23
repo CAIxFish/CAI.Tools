@@ -24,6 +24,16 @@
       "type": "ocr",
       "label": "示例 OCR",
       "description": "Mock OCR provider，仅用于演示接入流程"
+    },
+    "tts": {
+      "type": "tts",
+      "label": "示例语音合成",
+      "description": "Mock TTS provider，仅用于演示接入流程"
+    },
+    "stt": {
+      "type": "stt",
+      "label": "示例语音识别",
+      "description": "Mock STT provider，仅用于演示接入流程"
     }
   }
 }

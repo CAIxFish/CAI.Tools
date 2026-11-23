@@ -498,6 +498,12 @@ async function start(options) {
       imageHostPath: (ref) => imagePath(ref.attachmentId)
     }
     if (options.speech) context.ctx.speechToText = options.speech
+    if (options.voiceBridge?.voice && typeof upstream.registerVoiceProvider === 'function') {
+      disposers.push(upstream.registerVoiceProvider(options.voiceBridge.voice))
+    }
+    if (options.voiceBridge?.speech && typeof upstream.registerSpeechProvider === 'function') {
+      disposers.push(upstream.registerSpeechProvider(options.voiceBridge.speech))
+    }
     server = await upstream.startRouter(context.routes, {
       security,
       ai,

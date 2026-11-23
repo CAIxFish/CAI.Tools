@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { getZToolsRoot } from '../appData/appDataPaths'
 import { isDevelopmentRuntime } from '../runtimeMode'
 import { DshPetSpeechService } from './dshPetSpeechService'
+import { createDshPetVoiceBridge } from './dshPetVoiceBridge'
 import { createDshPetModelService, type DshPetFallbackAi } from './dshPetModelService'
 import type { CompanionIdleAdapter } from './companionIdle'
 import type {
@@ -261,6 +262,7 @@ export class DshPetRuntime {
               petKeys: [...DESKTOP_COMPANION_EDITABLE_PET_KEYS]
             },
             speech: new DshPetSpeechService(),
+            voiceBridge: createDshPetVoiceBridge(),
             initialSurfaceVisible: false,
             createTray: false,
             onDrop: this.onDrop,
