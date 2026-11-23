@@ -8,9 +8,9 @@
 
 _基于 [ZTools](https://github.com/ZToolsCenter/ZTools) 的独立本地项目 | 当前版本 3.2.0-local.22_
 
-[![GitHub release](https://img.shields.io/github/v/release/Caicy/CAI.Tools)](https://github.com/Caicy/CAI.Tools/releases)
-[![License](https://img.shields.io/github/license/Caicy/CAI.Tools)](./LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/Caicy/CAI.Tools)
+[![GitHub release](https://img.shields.io/github/v/release/CAIxFish/CAI.Tools)](https://github.com/CAIxFish/CAI.Tools/releases)
+[![License](https://img.shields.io/github/license/CAIxFish/CAI.Tools)](./LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/CAIxFish/CAI.Tools)
 
 [English](./README.md) | 简体中文
 
@@ -113,7 +113,7 @@ Git 镜像协议、插件数据投影与 AI 凭据隔离已落地：插件数据
 
 仓库采用私有分发，需先在浏览器登录有访问权限的 GitHub 账号。新构建使用 CAI 名称；历史版本的文件名保留 CAI.Tools。
 
-从 [Releases](https://github.com/Caicy/CAI.Tools/releases) 页面下载 Windows x64 本地版：
+从 [Releases](https://github.com/CAIxFish/CAI.Tools/releases) 页面下载 Windows x64 本地版：
 
 - `CAI-x.x.x-win-x64-setup.exe` - NSIS 安装包
 - `CAI-x.x.x-win-x64.zip` - 免安装压缩包
@@ -125,7 +125,7 @@ macOS 与 Linux 暂无预编译产物，请从源码构建。
 
 ```bash
 # 克隆仓库（包含子模块）
-git clone https://github.com/Caicy/CAI.Tools.git --recurse-submodules
+git clone https://github.com/CAIxFish/CAI.Tools.git --recurse-submodules
 cd CAI.Tools
 
 # 安装依赖
@@ -233,7 +233,7 @@ CAI/
 2. 拉取完整代码（含子模块）
 
 ```bash
-git clone https://github.com/Caicy/CAI.Tools.git --recurse-submodules
+git clone https://github.com/CAIxFish/CAI.Tools.git --recurse-submodules
 ```
 
 ### 开发命令
@@ -320,7 +320,7 @@ pnpm sync-api-types   # 同步 ztools-api-types 类型
 
 ## 🐛 问题反馈
 
-遇到问题？请在 [Issues](https://github.com/Caicy/CAI.Tools/issues) 中反馈。
+遇到问题？请在 [Issues](https://github.com/CAIxFish/CAI.Tools/issues) 中反馈。
 
 提交 Issue 时请包含：
 

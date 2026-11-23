@@ -5,13 +5,13 @@
   "description": "CAI 本地工具箱",
   "main": "./out/main/index.js",
   "author": "Caicy",
-  "homepage": "https://github.com/Caicy/CAI.Tools",
+  "homepage": "https://github.com/CAIxFish/CAI.Tools",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Caicy/CAI.Tools.git"
+    "url": "https://github.com/CAIxFish/CAI.Tools.git"
   },
   "bugs": {
-    "url": "https://github.com/Caicy/CAI.Tools/issues"
+    "url": "https://github.com/CAIxFish/CAI.Tools/issues"
   },
   "license": "MIT",
   "scripts": {

@@ -45,13 +45,13 @@ describe('installed electron-updater release channel behavior', () => {
     const request = vi.fn(async (options) => {
       if (options.path.endsWith('.atom'))
         return `<?xml version="1.0"?><feed>
-        <entry><title>stable</title><link href="https://github.com/Caicy/CAI.Tools/releases/tag/v99.0.0"/></entry>
-        <entry><title>local</title><link href="https://github.com/Caicy/CAI.Tools/releases/tag/v3.2.0-local.10"/></entry>
+        <entry><title>stable</title><link href="https://github.com/CAIxFish/CAI.Tools/releases/tag/v99.0.0"/></entry>
+        <entry><title>local</title><link href="https://github.com/CAIxFish/CAI.Tools/releases/tag/v3.2.0-local.10"/></entry>
       </feed>`
       return 'version: 3.2.0-local.10\nfiles:\n  - url: CAI-setup.exe\n    sha512: fixture\n    size: 123\n'
     })
     const provider = new GitHubProvider(
-      { provider: 'github', owner: 'Caicy', repo: 'CAI.Tools' },
+      { provider: 'github', owner: 'CAIxFish', repo: 'CAI.Tools' },
       updaterFor('3.2.0-local.9'),
       {
         platform: 'win32',
@@ -62,10 +62,10 @@ describe('installed electron-updater release channel behavior', () => {
     const update = await provider.getLatestVersion()
     expect(update.version).toBe('3.2.0-local.10')
     expect(request.mock.calls[1][0].path).toBe(
-      '/Caicy/CAI.Tools/releases/download/v3.2.0-local.10/local.yml'
+      '/CAIxFish/CAI.Tools/releases/download/v3.2.0-local.10/local.yml'
     )
     expect(provider.resolveFiles(update)[0].url.toString()).toBe(
-      'https://github.com/Caicy/CAI.Tools/releases/download/v3.2.0-local.10/CAI-setup.exe'
+      'https://github.com/CAIxFish/CAI.Tools/releases/download/v3.2.0-local.10/CAI-setup.exe'
     )
     expect(request.mock.calls.every(([options]) => options.hostname === 'github.com')).toBe(true)
   })

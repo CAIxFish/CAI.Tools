@@ -85,7 +85,7 @@ export function getProcessedVersion() {
  * @returns {string} 可追加到更新说明的下载链接 Markdown。
  */
 export function generateDownloadLinksMarkdown(version, artifactNames, isDev) {
-  const releases = 'https://github.com/Caicy/CAI.Tools/releases'
+  const releases = 'https://github.com/CAIxFish/CAI.Tools/releases'
   const tag = `v${encodeURIComponent(version)}`
   const releasePage = isDev ? releases : `${releases}/tag/${tag}`
   const links = [`- [CAI.Tools 发布页](${releasePage})`]

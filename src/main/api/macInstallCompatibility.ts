@@ -103,7 +103,7 @@ export async function getMacInstallCompatibility(): Promise<MacInstallCompatibil
     const updateConfig = yaml.parse(await fs.readFile(updateConfigPath, 'utf8'))
     hasUpdateConfig =
       updateConfig?.provider === 'github' &&
-      updateConfig?.owner === 'Caicy' &&
+      updateConfig?.owner === 'CAIxFish' &&
       updateConfig?.repo === 'CAI.Tools' &&
       updateConfig?.channel === getGitHubUpdateChannel(app.getVersion()) &&
       !updateConfig?.token &&

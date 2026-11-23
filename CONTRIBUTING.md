@@ -8,7 +8,7 @@ CAI.Tools 是 [ZTools](https://github.com/ZToolsCenter/ZTools) 的免登录本�
 
 ### 报告 Bug
 
-如果你发现了 Bug，请在 [Issues](https://github.com/Caicy/CAI.Tools/issues) 中创建一个新的 Issue，并提供以下信息：
+如果你发现了 Bug，请在 [Issues](https://github.com/CAIxFish/CAI.Tools/issues) 中创建一个新的 Issue，并提供以下信息：
 
 - 操作系统版本（macOS/Windows/Linux 版本号）
 - CAI.Tools 版本号（设置页或 `package.json`）
@@ -44,7 +44,7 @@ git clone https://github.com/your-username/CAI.Tools.git --recurse-submodules
 cd CAI.Tools
 
 # 添加上游仓库
-git remote add upstream https://github.com/Caicy/CAI.Tools.git
+git remote add upstream https://github.com/CAIxFish/CAI.Tools.git
 ```
 
 仓库包含两个子模块：`ztools-api-types`（插件 API 类型定义）和 `ztools-plugin-cli`（插件开发 CLI）。如需修改它们，请分别 fork [ztools-api-types](https://github.com/ZToolsCenter/ztools-api-types) 和 [ztools-plugin-cli](https://github.com/ZToolsCenter/ztools-plugin-cli)。

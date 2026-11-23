@@ -33,12 +33,12 @@ const validInstallInfo: WindowsInstallInfo = {
 
 describe('validateWindowsInstall', () => {
   it('builds a version-specific download page for stable and prerelease versions', () => {
-    expect(getWindowsReleaseUrl()).toBe('https://github.com/Caicy/CAI.Tools/releases')
+    expect(getWindowsReleaseUrl()).toBe('https://github.com/CAIxFish/CAI.Tools/releases')
     expect(getWindowsReleaseUrl('3.0.0')).toBe(
-      'https://github.com/Caicy/CAI.Tools/releases/tag/v3.0.0'
+      'https://github.com/CAIxFish/CAI.Tools/releases/tag/v3.0.0'
     )
     expect(getWindowsReleaseUrl('3.0.0-beta.8')).toBe(
-      'https://github.com/Caicy/CAI.Tools/releases/tag/v3.0.0-beta.8'
+      'https://github.com/CAIxFish/CAI.Tools/releases/tag/v3.0.0-beta.8'
     )
   })
 
@@ -153,7 +153,7 @@ describe('packaged Windows update configuration', /**
         path.join(resources, 'app-update.yml'),
         yaml.stringify({
           provider: 'github',
-          owner: 'Caicy',
+          owner: 'CAIxFish',
           repo: 'CAI.Tools',
           channel
         })
@@ -186,7 +186,7 @@ describe('packaged Windows update configuration', /**
         path.join(resources, 'app-update.yml'),
         yaml.stringify({
           provider: 'github',
-          owner: 'Caicy',
+          owner: 'CAIxFish',
           repo: 'CAI.Tools',
           channel: 'preview',
           ...override

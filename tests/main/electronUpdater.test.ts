@@ -105,7 +105,7 @@ describe('ElectronUpdaterService cancellation', () => {
     })
     expect(updaterMocks.setFeedURL).toHaveBeenCalledWith({
       provider: 'github',
-      owner: 'Caicy',
+      owner: 'CAIxFish',
       repo: 'CAI.Tools',
       private: false
     })

@@ -1,4 +1,4 @@
-export const GITHUB_UPDATE_OWNER = 'Caicy'
+export const GITHUB_UPDATE_OWNER = 'CAIxFish'
 export const GITHUB_UPDATE_REPO = 'CAI.Tools'
 export const GITHUB_REPOSITORY_URL = `https://github.com/${GITHUB_UPDATE_OWNER}/${GITHUB_UPDATE_REPO}`
 export const GITHUB_ISSUES_URL = `${GITHUB_REPOSITORY_URL}/issues`

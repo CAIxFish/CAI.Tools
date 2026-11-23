@@ -32,7 +32,7 @@ const validInstallInfo: MacInstallInfo = {
 
 describe('validateMacInstall', () => {
   it('uses the GitHub latest Release page for complete-install migration', () => {
-    expect(MAC_RELEASE_URL).toBe('https://github.com/Caicy/CAI.Tools/releases')
+    expect(MAC_RELEASE_URL).toBe('https://github.com/CAIxFish/CAI.Tools/releases')
   })
 
   it('accepts a complete signed installation with update configuration', () => {
@@ -143,7 +143,7 @@ describe('packaged macOS update configuration', /**
         path.join(resources, 'app-update.yml'),
         yaml.stringify({
           provider: 'github',
-          owner: 'Caicy',
+          owner: 'CAIxFish',
           repo: 'CAI.Tools',
           channel
         })
@@ -173,7 +173,7 @@ describe('packaged macOS update configuration', /**
         path.join(resources, 'app-update.yml'),
         yaml.stringify({
           provider: 'github',
-          owner: 'Caicy',
+          owner: 'CAIxFish',
           repo: 'CAI.Tools',
           channel: 'preview',
           ...override

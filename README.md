@@ -8,9 +8,9 @@
 
 _Independent local project based on [ZTools](https://github.com/ZToolsCenter/ZTools) | Current version 3.2.0-local.22_
 
-[![GitHub release](https://img.shields.io/github/v/release/Caicy/CAI.Tools)](https://github.com/Caicy/CAI.Tools/releases)
-[![License](https://img.shields.io/github/license/Caicy/CAI.Tools)](./LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/Caicy/CAI.Tools)
+[![GitHub release](https://img.shields.io/github/v/release/CAIxFish/CAI.Tools)](https://github.com/CAIxFish/CAI.Tools/releases)
+[![License](https://img.shields.io/github/license/CAIxFish/CAI.Tools)](./LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/CAIxFish/CAI.Tools)
 
 English | [简体中文](./README_CN.md)
 
@@ -113,7 +113,7 @@ Bundled plugins live in `internal-plugins/` and ship inside the app. Being bundl
 
 #### Method 1: Download Pre-built Version (Recommended)
 
-Sign into a GitHub account with repository access, then download the Windows x64 local edition from [Releases](https://github.com/Caicy/CAI.Tools/releases):
+Sign into a GitHub account with repository access, then download the Windows x64 local edition from [Releases](https://github.com/CAIxFish/CAI.Tools/releases):
 
 - `CAI-x.x.x-win-x64-setup.exe` - NSIS installer
 - `CAI-x.x.x-win-x64.zip` - Portable archive
@@ -125,7 +125,7 @@ No pre-built macOS or Linux artifacts yet; build from source instead.
 
 ```bash
 # Clone the repository with submodules
-git clone https://github.com/Caicy/CAI.Tools.git --recurse-submodules
+git clone https://github.com/CAIxFish/CAI.Tools.git --recurse-submodules
 cd CAI.Tools
 
 # Install dependencies
@@ -233,7 +233,7 @@ CAI.Tools/
 2. Clone with submodules
 
 ```bash
-git clone https://github.com/Caicy/CAI.Tools.git --recurse-submodules
+git clone https://github.com/CAIxFish/CAI.Tools.git --recurse-submodules
 ```
 
 ### Development Commands
@@ -320,7 +320,7 @@ pnpm sync-api-types   # Sync ztools-api-types definitions
 
 ## 🐛 Issue Reporting
 
-Having issues? Please report them in [Issues](https://github.com/Caicy/CAI.Tools/issues).
+Having issues? Please report them in [Issues](https://github.com/CAIxFish/CAI.Tools/issues).
 
 When submitting an issue, please include:
 
@@ -329,7 +329,7 @@ When submitting an issue, please include:
 - Steps to reproduce
 - Error logs (if any)
 
-CAI is maintained by [Caicy](https://github.com/Caicy). Report issues with this edition to [Caicy/CAI.Tools Issues](https://github.com/Caicy/CAI.Tools/issues).
+CAI is maintained by [Caicy](https://github.com/Caicy). Report issues with this edition to [CAIxFish/CAI.Tools Issues](https://github.com/CAIxFish/CAI.Tools/issues).
 
 ## 📄 License
 

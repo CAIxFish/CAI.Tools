@@ -9,7 +9,7 @@ const { execFile } = require('node:child_process')
 const { _electron: electron } = require('@playwright/test')
 const asar = require('@electron/asar')
 const execute = promisify(execFile)
-const repository = 'https://github.com/Caicy/CAI.Tools'
+const repository = 'https://github.com/CAIxFish/CAI.Tools'
 
 /**
  * 每次读取磁盘上的真实安装版本，避免归档替换后复用旧 ASAR 文件头。

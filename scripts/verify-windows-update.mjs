@@ -41,7 +41,7 @@ export async function verifyWindowsUpdate(directory, version) {
   const feed = yaml.parse(await fs.readFile(path.join(resources, 'app-update.yml'), 'utf8'))
   if (
     feed.provider !== 'github' ||
-    feed.owner !== 'Caicy' ||
+    feed.owner !== 'CAIxFish' ||
     feed.repo !== 'CAI.Tools' ||
     feed.channel !== channel ||
     feed.private ||

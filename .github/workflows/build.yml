@@ -31,7 +31,7 @@ jobs:
     name: Windows x64
     runs-on: windows-latest
     timeout-minutes: 40
-    if: github.repository == 'Caicy/CAI.Tools' && !inputs.validate_upgrade
+    if: github.repository == 'CAIxFish/CAI.Tools' && !inputs.validate_upgrade
     steps:
       - name: Check out source and API types
         uses: actions/checkout@v4
@@ -245,7 +245,7 @@ jobs:
 
   windows-upgrade:
     name: Published Windows installer upgrade
-    if: github.repository == 'Caicy/CAI.Tools' && inputs.validate_upgrade
+    if: github.repository == 'CAIxFish/CAI.Tools' && inputs.validate_upgrade
     runs-on: windows-latest
     timeout-minutes: 25
     permissions:

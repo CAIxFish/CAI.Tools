@@ -132,7 +132,7 @@ export async function getWindowsInstallCompatibility(): Promise<WindowsInstallCo
     const updateConfig = yaml.parse(await fs.readFile(updateConfigPath, 'utf8'))
     hasUpdateConfig =
       updateConfig?.provider === 'github' &&
-      updateConfig?.owner === 'Caicy' &&
+      updateConfig?.owner === 'CAIxFish' &&
       updateConfig?.repo === 'CAI.Tools' &&
       updateConfig?.channel === getGitHubUpdateChannel(app.getVersion()) &&
       !updateConfig?.token &&

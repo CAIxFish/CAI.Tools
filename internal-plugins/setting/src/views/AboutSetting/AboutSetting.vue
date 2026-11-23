@@ -18,7 +18,7 @@ const autoCheckUpdate = ref(false)
 const updateMessage = ref(
   GITHUB_RELEASES_PRIVATE
     ? PRIVATE_RELEASE_UPDATE_MESSAGE
-    : '仅接收 Caicy/CAI.Tools 的 local 预发布版本。'
+    : '仅接收 CAIxFish/CAI.Tools 的 local 预发布版本。'
 )
 const currentYear = new Date().getFullYear()
 

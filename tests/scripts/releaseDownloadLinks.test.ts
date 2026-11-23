@@ -19,9 +19,9 @@ describe('release download links', () => {
       false
     )
 
-    expect(notes).toContain(`https://github.com/Caicy/CAI.Tools/releases/tag/v${version}`)
+    expect(notes).toContain(`https://github.com/CAIxFish/CAI.Tools/releases/tag/v${version}`)
     expect(notes).toContain(
-      `https://github.com/Caicy/CAI.Tools/releases/download/v${version}/${zip}`
+      `https://github.com/CAIxFish/CAI.Tools/releases/download/v${version}/${zip}`
     )
     expect(notes.match(/-setup\.exe\]/g)).toHaveLength(1)
     expect(notes).not.toMatch(/ZTools|\.dmg|\.blockmap/)
@@ -35,7 +35,7 @@ describe('release download links', () => {
       true
     )
 
-    expect(notes).toContain('https://github.com/Caicy/CAI.Tools/releases)')
+    expect(notes).toContain('https://github.com/CAIxFish/CAI.Tools/releases)')
     expect(notes).not.toMatch(/\/tag\/|\/download\//)
   })
 })

@@ -2,7 +2,7 @@ appId: tools.cai.local
 productName: CAI
 publish:
   provider: github
-  owner: Caicy
+  owner: CAIxFish
   repo: CAI.Tools
   channel: local
   releaseType: prerelease
