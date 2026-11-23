@@ -1,0 +1,161 @@
+name: Native Addon Build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'native/ztools-native-api/**'
+      - '.github/workflows/native-build.yml'
+
+jobs:
+  build-macos:
+    name: Build macOS Universal Binary (x86_64 + arm64)
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: native/ztools-native-api
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build C++ binding (Universal Binary)
+        run: |
+          node scripts/gen-icons.js
+          npx node-gyp rebuild
+
+      - name: Build Swift library (Universal Binary)
+        run: |
+          mkdir -p lib
+          LC_CXX_SOURCES=(
+            src/screenshot/algo/lc_match_core.cpp
+            src/screenshot/algo/lc_stitch_state.cpp
+            src/screenshot/macos/lc_bridge_mac.cpp
+            src/screenshot/algo/translate_cluster.cpp
+            src/screenshot/macos/translate_bridge_mac.cpp
+          )
+          LC_CXX_FLAGS=(-c -std=c++17 -Oz -DNDEBUG -I src/screenshot/algo)
+
+          mkdir -p build/lc-obj-arm64
+          LC_OBJS_ARM64=()
+          for src in "${LC_CXX_SOURCES[@]}"; do
+            obj="build/lc-obj-arm64/$(basename "${src%.cpp}").o"
+            clang++ "${LC_CXX_FLAGS[@]}" -arch arm64 -mmacosx-version-min=11.0 -o "$obj" "$src"
+            LC_OBJS_ARM64+=("$obj")
+          done
+
+          mkdir -p build/lc-obj-x86_64
+          LC_OBJS_X86_64=()
+          for src in "${LC_CXX_SOURCES[@]}"; do
+            obj="build/lc-obj-x86_64/$(basename "${src%.cpp}").o"
+            clang++ "${LC_CXX_FLAGS[@]}" -arch x86_64 -mmacosx-version-min=10.15 -o "$obj" "$src"
+            LC_OBJS_X86_64+=("$obj")
+          done
+
+          SWIFT_SOURCES=(
+            src/ZToolsNative.swift
+            src/screenshot/macos/ScreenshotMac.swift
+            src/screenshot/macos/ScreenshotOverlayMac.swift
+            src/screenshot/macos/ScreenshotPaintMac.swift
+            src/screenshot/macos/ScreenshotAnnotationsMac.swift
+            src/screenshot/macos/ScreenshotToolbarMac.swift
+            src/screenshot/macos/ScreenshotTextMac.swift
+            src/screenshot/macos/ScreenshotMosaicMac.swift
+            src/screenshot/macos/ScreenshotOutputMac.swift
+            src/screenshot/macos/ScreenshotTranslateMac.swift
+            src/screenshot/macos/ScreenshotLongCaptureMac.swift
+            src/screenshot/macos/ScreenshotLCPanelMac.swift
+            src/screenshot/macos/ScreenshotLCToolbarMac.swift
+            src/screenshot/macos/LCBridgeMac.swift
+            src/generated/icon_svgs.swift
+          )
+
+          swiftc -emit-library \
+            -o lib/libZToolsNative_arm64.dylib \
+            "${SWIFT_SOURCES[@]}" \
+            "${LC_OBJS_ARM64[@]}" \
+            -framework Cocoa \
+            -lc++ \
+            -target arm64-apple-macosx11.0 \
+            -Osize
+
+          swiftc -emit-library \
+            -o lib/libZToolsNative_x86_64.dylib \
+            "${SWIFT_SOURCES[@]}" \
+            "${LC_OBJS_X86_64[@]}" \
+            -framework Cocoa \
+            -lc++ \
+            -target x86_64-apple-macosx10.15 \
+            -Osize
+
+          lipo -create \
+            lib/libZToolsNative_arm64.dylib \
+            lib/libZToolsNative_x86_64.dylib \
+            -output lib/libZToolsNative.dylib
+
+          rm lib/libZToolsNative_arm64.dylib lib/libZToolsNative_x86_64.dylib
+          rm -rf build/lc-obj-arm64 build/lc-obj-x86_64
+
+      - name: Verify build outputs
+        run: |
+          test -f build/Release/ztools_native.node
+          test -f lib/libZToolsNative.dylib
+          lipo -info build/Release/ztools_native.node
+          lipo -info lib/libZToolsNative.dylib
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cai-native-macos
+          path: |
+            native/ztools-native-api/build/Release/ztools_native.node
+            native/ztools-native-api/lib/libZToolsNative.dylib
+          retention-days: 30
+
+  build-windows:
+    name: Build Windows (x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native/ztools-native-api
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build native module
+        run: npm run build
+
+      - name: Verify build output
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "build/Release/ztools_native.node")) {
+            throw "ztools_native.node not found"
+          }
+          Get-Item "build/Release/ztools_native.node" | Format-List
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cai-native-windows
+          path: native/ztools-native-api/build/Release/ztools_native.node
+          retention-days: 30

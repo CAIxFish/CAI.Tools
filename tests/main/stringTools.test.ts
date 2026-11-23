@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import path from 'node:path'
 import {
+  applyLineAction,
   buildSqlList,
   cleanLines,
   convertCase,
@@ -158,6 +159,15 @@ describe('custom joining', () => {
   })
 })
 
+describe('quick line actions', () => {
+  it('converts delimiters without trimming text or dropping empty segments', () => {
+    expect(applyLineAction(' a，，b,', 'comma-to-lines')).toBe(' a\n\nb\n')
+    expect(applyLineAction(' a\r\n\r\nb\rc\n', 'lines-to-comma')).toBe(' a,,b,c,')
+    expect(applyLineAction(' a\r\n\r\nb\rc\n', 'remove-newlines')).toBe(' abc')
+    expect(applyLineAction('a\r\n a\rA\n\na\n', 'unique-lines')).toBe('a\n a\nA\n')
+  })
+})
+
 describe('find and replace', () => {
   it('treats punctuation and dollar replacement tokens literally in plain mode', () => {
     expect(replaceText('a.b aXb a.b', { search: 'a.b', replacement: '$1$&' })).toBe('$1$& aXb $1$&')
@@ -166,6 +176,24 @@ describe('find and replace', () => {
     ).toBe('x aB ab')
     expect(replaceText('a\nb', { search: '\n', replacement: '' })).toBe('ab')
     expect(replaceText('你好你好', { search: '你好', replacement: '好' })).toBe('好好')
+  })
+
+  it('interprets newline escapes only when enabled and preserves regex capture syntax', () => {
+    expect(replaceText('a,b', { search: ',', replacement: '\\n' })).toBe('a\\nb')
+    expect(
+      replaceText('a,b', { search: ',', replacement: '\\r\\n', interpretNewlines: true })
+    ).toBe('a\r\nb')
+    expect(
+      replaceText('a\r\nb', { search: '\\r\\n', replacement: '\\\\n', interpretNewlines: true })
+    ).toBe('a\\nb')
+    expect(
+      replaceText('a\r\nb\nc', {
+        search: '(\\w)\\r?\\n',
+        replacement: '$1!\\n',
+        regex: true,
+        interpretNewlines: true
+      })
+    ).toBe('a!\nb!\nc')
   })
 
   it('supports regex capture groups, case and multiline anchors', () => {
@@ -291,6 +319,7 @@ describe('bundled assets', () => {
       expect(existsSync(path.join(root, asset))).toBe(true)
     }
     expect(manifest.features.map((feature) => feature.code)).toEqual([
+      'workspace',
       'sql',
       'case',
       'unicode',
@@ -306,7 +335,13 @@ describe('bundled assets', () => {
       'json',
       'json-encode',
       'json-format',
-      'json-compact'
+      'json-compact',
+      'comma-to-lines',
+      'lines-to-comma',
+      'remove-newlines',
+      'unique-lines',
+      'url-query',
+      'timestamp-utc'
     ])
     expect(readFileSync(path.join(root, 'index.html'), 'utf8')).toContain("connect-src 'none'")
   })

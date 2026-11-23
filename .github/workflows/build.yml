@@ -35,8 +35,6 @@ jobs:
     steps:
       - name: Check out source and API types
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Verify branch and requested version
         id: policy

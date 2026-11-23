@@ -88,7 +88,7 @@ async function openCommand(app: ElectronApplication, query: string, leave = true
     .poll(() =>
       inPlugin(
         app,
-        'Boolean(document.querySelector("#tool-select")?.options.length && document.querySelector("#source"))'
+        'Boolean(document.querySelector("#quick-actions [aria-pressed]") && document.querySelector("#source"))'
       )
     )
     .toBe(true)
@@ -123,7 +123,7 @@ async function enterText(app: ElectronApplication, value: string): Promise<void>
 }
 
 /**
- * 选择当前步骤工具，模拟用户改变工具选择框。
+ * 从完整动作列表点选当前步骤工具。
  * @param app 隔离实例。
  * @param tool 工具标识。
  * @returns 切换完成后结束的 Promise。
@@ -131,9 +131,9 @@ async function enterText(app: ElectronApplication, value: string): Promise<void>
 async function selectTool(app: ElectronApplication, tool: string): Promise<void> {
   await inPlugin(
     app,
-    `(() => {const field=document.querySelector('#tool-select');field.value=${JSON.stringify(tool)};field.dispatchEvent(new Event('change',{bubbles:true}))})()`
+    `(() => {document.querySelector('[data-action=toggle-tools]').click();document.querySelector('#tool-choices [data-tool="'+${JSON.stringify(tool)}+'"]').click()})()`
   )
-  // 旧用例切换工具时明确放弃草稿；专门用例单独检查取消和保存保护。
+  // 单项测试单独检查规则保护，其余用例明确放弃可能存在的草稿。
   await inPlugin(app, 'document.querySelector("[data-action=guard-discard]")?.click()')
 }
 
@@ -200,7 +200,7 @@ async function capture(app: ElectronApplication, info: TestInfo, name: string): 
 async function saveFlow(app: ElectronApplication, name: string): Promise<void> {
   await inPlugin(
     app,
-    'document.querySelector("[data-action=save-as]")?.hidden===false?document.querySelector("[data-action=save-as]").click():document.querySelector("[data-action=save]").click()'
+    'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=save-as]")?.hidden===false?document.querySelector("[data-action=save-as]").click():document.querySelector("[data-action=save]").click()'
   )
   await expect
     .poll(() => inPlugin(app, 'Boolean(document.querySelector("#preset-name"))'))
@@ -214,31 +214,61 @@ async function saveFlow(app: ElectronApplication, name: string): Promise<void> {
     .toBe(name)
 }
 
-test('单步工作台简化操作，多步展开并保护未保存的规则', async ({}) => {
+test('快捷动作、上下布局和连续处理，并保护已保存的规则', async ({}, info) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-ux-'))
   let app: ElectronApplication | null = null
   try {
     app = await launch(root)
     await openCommand(app, '字符串处理', false)
+    await enterText(app, 'alpha，beta,alpha')
+    await outputIs(app, 'alpha\nbeta\nalpha')
+    expect(
+      await inPlugin(
+        app,
+        'document.querySelector("#quick-actions [aria-pressed=true]").dataset.tool'
+      )
+    ).toBe('comma-to-lines')
+    expect(await inPlugin(app, 'document.querySelector(".step-rail").hidden')).toBe(true)
+    expect(await inPlugin(app, 'document.querySelector("#intermediate").hidden')).toBe(true)
+    expect(
+      await inPlugin(
+        app,
+        'document.querySelector("#source").getBoundingClientRect().bottom < document.querySelector("#output").getBoundingClientRect().top'
+      )
+    ).toBe(true)
+    await capture(app, info, 'string-tools-quick-actions')
+    await inPlugin(
+      app,
+      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click()'
+    )
+    expect(await inPlugin(app, 'document.querySelector(".step-rail").hidden')).toBe(true)
+    await outputIs(app, 'alpha\nbeta\nalpha')
+    await inPlugin(
+      app,
+      'document.querySelector("[data-action=add-tool][data-tool=unique-lines]").click()'
+    )
+    await outputIs(app, 'alpha\nbeta')
+    expect(await inPlugin(app, 'document.querySelector(".step-rail").hidden')).toBe(false)
+    await capture(app, info, 'string-tools-quick-chain')
+    await inPlugin(app, 'document.querySelector("#delete-step").click()')
+    await outputIs(app, 'alpha\nbeta\nalpha')
+    await inPlugin(
+      app,
+      'document.querySelector("#workspace-menu summary").click();document.querySelector("#favorites button").click()'
+    )
     await enterText(app, 'alpha\nbeta')
     await outputIs(app, "'alpha','beta'")
-    expect(await inPlugin(app, 'document.querySelector("#tool-picker-label").textContent')).toBe(
-      '选择工具'
-    )
-    expect(await inPlugin(app, 'getComputedStyle(document.querySelector("#steps")).display')).toBe(
-      'none'
-    )
     expect(await inPlugin(app, 'document.querySelector("#intermediate").hidden')).toBe(true)
 
     // 改动规则后取消切换，原文、工具和配置都必须保留。
     await setOptions(app, { wrap: true })
     await inPlugin(
       app,
-      `(() => {const field=document.querySelector('#tool-select');field.value='lines';field.dispatchEvent(new Event('change',{bubbles:true}))})()`
+      `(() => {document.querySelector('[data-action=toggle-tools]').click();document.querySelector('#tool-choices [data-tool=lines]').click()})()`
     )
     expect(await inPlugin(app, 'document.querySelector("#modal").open')).toBe(true)
     await inPlugin(app, 'document.querySelector("[data-action=close-modal]").click()')
-    expect(await inPlugin(app, 'document.querySelector("#tool-select").value')).toBe('sql')
+    expect(await inPlugin(app, 'document.querySelector("#current-tool").dataset.tool')).toBe('sql')
     expect(await inPlugin(app, 'document.querySelector("#source").value')).toBe('alpha\nbeta')
     await outputIs(app, "('alpha','beta')")
 
@@ -246,18 +276,104 @@ test('单步工作台简化操作，多步展开并保护未保存的规则', as
     await outputIs(app, 'alpha\nbeta')
     await inPlugin(
       app,
-      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=case]").click()'
+      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=case]").click()'
     )
-    expect(await inPlugin(app, 'document.querySelector("#tool-picker-label").textContent')).toBe(
-      '当前步骤'
-    )
-    expect(
-      await inPlugin(app, 'getComputedStyle(document.querySelector("#steps")).display')
-    ).not.toBe('none')
+    expect(await inPlugin(app, 'document.querySelector(".step-rail").hidden')).toBe(false)
     expect(await inPlugin(app, 'document.querySelector("#intermediate").hidden')).toBe(false)
     await inPlugin(app, 'document.querySelector("#delete-step").click()')
     expect(await inPlugin(app, 'document.querySelector("#intermediate").hidden')).toBe(true)
     await outputIs(app, 'alpha\nbeta')
+    // 用启动器指令读取本次剪贴板输入，覆盖 LF 和 CRLF。
+    await inPlugin(app, '(() => { window.stringTools.readClipboard = () => "x\\r\\ny\\nz" })()')
+    await openCommand(app, '删除换行')
+    await outputIs(app, 'xyz')
+    expect(
+      await inPlugin(
+        app,
+        'document.querySelector("#quick-actions [aria-pressed=true]").dataset.tool'
+      )
+    ).toBe('remove-newlines')
+  } finally {
+    await closeApp(app)
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+})
+
+test('快捷动作按实际选用排序，固定和计数在重启后保留', async ({}) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-quick-actions-'))
+  const buttons =
+    'Array.from(document.querySelectorAll("#quick-actions button"), item => item.dataset.tool)'
+  const openManage =
+    'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=manage-quick-actions]").click()'
+  let app: ElectronApplication | null = null
+  try {
+    app = await launch(root)
+    await openCommand(app, '字符串处理', false)
+    expect(await inPlugin(app, buttons)).toEqual([
+      'comma-to-lines',
+      'lines-to-comma',
+      'remove-newlines',
+      'unique-lines'
+    ])
+
+    // 从完整列表点选动作，频率达到后它可以进入顶部快捷区。
+    await selectTool(app, 'replace')
+    await selectTool(app, 'json-format')
+    await selectTool(app, 'replace')
+    await enterText(app, '第一次预览')
+    await enterText(app, '第二次预览')
+    expect(await inPlugin(app, buttons)).toEqual([
+      'replace',
+      'json-format',
+      'comma-to-lines',
+      'lines-to-comma'
+    ])
+    await inPlugin(app, openManage)
+    expect(
+      await inPlugin(
+        app,
+        'document.querySelector("[data-action=toggle-pin][data-tool=replace]").parentElement.querySelector("small").textContent'
+      )
+    ).toBe('使用 2 次')
+    await inPlugin(
+      app,
+      'document.querySelector("[data-action=toggle-pin][data-tool=case]").click()'
+    )
+    expect(await inPlugin(app, buttons)).toEqual([
+      'case',
+      'replace',
+      'json-format',
+      'comma-to-lines'
+    ])
+    await inPlugin(app, 'document.querySelector("[data-action=close-modal]").click()')
+    await closeApp(app)
+    app = null
+
+    app = await launch(root)
+    await openCommand(app, '字符串处理', false)
+    expect(await inPlugin(app, buttons)).toEqual([
+      'case',
+      'replace',
+      'json-format',
+      'comma-to-lines'
+    ])
+    await inPlugin(app, openManage)
+    expect(
+      await inPlugin(
+        app,
+        'document.querySelector("[data-action=toggle-pin][data-tool=case]").textContent'
+      )
+    ).toBe('取消固定')
+    await inPlugin(
+      app,
+      'document.querySelector("[data-action=toggle-pin][data-tool=case]").click()'
+    )
+    expect(await inPlugin(app, buttons)).toEqual([
+      'replace',
+      'json-format',
+      'comma-to-lines',
+      'lines-to-comma'
+    ])
   } finally {
     await closeApp(app)
     await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
@@ -271,6 +387,7 @@ test('统一工作台支持现有转换和新增编解码，错误不发布旧�
     app = await launch(root)
     await openCommand(app, '字符串处理', false)
     expect(await inPlugin(app, 'document.querySelectorAll("#favorites button").length')).toBe(3)
+    await selectTool(app, 'sql')
     await enterText(app, "42\nO'Reilly\n00123\n90071992547409931234\n42")
     await outputIs(app, "42,'O''Reilly','00123',90071992547409931234")
     await setOptions(app, { wrap: true })
@@ -299,6 +416,21 @@ test('统一工作台支持现有转换和新增编解码，错误不发布旧�
     await enterText(app, '9007199254740993\n9007199254740992\n-2')
     await outputIs(app, '-2\n9007199254740992\n9007199254740993')
     await selectTool(app, 'replace')
+    await inPlugin(app, 'document.querySelector("#options .advanced summary").click()')
+    await setOptions(app, { search: ',', replacement: '\\n', interpretNewlines: true })
+    await enterText(app, 'item-12,thing-34')
+    await outputIs(app, 'item-12\nthing-34')
+    await setOptions(app, { interpretNewlines: false })
+    await outputIs(app, 'item-12\\nthing-34')
+    // 预览框会规范化 CRLF，复制交给宿主的仍是实际结果。
+    await setOptions(app, { replacement: '\\r\\n', interpretNewlines: true })
+    await outputIs(app, 'item-12\nthing-34')
+    expect(
+      await inPlugin(
+        app,
+        '(() => { let copied; const copy = window.ztools.copyText; window.ztools.copyText = (text) => { copied = text; return true }; try { document.querySelector("#copy").click(); return copied } finally { window.ztools.copyText = copy } })()'
+      )
+    ).toBe('item-12\r\nthing-34')
     await setOptions(app, { search: '(\\w+)-(\\d+)', replacement: '$2:$1', regex: true })
     await enterText(app, 'item-12 thing-34')
     await outputIs(app, '12:item 34:thing')
@@ -320,7 +452,9 @@ test('统一工作台支持现有转换和新增编解码，错误不发布旧�
     await inPlugin(app, 'document.querySelector("[data-action=close-modal]").click()')
     await expect.poll(() => inPlugin(app!, 'document.querySelector("#modal").open')).toBe(false)
     // 取消切换保留旧工具与原文，并恢复退出时暂停的预览。
-    expect(await inPlugin(app, 'document.querySelector("#tool-select").value')).toBe('replace')
+    expect(await inPlugin(app, 'document.querySelector("#current-tool").dataset.tool')).toBe(
+      'replace'
+    )
     await expect
       .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
       .toContain('超时')
@@ -399,6 +533,74 @@ test('统一工作台支持现有转换和新增编解码，错误不发布旧�
   }
 })
 
+test('开发动作支持启动器、固定、连续处理和重启恢复', async ({}) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-dev-actions-'))
+  let app: ElectronApplication | null = null
+  try {
+    app = await launch(root)
+    await openCommand(app, '字符串处理', false)
+    // 验证启动器读取本次输入，同时避免依赖真实桌面剪贴板的可用性。
+    await inPlugin(
+      app,
+      '(() => { globalThis.devClipboard = "https://example.test/?q=a+b&q=c"; window.stringTools.readClipboard = () => devClipboard })()'
+    )
+    await openCommand(app, 'URL 参数转 JSON')
+    await outputIs(app, JSON.stringify({ q: ['a b', 'c'] }, null, 2))
+    await enterText(app, '?q=%FF')
+    await expect
+      .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
+      .toContain('URL 编码')
+    await outputIs(app, '')
+    expect(await inPlugin(app, 'document.querySelector("#copy").disabled')).toBe(true)
+
+    await inPlugin(app, 'globalThis.devClipboard = "1700000000123"')
+    await openCommand(app, 'Unix 时间戳转 UTC')
+    await outputIs(app, '2023-11-14T22:13:20.123Z')
+    await enterText(app, '-1')
+    await setOptions(app, { unit: 'milliseconds' })
+    await outputIs(app, '1969-12-31T23:59:59.999Z')
+
+    await inPlugin(
+      app,
+      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=manage-quick-actions]").click()'
+    )
+    await inPlugin(
+      app,
+      'document.querySelector("[data-action=toggle-pin][data-tool=timestamp-utc]").click()'
+    )
+    expect(
+      await inPlugin(app, 'document.querySelector("#quick-actions button").dataset.tool')
+    ).toBe('timestamp-utc')
+    await inPlugin(app, 'document.querySelector("[data-action=close-modal]").click()')
+
+    // URL 参数解析可以继续做 JSON 压缩，保存后从动态指令重新执行。
+    await selectTool(app, 'url-query')
+    await enterText(app, '?q=a+b&q=c')
+    await inPlugin(
+      app,
+      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=json-format]").click()'
+    )
+    await setOptions(app, { mode: 'compact' })
+    const expected = '{"q":["a b","c"]}'
+    await outputIs(app, expected)
+    await saveFlow(app, '压缩 URL 参数')
+    await closeApp(app)
+    app = null
+
+    app = await launch(root)
+    await openCommand(app, '字符串流 压缩 URL 参数', false)
+    await enterText(app, '?q=a+b&q=c')
+    await outputIs(app, expected)
+    expect(await inPlugin(app, 'document.querySelectorAll("#steps [role=tab]").length')).toBe(2)
+    expect(
+      await inPlugin(app, 'document.querySelector("#quick-actions button").dataset.tool')
+    ).toBe('timestamp-utc')
+  } finally {
+    await closeApp(app)
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+})
+
 test('JSON 搜索入口校验本次剪贴板并可与反转义组成处理流', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-json-document-'))
   let app: ElectronApplication | null = null
@@ -436,7 +638,7 @@ test('JSON 搜索入口校验本次剪贴板并可与反转义组成处理流', 
     await outputIs(app, compact)
     await inPlugin(
       app,
-      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=json-format]").click()'
+      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=json-format]").click()'
     )
     await outputIs(app, formatted)
     await saveFlow(app, '格式化转义 JSON')
@@ -462,7 +664,7 @@ test('常用流支持跨步骤、复制编辑、动态指令和实例重启恢�
     await enterText(app, 'A\na\nB')
     await inPlugin(
       app,
-      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=lines]").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=join]").click()'
+      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=lines]").click();document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=join]").click()'
     )
     await outputIs(app, 'a,b')
     await saveFlow(app, '编号整理')
@@ -509,14 +711,20 @@ test('常用流支持跨步骤、复制编辑、动态指令和实例重启恢�
     await enterText(app, 'A\na\nB')
     await openCommand(app, '字符串处理')
     await expect
-      .poll(() => inPlugin(app!, 'document.querySelector("#tool-select").value'))
-      .toBe('sql')
+      .poll(() => inPlugin(app!, 'document.querySelector("#current-tool").dataset.tool'))
+      .toBe('comma-to-lines')
     expect(await inPlugin(app, 'document.querySelector("#source").value')).toBe('A\na\nB')
-    await inPlugin(app, 'document.querySelector("#favorites button:last-child").click()')
+    await inPlugin(
+      app,
+      'document.querySelector("#workspace-menu summary").click();document.querySelector("#favorites button:last-child").click()'
+    )
     await outputIs(app, 'a,b')
 
     // 管理入口复制出独立草稿，编辑副本不更新来源流。
-    await inPlugin(app, 'document.querySelector("[data-action=manage]").click()')
+    await inPlugin(
+      app,
+      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=manage]").click()'
+    )
     await expect
       .poll(() => inPlugin(app!, 'Boolean(document.querySelector("[data-action=duplicate-flow]"))'))
       .toBe(true)
@@ -543,7 +751,10 @@ test('常用流支持跨步骤、复制编辑、动态指令和实例重启恢�
     ).toContain('编号副本')
 
     // 显式删空后重新打开，不自动重新植入默认项。
-    await inPlugin(app, 'document.querySelector("[data-action=manage]").click()')
+    await inPlugin(
+      app,
+      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=manage]").click()'
+    )
     await inPlugin(
       app,
       'while(document.querySelector("[data-action=delete-preset]"))document.querySelector("[data-action=delete-preset]").click()'
@@ -597,7 +808,7 @@ test('提取匹配支持示例、计数、错误和去重后拼接 SQL', async (
     await setOptions(app, { pattern: 'order_id=(\\d+)\\r\\n', capture: true })
     await inPlugin(
       app,
-      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=lines]").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=sql]").click()'
+      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=lines]").click();document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=sql]").click()'
     )
     await saveFlow(app, '日志编号清单')
     await inPlugin(

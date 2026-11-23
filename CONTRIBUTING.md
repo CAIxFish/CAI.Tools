@@ -39,21 +39,15 @@ CAI.Tools 是 [ZTools](https://github.com/ZToolsCenter/ZTools) 的免登录本�
 ### 1. Fork 和克隆
 
 ```bash
-# Fork 本仓库到你的账号，然后克隆你的 fork（必须带子模块）
-git clone https://github.com/your-username/CAI.Tools.git --recurse-submodules
+# Fork 本仓库到你的账号，然后克隆你的 fork
+git clone https://github.com/your-username/CAI.Tools.git
 cd CAI.Tools
 
 # 添加上游仓库
 git remote add upstream https://github.com/CAIxFish/CAI.Tools.git
 ```
 
-仓库包含两个子模块：`ztools-api-types`（插件 API 类型定义）和 `ztools-plugin-cli`（插件开发 CLI）。如需修改它们，请分别 fork [ztools-api-types](https://github.com/ZToolsCenter/ztools-api-types) 和 [ztools-plugin-cli](https://github.com/ZToolsCenter/ztools-plugin-cli)。
-
-已经克隆但缺少子模块时：
-
-```bash
-git submodule update --init --recursive
-```
+`ztools-api-types`（插件 API 类型定义）、`ztools-plugin-cli`（插件开发 CLI）与 `native/ztools-native-api`（原生模块源码）已直接收编在主仓库目录内，无需额外初始化 Git 子模块。
 
 ### 2. 创建分支
 

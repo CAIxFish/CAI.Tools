@@ -37,7 +37,7 @@ const REPLACEMENTS = [
   // URL 和链接
   {
     from: /github\.com\/uTools-Labs\/utools-api-types/g,
-    to: 'github.com/ZToolsCenter/ZTools/tree/main/ztools-api-types'
+    to: 'github.com/CAIxFish/CAI.Tools/tree/main/ztools-api-types'
   },
 
   // 注释和文档中的 utools（小写）
@@ -148,13 +148,13 @@ try {
     license: 'MIT',
     repository: {
       type: 'git',
-      url: 'https://github.com/ZToolsCenter/ZTools.git',
+      url: 'https://github.com/CAIxFish/CAI.Tools.git',
       directory: 'ztools-api-types'
     },
     bugs: {
-      url: 'https://github.com/ZToolsCenter/ZTools/issues'
+      url: 'https://github.com/CAIxFish/CAI.Tools/issues'
     },
-    homepage: 'https://github.com/ZToolsCenter/ZTools/tree/main/ztools-api-types',
+    homepage: 'https://github.com/CAIxFish/CAI.Tools/tree/main/ztools-api-types',
     // 记录同步信息
     'utools-version': utoolsVersion,
     'utools-commit': gitCommit,

@@ -8,6 +8,11 @@ import {
   validateFlowConfig
 } from '../../internal-plugins/string-tools/public/flowModel.mjs'
 import { createFlowStorage } from '../../internal-plugins/string-tools/public/flowStorage.mjs'
+import {
+  rankQuickActions,
+  readQuickActions,
+  updateQuickActions
+} from '../../internal-plugins/string-tools/public/quickActions.mjs'
 
 /**
  * 构造含修订冲突与动态指令的隔离宿主替身。
@@ -35,7 +40,71 @@ function host() {
   }
 }
 
+describe('quick actions', () => {
+  it('uses the default order to break ties and preserves pin order and usage', () => {
+    const { db } = host()
+    expect(rankQuickActions(readQuickActions(db).preferences)).toEqual([
+      'comma-to-lines',
+      'lines-to-comma',
+      'remove-newlines',
+      'unique-lines'
+    ])
+    updateQuickActions(db, 'replace', 'use')
+    updateQuickActions(db, 'join', 'use')
+    updateQuickActions(db, 'join', 'use')
+    updateQuickActions(db, 'url', 'pin')
+    updateQuickActions(db, 'json-format', 'pin')
+    expect(rankQuickActions(readQuickActions(db).preferences)).toEqual([
+      'url',
+      'json-format',
+      'join',
+      'replace'
+    ])
+    updateQuickActions(db, 'sql', 'pin')
+    updateQuickActions(db, 'case', 'pin')
+    expect(() => updateQuickActions(db, 'lines', 'pin')).toThrow('已固定 4 个')
+    updateQuickActions(db, 'json-format', 'unpin')
+    expect(rankQuickActions(readQuickActions(db).preferences)).toEqual([
+      'url',
+      'sql',
+      'case',
+      'join'
+    ])
+  })
+
+  it('merges a usage event after a concurrent revision update', () => {
+    const { db } = host()
+    const write = db.put.getMockImplementation()!
+    updateQuickActions(db, 'replace', 'use')
+    db.put.mockImplementationOnce(() => {
+      const doc = db.get()
+      const preferences = JSON.parse(doc.data)
+      preferences.pinned.push('url')
+      write({ ...doc, data: JSON.stringify(preferences) })
+      return { error: 'conflict', name: 'conflict' }
+    })
+    expect(updateQuickActions(db, 'replace', 'use')).toEqual({
+      pinned: ['url'],
+      counts: { replace: 2 }
+    })
+  })
+})
+
 describe('string processing flows', () => {
+  it('accepts saved replacement rules both before and after newline support', () => {
+    const flows = defaultFlows()
+    const step = createFlowStep('replace')
+    step.options.replacement = '\\n'
+    delete step.options.interpretNewlines
+    flows[0].steps[0] = step
+    const config = { version: 1, initialized: true, favorites: flows }
+    expect(validateFlowConfig(config)).toEqual(config)
+    step.options.interpretNewlines = true
+    expect(validateFlowConfig(config)).toEqual(config)
+    step.options.interpretNewlines = 'true'
+    expect(() => validateFlowConfig(config)).toThrow('interpretNewlines')
+  })
+
   it('initializes exactly three independent presets and complete tool options', () => {
     const flows = defaultFlows()
     expect(flows.map((flow: any) => flow.name)).toEqual(['SQL IN', '整理行', '多行转逗号'])

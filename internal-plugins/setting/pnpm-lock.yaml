@@ -37,8 +37,8 @@ importers:
         specifier: ^5.2.1
         version: 5.2.4(vite@6.4.1(@types/node@25.4.0)(jiti@2.6.1)(less@4.5.1))(vue@3.5.26(typescript@5.9.3))
       '@ztools-center/ztools-api-types':
-        specifier: ^1.0.1
-        version: 1.0.3
+        specifier: file:../../ztools-api-types
+        version: file:../../ztools-api-types
       less:
         specifier: ^4.5.1
         version: 4.5.1
@@ -685,8 +685,8 @@ packages:
     peerDependencies:
       vue: ^3.5.0
 
-  '@ztools-center/ztools-api-types@1.0.3':
-    resolution: {integrity: sha512-dv1eOAIasAupqKaQL/gESk1i2+RebdM/1gvZhrvH2D/bo3enCUsAGJ8nrHnlCLBSOGB81eC/SU0IH8BNsUlmvA==}
+  '@ztools-center/ztools-api-types@file:../../ztools-api-types':
+    resolution: {directory: ../../ztools-api-types, type: directory}
 
   acorn@8.16.0:
     resolution: {integrity: sha512-UVJyE9MttOsBQIDKw1skb9nAwQuR5wuGD3+82K6JgJlm/Y+KI92oNsMNGZCYdDsVtRHSak0pcV5Dno5+4jh9sw==}
@@ -1601,7 +1601,7 @@ snapshots:
     dependencies:
       vue: 3.5.26(typescript@5.9.3)
 
-  '@ztools-center/ztools-api-types@1.0.3': {}
+  '@ztools-center/ztools-api-types@file:../../ztools-api-types': {}
 
   acorn@8.16.0: {}
 

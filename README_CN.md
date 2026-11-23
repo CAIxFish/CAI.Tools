@@ -124,8 +124,8 @@ macOS 与 Linux 暂无预编译产物，请从源码构建。
 #### 方式 2：从源码构建
 
 ```bash
-# 克隆仓库（包含子模块）
-git clone https://github.com/CAIxFish/CAI.Tools.git --recurse-submodules
+# 克隆仓库
+git clone https://github.com/CAIxFish/CAI.Tools.git
 cd CAI.Tools
 
 # 安装依赖
@@ -159,7 +159,7 @@ CAI 沿用 ZTools 的插件体系，通过简单的配置、丰富的 API 以及
 - 🔐 **权限分离** - `window.ztools.internal` 仅对授权插件开放，内置插件不自动获得该特权
 - 🌍 **跨平台** - 一次构建，在 Windows、macOS 和 Linux 上运行
 
-插件 API 类型定义在 [ztools-api-types](https://github.com/ZToolsCenter/ztools-api-types) 子模块中维护。
+插件 API 类型定义直接在仓库的 [ztools-api-types](./ztools-api-types) 目录中维护。
 
 > 📖 **上游文档**：[ZTools 开发者文档](https://ztoolscenter.github.io/ZTools-doc/)。本地版差异以 [AGENTS.md](./AGENTS.md) 为准。
 
@@ -229,11 +229,10 @@ CAI/
 ### 代码拉取
 
 1. 先 fork 仓库
-   - 如需贡献插件类型或 CLI，请同时 fork [ztools-api-types](https://github.com/ZToolsCenter/ztools-api-types) 和 [ztools-plugin-cli](https://github.com/ZToolsCenter/ztools-plugin-cli)
-2. 拉取完整代码（含子模块）
+2. 克隆代码
 
 ```bash
-git clone https://github.com/CAIxFish/CAI.Tools.git --recurse-submodules
+git clone https://github.com/CAIxFish/CAI.Tools.git
 ```
 
 ### 开发命令

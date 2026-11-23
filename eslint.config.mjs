@@ -13,8 +13,9 @@ export default defineConfig(
       'build/**',
       'resources/**',
       'internal-plugins/string-tools/public/vendor/jsonc-parser.mjs',
+      'native/**',
       'ztools-api-types/**',
-      'ztools-plugin-cli/templates/**'
+      'ztools-plugin-cli/**'
     ]
   },
   tseslint.configs.recommended,

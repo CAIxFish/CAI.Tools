@@ -124,8 +124,8 @@ No pre-built macOS or Linux artifacts yet; build from source instead.
 #### Method 2: Build from Source
 
 ```bash
-# Clone the repository with submodules
-git clone https://github.com/CAIxFish/CAI.Tools.git --recurse-submodules
+# Clone the repository
+git clone https://github.com/CAIxFish/CAI.Tools.git
 cd CAI.Tools
 
 # Install dependencies
@@ -159,7 +159,7 @@ CAI keeps the ZTools plugin model: simple configuration, rich APIs, and cross-pl
 - 🔐 **Privilege Separation** - `window.ztools.internal` is only exposed to authorized plugins; bundled plugins do not get it automatically
 - 🌍 **Cross-Platform** - Build once, run on Windows, macOS, and Linux
 
-Plugin API type definitions are maintained in the [ztools-api-types](https://github.com/ZToolsCenter/ztools-api-types) submodule.
+Plugin API type definitions are maintained in the repository's [ztools-api-types](./ztools-api-types) directory.
 
 > 📖 **Upstream Documentation**: [ZTools Developer Documentation](https://ztoolscenter.github.io/ZTools-doc/). For local-edition differences, [AGENTS.md](./AGENTS.md) is authoritative.
 
@@ -229,11 +229,10 @@ CAI.Tools/
 ### Getting the Source
 
 1. Fork the repository
-   - To contribute plugin types or the CLI, also fork [ztools-api-types](https://github.com/ZToolsCenter/ztools-api-types) and [ztools-plugin-cli](https://github.com/ZToolsCenter/ztools-plugin-cli)
-2. Clone with submodules
+2. Clone your fork
 
 ```bash
-git clone https://github.com/CAIxFish/CAI.Tools.git --recurse-submodules
+git clone https://github.com/CAIxFish/CAI.Tools.git
 ```
 
 ### Development Commands

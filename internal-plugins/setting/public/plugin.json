@@ -1,5 +1,5 @@
 {
-  "$schema": "node_modules/@ztools-center/ztools-api-types/resource/ztools.schema.json",
+  "$schema": "../../../ztools-api-types/resource/ztools.schema.json",
   "name": "setting",
   "title": "设置",
   "description": "CAI 内置设置插件",

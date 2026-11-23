@@ -168,3 +168,71 @@ export function convertJsonString(text, { mode = 'decode' } = {}) {
   }
   return result
 }
+
+/**
+ * 将 HTTP(S) 网址或查询串转换成 JSON，重复键按顺序收集为数组。
+ * @param {string} text 完整网址或查询串。
+ * @returns {string} 格式化 JSON，空输入返回空文本。
+ * @throws {Error} 网址、查询串或百分号编码无效时抛出。
+ */
+export function convertUrlQuery(text) {
+  const input = text.trim()
+  if (!input) return ''
+  validateUnicode(input)
+
+  // 完整网址只取查询组件，裸查询串按同样规则忽略片段。
+  let query = input.split('#', 1)[0]
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(input)) {
+    let url
+    try {
+      url = new URL(input)
+    } catch {
+      throw new Error('网址无效，请检查协议和主机名。')
+    }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:')
+      throw new Error('请输入 HTTP(S) 网址或查询串。')
+    query = url.search
+  } else if (!query.startsWith('?') && !query.includes('=')) {
+    throw new Error('请输入 HTTP(S) 网址或查询串，例如 ?tag=api。')
+  }
+
+  const params = new Map()
+  const decoding = { plusAsSpace: true }
+  for (const pair of query.replace(/^\?/, '').split('&')) {
+    if (!pair) continue
+    // 在解码前切分，参数内的编码分隔符和后续等号都属于值。
+    const separator = pair.indexOf('=')
+    const key = convertUrl(separator === -1 ? pair : pair.slice(0, separator), decoding)
+    const value = separator === -1 ? '' : convertUrl(pair.slice(separator + 1), decoding)
+    const prior = params.get(key)
+    if (Array.isArray(prior)) prior.push(value)
+    else params.set(key, prior === undefined ? value : [prior, value])
+  }
+  return JSON.stringify(Object.fromEntries(params), null, 2)
+}
+
+/**
+ * 将整数 Unix 时间戳转换为 ISO 8601 的 UTC 时间。
+ * @param {string} text 待转换的整数时间戳。
+ * @param {{unit?: 'auto'|'seconds'|'milliseconds'}} options 输入单位。
+ * @returns {string} 带 Z 后缀的 UTC 时间，空输入返回空文本。
+ * @throws {Error} 输入不是整数、单位不明确或超出日期范围时抛出。
+ */
+export function timestampToUtc(text, { unit = 'auto' } = {}) {
+  const input = text.trim()
+  if (!input) return ''
+  if (!/^[+-]?\d+$/.test(input)) throw new Error('请输入整数 Unix 时间戳。')
+
+  const digits = input.replace(/^[+-]/, '').length
+  if (unit === 'auto') {
+    // 自动模式只识别常见长度，短时间戳等有歧义的输入需要显式选择单位。
+    if (digits !== 10 && digits !== 13) throw new Error('请选择秒或毫秒作为时间戳单位。')
+    unit = digits === 10 ? 'seconds' : 'milliseconds'
+  }
+  if (unit !== 'seconds' && unit !== 'milliseconds') throw new Error('时间戳单位无效。')
+  const milliseconds = Number(input) * (unit === 'seconds' ? 1000 : 1)
+  const date = new Date(milliseconds)
+  if (!Number.isSafeInteger(milliseconds) || Number.isNaN(date.getTime()))
+    throw new Error('时间戳超出可表示的日期范围。')
+  return date.toISOString()
+}

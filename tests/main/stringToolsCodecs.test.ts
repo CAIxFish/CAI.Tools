@@ -2,8 +2,43 @@ import { describe, expect, it } from 'vitest'
 import {
   convertBase64,
   convertJsonString,
-  convertUrl
+  convertUrl,
+  convertUrlQuery,
+  timestampToUtc
 } from '../../internal-plugins/string-tools/public/codecs.mjs'
+
+describe('developer text actions', () => {
+  it('decodes query parameters once and retains repetitions and special keys', () => {
+    const text =
+      'https://example.test/path?tag=api&tag=web&flag&name=a+b%2Bc&item=%2520%3D%26&__proto__=plain#ignored'
+    expect(JSON.parse(convertUrlQuery(text))).toEqual(
+      JSON.parse(
+        '{"tag":["api","web"],"flag":"","name":"a b+c","item":"%20=&","__proto__":"plain"}'
+      )
+    )
+    expect(convertUrlQuery('a=b=c#fragment')).toBe('{\n  "a": "b=c"\n}')
+    expect(convertUrlQuery('https://example.test/#frag')).toBe('{}')
+    expect(convertUrlQuery('')).toBe('')
+  })
+
+  it('rejects malformed URLs, query strings and UTF-8 escapes', () => {
+    expect(() => convertUrlQuery('https://?q=a')).toThrow('网址')
+    expect(() => convertUrlQuery('ftp://example.test/?q=a')).toThrow('HTTP(S)')
+    expect(() => convertUrlQuery('ordinary text')).toThrow('查询串')
+    expect(() => convertUrlQuery('?bad=%C3%28')).toThrow('URL 编码')
+  })
+
+  it('converts familiar lengths and explicit units into stable UTC output', () => {
+    expect(timestampToUtc('1700000000')).toBe('2023-11-14T22:13:20.000Z')
+    expect(timestampToUtc('1700000000123')).toBe('2023-11-14T22:13:20.123Z')
+    expect(timestampToUtc('-1', { unit: 'milliseconds' })).toBe('1969-12-31T23:59:59.999Z')
+    expect(timestampToUtc('0', { unit: 'seconds' })).toBe('1970-01-01T00:00:00.000Z')
+    expect(timestampToUtc('')).toBe('')
+    expect(() => timestampToUtc('123')).toThrow('单位')
+    expect(() => timestampToUtc('1.1', { unit: 'seconds' })).toThrow('整数')
+    expect(() => timestampToUtc('8640000000000001', { unit: 'milliseconds' })).toThrow('范围')
+  })
+})
 
 describe('string tool codecs' /**
  * 验证文本编解码规则与拒绝损坏输入的边界。

@@ -125,21 +125,62 @@ describe('local capability compatibility boundary', () => {
       await import('../../src/main/api/renderer/localCapabilities')
     registerLocalCapabilities()
     const oldChannels = [
-      ...source('src/main/api/renderer/sync.ts').matchAll(/ipcMain\.(handle|on)\(\s*'([^']+)'/g)
-    ].map((match) => ({ mode: match[1] as 'handle' | 'on', channel: match[2] }))
+      'account:get-session',
+      'sync:test-connection',
+      'sync:get-captcha-config',
+      'account:login',
+      'account:save-session',
+      'account:logout',
+      'account:change-password',
+      'account:delete',
+      'sync:login',
+      'sync:login-private',
+      'sync:logout-private',
+      'sync:save-config',
+      'sync:get-config',
+      'sync:get-state',
+      'sync:get-status',
+      'sync:get-default-import-status',
+      'sync:import-default-data',
+      'sync:skip-default-import',
+      'sync:get-account-stats',
+      'sync:get-account-credits',
+      'sync:get-ai-checkin-status',
+      'sync:ai-checkin',
+      'sync:create-ai-recharge-order',
+      'sync:get-ai-recharge-order',
+      'sync:open-ai-recharge-url',
+      'sync:close-ai-recharge-window',
+      'sync:get-account-profile',
+      'sync:upload-account-avatar',
+      'sync:get-retry-status',
+      'sync:retry-now',
+      'sync:perform-sync',
+      'sync:stop-auto-sync',
+      'sync:get-unsynced-count',
+      'sync:reset-local-sync-state',
+      'sync:get-conflict-count',
+      'sync:list-conflicts',
+      'sync:get-conflict-detail',
+      'sync:resolve-conflict',
+      'sync:force-push-all',
+      'sync:github-init-session',
+      'sync:github-open-browser',
+      'sync:github-poll-status',
+      'sync:update-nickname'
+    ]
     expect(oldChannels.length).toBeGreaterThan(40)
     const preloadChannels = [
       ...source('resources/preload.js').matchAll(
         /ipcRenderer\.(invoke|sendSync|send)\(\s*'((?:account|sync):[^']+)'/g
       )
     ].map((match) => match[2])
-    for (const { mode, channel } of oldChannels) {
-      const result = await handler(mode, channel)({ sender: { id: 1 } }, { token: 'ignored' })
+    for (const channel of oldChannels) {
+      const result = await handler('handle', channel)({ sender: { id: 1 } }, { token: 'ignored' })
       if (channel === 'account:get-session') expect(result).toBeNull()
       else expect(result).toMatchObject({ success: false, code: 'OFFICIAL_CAPABILITY_UNAVAILABLE' })
     }
-    for (const channel of preloadChannels)
-      expect(oldChannels.some((old) => old.channel === channel)).toBe(true)
+    for (const channel of preloadChannels) expect(oldChannels).toContain(channel)
     const { storageManager } = await import('../../src/main/core/lmdb/lmdbInstance')
     managers.push(storageManager)
     const { default: database } = await import('../../src/main/api/shared/database')
@@ -283,7 +324,7 @@ describe('local capability compatibility boundary', () => {
   // 全图需要逐文件编译以过滤类型导入，Windows 实测约 6–8 秒；只为该扫描设置独立上限。
   it('cannot instantiate heartbeat, sync, user/payment or original updater modules from startup imports', () => {
     const reachable = reachableModules('src/main/index.ts')
-    for (const forbidden of [
+    for (const deletedLegacyFile of [
       'src/main/core/activity/heartbeatService.ts',
       'src/main/core/sync/syncClient.ts',
       'src/main/api/renderer/sync.ts',
@@ -291,6 +332,12 @@ describe('local capability compatibility boundary', () => {
       'src/main/api/plugin/user.ts',
       'src/main/api/plugin/payment.ts',
       'src/main/api/serverUpdateCatalog.ts',
+      'src/main/core/officialAIService.ts',
+      'src/main/core/account/officialAccountService.ts',
+      'src/main/core/account/userProfileStore.ts'
+    ])
+      expect(fs.existsSync(path.resolve(deletedLegacyFile)), deletedLegacyFile).toBe(false)
+    for (const forbidden of [
       'src/main/core/firstRunStorageImport.ts',
       'src/main/core/storage/legacyImportService.ts'
     ])

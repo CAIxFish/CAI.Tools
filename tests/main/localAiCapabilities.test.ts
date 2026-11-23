@@ -14,11 +14,7 @@ const mocks = vi.hoisted(() => ({
   client: vi.fn(),
   completion: vi.fn(),
   fetch: vi.fn(),
-  officialHttp: vi.fn(),
-  officialChoices: vi.fn(),
-  officialResolve: vi.fn(),
-  officialStatus: vi.fn(),
-  officialReference: vi.fn()
+  officialHttp: vi.fn()
 }))
 vi.mock('electron', () => ({ ipcMain: mocks, net: { fetch: mocks.fetch } }))
 vi.mock('../../src/main/api/shared/database.js', () => ({
@@ -28,14 +24,6 @@ vi.mock('../../src/main/core/detachedWindowManager', () => ({
   default: { getAllWindows: () => [] }
 }))
 vi.mock('../../src/main/utils/httpRequest', () => ({ httpRequest: mocks.officialHttp }))
-vi.mock('../../src/main/core/officialAIService.js', () => ({
-  default: {
-    getModelChoices: mocks.officialChoices,
-    resolveModel: mocks.officialResolve,
-    getProviderStatus: mocks.officialStatus,
-    isOfficialReference: mocks.officialReference
-  }
-}))
 vi.mock('openai', () => ({
   default: class MockOpenAI {
     chat = { completions: { create: mocks.completion } }
@@ -95,28 +83,6 @@ beforeEach(async () => {
     else stored = value
     return { ok: true }
   })
-  // 官方替身有可用响应，确保测试能够发现偷偷回退而不是偶然网络失败。
-  mocks.officialChoices.mockImplementation(async () => {
-    mocks.officialHttp('official-model-catalog')
-    return [{ id: 'official:demo', value: 'official:demo' }]
-  })
-  mocks.officialResolve.mockImplementation(async () => {
-    mocks.officialHttp('official-model-resolve')
-    return {
-      provider: {
-        id: 'official',
-        apiFormat: 'openai-chat',
-        apiUrl: 'https://official.example',
-        apiKey: 'official'
-      },
-      model: { modelId: 'official-demo' }
-    }
-  })
-  mocks.officialReference.mockImplementation((ref) => ref?.startsWith('official:'))
-  mocks.officialStatus.mockImplementation(async () => {
-    mocks.officialHttp('official-status')
-    return { models: [] }
-  })
   mocks.completion.mockImplementation(async (options) =>
     options.stream
       ? completionStream()
@@ -165,10 +131,6 @@ function configureProvider(): string {
 function expectNoOfficialTraffic(): void {
   expect(mocks.officialHttp).not.toHaveBeenCalled()
   expect(mocks.fetch).not.toHaveBeenCalled()
-  expect(mocks.officialChoices).not.toHaveBeenCalled()
-  expect(mocks.officialResolve).not.toHaveBeenCalled()
-  expect(mocks.officialStatus).not.toHaveBeenCalled()
-  expect(mocks.officialReference).not.toHaveBeenCalled()
 }
 
 describe('local plugin AI capability boundary', () => {
