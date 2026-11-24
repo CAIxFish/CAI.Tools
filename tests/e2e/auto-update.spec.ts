@@ -90,20 +90,17 @@ test('私有发布入口、更新限制及设置与插件目录重启保留', /*
     await expect
       .poll(
         /**
-         * 等待私有分发说明与发布入口正文出现。
+         * 等待精简后的发布入口出现。
          * @returns 设置页面当前正文。
          */
         () => inSettings(app, 'document.body.innerText')
       )
-      .toContain('查看 CAI 发布版本')
-    expect(await inSettings(app, 'document.body.innerText')).toContain(
+      .toContain('查看发布版本')
+    expect(await inSettings(app, 'document.body.innerText')).not.toContain(
       PRIVATE_RELEASE_UPDATE_MESSAGE
     )
     expect(
-      await inSettings(
-        app,
-        `document.querySelector('.upstream-notice input[type="checkbox"]') === null`
-      )
+      await inSettings(app, `!document.querySelector('.about-container input[type="checkbox"]')`)
     ).toBe(true)
     expect(await inSettings(app, 'window.ztools.internal.updaterCheckUpdate()')).toMatchObject({
       success: false,
@@ -118,7 +115,7 @@ test('私有发布入口、更新限制及设置与插件目录重启保留', /*
     })
     await inSettings(
       app,
-      `[...document.querySelectorAll('button')].find(item => item.textContent.includes('查看 CAI 发布版本'))?.click(); true`
+      `[...document.querySelectorAll('button')].find(item => item.textContent.trim() === '查看发布版本').click(); true`
     )
     await expect
       .poll(
