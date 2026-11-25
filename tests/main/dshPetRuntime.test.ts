@@ -11,6 +11,13 @@ vi.mock('../../src/main/core/desktopPet/dshPetSpeechService', () => ({
 vi.mock('../../src/main/core/desktopPet/dshPetModelService', () => ({
   createDshPetModelService: vi.fn()
 }))
+vi.mock(
+  '../../src/main/core/desktopPet/dshPetVoiceBridge',
+  /**
+   * 隔离语音服务及其存储依赖，保留运行时生命周期的独立测试。
+   * @returns 语音桥接工厂替身。
+   */ () => ({ createDshPetVoiceBridge: vi.fn() })
+)
 
 /**
  * 创建可观测的后台实例替身。

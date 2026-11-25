@@ -20,9 +20,12 @@ export async function patchedFixture() {
   const owner = await mkdtemp(resolve('test-results/pet-patched-')),
     source = join(owner, 'source')
   await mkdir(source)
-  // 不重复复制无关WebM，但每个复制的原始字节仍先核验，全部补丁触及的文件必须在投影中。
+  // 从锁文件纳入全部补丁目标，包括源码目录以外的文件，同时避免复制无关媒体。
+  const patchedPaths = new Set<string>()
+  for (const { file } of lock.patchedFiles) patchedPaths.add(file)
   const files = lock.files.filter(
     (record: { snapshotPath: string }) =>
+      patchedPaths.has(record.snapshotPath) ||
       record.snapshotPath.startsWith('src/') ||
       record.snapshotPath === 'assets/config.jsonc' ||
       record.snapshotPath.startsWith('runtime/electron-helper/')
