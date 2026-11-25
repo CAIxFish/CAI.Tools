@@ -10,6 +10,7 @@ import type {
 } from '@shared/desktopCompanionContracts'
 import type { LocalEditionInfo, UpstreamNotice } from '@shared/localEdition'
 import type { AgentAppId, AgentUpdatesSnapshot } from '@shared/agentUpdates'
+import type { TraeQuotaAction, TraeQuotaState } from '@shared/traeQuota'
 import type {
   AiProviderInput,
   AiProviderMutationResult,
@@ -49,6 +50,7 @@ declare global {
         checkAgentUpdates: () => Promise<AgentUpdatesSnapshot>
         setAgentUpdatesAutoCheck: (enabled: boolean) => Promise<AgentUpdatesSnapshot>
         openAgentUpdatePage: (id: AgentAppId) => Promise<void>
+        traeQuota: (action: TraeQuotaAction) => Promise<TraeQuotaState>
         saveCompanionConfiguration: (
           input: CompanionConfigurationInput
         ) => Promise<CompanionConfigurationResult>

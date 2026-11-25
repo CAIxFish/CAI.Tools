@@ -37,6 +37,7 @@ import {
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { CompanionConfigurationInput } from '../../../shared/desktopCompanionContracts'
 import agentUpdates from '../../core/agentUpdates/agentUpdatesMonitor'
+import { manageTraeQuota } from '../../core/traeQuota/traeQuotaBrowser'
 
 /**
  * 权限错误类
@@ -206,6 +207,28 @@ export class InternalPluginAPI {
   private setupIPC(): void {
     registerWindowsContextMenuIPC(this.pluginManager)
     this.registerAgentUpdatesIPC()
+    ipcMain.handle(
+      'internal:trae-quota',
+      /**
+       * 在设备设置中管理 TRAE CN 的只读积分查询。
+       * @param event 当前顶层 IPC 事件。
+       * @param action 用户触发的额度操作。
+       * @returns 仅包含积分和查询状态的结果。
+       * @throws 未经授权或操作无效时拒绝。
+       */
+      (event, action: unknown) => {
+        this.requireSettingsPage(event, 'trae-quota')
+        if (action === 'connect') {
+          // 登录窗口打开期间保留设置页，便于登录结束后直接查看积分。
+          const parent =
+            detachedWindowManager.getWindowByPluginWebContents(event.sender.id) || this.mainWindow
+          return windowManager.withBlurHideSuppressed(() =>
+            manageTraeQuota(action, parent ?? undefined)
+          )
+        }
+        return manageTraeQuota(action)
+      }
+    )
     ipcMain.handle(
       'internal:get-companion-configuration',
       /**

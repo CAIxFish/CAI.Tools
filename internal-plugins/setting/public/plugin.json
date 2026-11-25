@@ -12,6 +12,12 @@
   },
   "features": [
     {
+      "code": "ui.router?router=AgentQuota",
+      "explain": "查看 AI 应用额度",
+      "icon": "logo.png",
+      "cmds": ["查额度", "AI 应用额度", "TRAE 积分"]
+    },
+    {
       "code": "ui.router?router=DesktopCompanion",
       "explain": "桌面伙伴设置",
       "icon": "logo.png",

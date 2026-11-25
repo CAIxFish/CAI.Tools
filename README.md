@@ -85,6 +85,8 @@ CAI is a login-free local edition. The startup chain does not load the official 
 
 New builds use the CAI name. Historical release filenames remain unchanged. The GitHub repository is distributed privately; original ZTools attribution and the MIT license remain.
 
+Search for `查额度` to open **AI App Quotas**. The TRAE CN card reads available credits and expiration dates from the official usage page after you sign in. **Disconnect** clears the dedicated local browsing session.
+
 ### Data Directory
 
 The default data root is `~/.cai-tools` and can be overridden with the `ZTOOLS_DATA_ROOT` environment variable. The app never probes or imports upstream `.ztools` user data.

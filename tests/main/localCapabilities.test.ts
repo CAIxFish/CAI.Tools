@@ -234,6 +234,7 @@ describe('local capability compatibility boundary', () => {
     const exports: Record<string, any> = {}
     const imported: string[] = []
     const registerContextMenus = vi.fn()
+    const manageTraeQuota = vi.fn(async () => ({ status: 'idle', quota: null }))
     // 对外围服务使用惰性替身，只执行实际 IPC 注册与权限逻辑。
     vm.runInNewContext(compiled, {
       exports,
@@ -241,6 +242,7 @@ describe('local capability compatibility boundary', () => {
         imported.push(specifier)
         if (specifier.includes('windowsContextMenu'))
           return { registerWindowsContextMenuIPC: registerContextMenus }
+        if (specifier.includes('traeQuotaBrowser')) return { manageTraeQuota }
         if (specifier === 'electron') return { ipcMain: ipc }
         if (specifier.includes('localEdition')) return { unavailableOfficialCapability }
         if (specifier.includes('updateSource')) return { GITHUB_RELEASES_PRIVATE: true }
@@ -251,12 +253,28 @@ describe('local capability compatibility boundary', () => {
       }
     })
     const manager = {
-      getPluginInfoByWebContents: (sender: { trusted: boolean }) => ({
-        canUseInternalApi: sender.trusted
+      getPluginInfoByWebContents: (sender: { trusted: boolean; name?: string }) => ({
+        canUseInternalApi: sender.trusted,
+        name: sender.name
       })
     }
     new exports.InternalPluginAPI().init({}, manager)
     expect(registerContextMenus).toHaveBeenCalledWith(manager)
+    // 额度会话只能由设置页顶层读取或操作。
+    const quota = handler('handle', 'internal:trae-quota')
+    const setting = { name: 'setting', trusted: true, mainFrame: {} }
+    expect(() => quota({ sender: setting, senderFrame: {} }, 'inspect')).toThrow('trae-quota')
+    expect(() =>
+      quota({ sender: { ...setting, name: 'system' }, senderFrame: setting.mainFrame }, 'inspect')
+    ).toThrow('trae-quota')
+    expect(manageTraeQuota).not.toHaveBeenCalled()
+    await expect(
+      quota({ sender: setting, senderFrame: setting.mainFrame }, 'inspect')
+    ).resolves.toEqual({
+      status: 'idle',
+      quota: null
+    })
+    expect(manageTraeQuota).toHaveBeenCalledWith('inspect')
     const channels = [
       'notification-summary',
       'notification-list',

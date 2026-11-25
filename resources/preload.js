@@ -1866,6 +1866,12 @@ window.ztools = {
      */
     openAgentUpdatePage: (id) => electron.ipcRenderer.invoke('internal:open-agent-update-page', id),
     /**
+     * 在设备设置中查询 TRAE CN 积分或管理本机连接。
+     * @param {string} action 设置页操作。
+     * @returns {Promise<object>} TRAE CN 积分查询状态。
+     */
+    traeQuota: (action) => electron.ipcRenderer.invoke('internal:trae-quota', action),
+    /**
      * 按读取版本保存完整种类草稿。
      * @param {object} input 配置及版本。
      * @returns {Promise<object>} 保存或冲突结果。
