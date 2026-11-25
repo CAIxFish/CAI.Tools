@@ -36,6 +36,7 @@ import {
 } from '@shared/commandShared'
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { CompanionConfigurationInput } from '../../../shared/desktopCompanionContracts'
+import agentUpdates from '../../core/agentUpdates/agentUpdatesMonitor'
 
 /**
  * 权限错误类
@@ -119,18 +120,83 @@ export class InternalPluginAPI {
   }
 
   /**
-   * 完整伙伴配置只授予可信宿主和 setting 顶层，其他内部插件不自动获得权限。
+   * 设备设置能力只授予可信宿主和 setting 顶层。
    * @param event 当前调用事件。
+   * @param capability 被调用的能力名称。
    * @returns 无返回值。
    * @throws 身份或 frame 不符合时抛错。
    */
-  private requireCompanionSettings(event: IpcMainInvokeEvent): void {
+  private requireSettingsPage(
+    event: IpcMainInvokeEvent,
+    capability = 'desktop-companion-settings'
+  ): void {
     const plugin = this.pluginManager?.getPluginInfoByWebContents(event.sender)
     const allowed =
       event.sender === this.mainWindow?.webContents ||
       (plugin?.name === 'setting' && plugin.canUseInternalApi === true)
     if (!allowed || event.senderFrame !== event.sender.mainFrame)
-      throw new PermissionDeniedError('desktop-companion-settings')
+      throw new PermissionDeniedError(capability)
+  }
+
+  /**
+   * 为设置页注册第三方应用检查和官方页面交接。
+   * @returns 无返回值。
+   */
+  private registerAgentUpdatesIPC(): void {
+    ipcMain.handle(
+      'internal:get-agent-updates',
+      /**
+       * 返回当前设备的 AI 应用列表。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 应用更新快照。
+       * @throws 未经授权时拒绝。
+       */
+      (event) => {
+        this.requireSettingsPage(event, 'agent-updates')
+        return agentUpdates.inspect()
+      }
+    )
+    ipcMain.handle(
+      'internal:check-agent-updates',
+      /**
+       * 为本机已装应用检查更新。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 已完成检查的快照。
+       * @throws 未经授权时拒绝。
+       */
+      (event) => {
+        this.requireSettingsPage(event, 'agent-updates')
+        return agentUpdates.check()
+      }
+    )
+    ipcMain.handle(
+      'internal:set-agent-updates-auto-check',
+      /**
+       * 记录后台检查偏好。
+       * @param event 当前顶层 IPC 事件。
+       * @param enabled 新的开关状态。
+       * @returns 设置生效后的快照。
+       * @throws 未经授权或开关无效时拒绝。
+       */
+      (event, enabled: unknown) => {
+        this.requireSettingsPage(event, 'agent-updates')
+        return agentUpdates.setAutoCheck(enabled)
+      }
+    )
+    ipcMain.handle(
+      'internal:open-agent-update-page',
+      /**
+       * 按已识别应用的标识打开官方更新入口。
+       * @param event 当前顶层 IPC 事件。
+       * @param id 本机应用标识。
+       * @returns 系统处理链接请求后的 Promise。
+       * @throws 未经授权或应用不可用时拒绝。
+       */
+      (event, id: unknown) => {
+        this.requireSettingsPage(event, 'agent-updates')
+        return agentUpdates.openUpdatePage(id)
+      }
+    )
   }
 
   /**
@@ -139,6 +205,7 @@ export class InternalPluginAPI {
    */
   private setupIPC(): void {
     registerWindowsContextMenuIPC(this.pluginManager)
+    this.registerAgentUpdatesIPC()
     ipcMain.handle(
       'internal:get-companion-configuration',
       /**
@@ -147,7 +214,7 @@ export class InternalPluginAPI {
        * @returns 配置与读取版本。
        * @throws 未授权或读取失败时拒绝。
        */ (event) => {
-        this.requireCompanionSettings(event)
+        this.requireSettingsPage(event)
         return floatingBallManager.getCompanionConfiguration()
       }
     )
@@ -160,7 +227,7 @@ export class InternalPluginAPI {
        * @returns 保存或冲突结果。
        * @throws 未授权或参数无效时拒绝。
        */ (event, input: CompanionConfigurationInput) => {
-        this.requireCompanionSettings(event)
+        this.requireSettingsPage(event)
         return floatingBallManager.saveCompanionConfiguration(input)
       }
     )
@@ -172,7 +239,7 @@ export class InternalPluginAPI {
        * @returns 快照描述数组。
        * @throws 未授权或目录不可读时拒绝。
        */ (event) => {
-        this.requireCompanionSettings(event)
+        this.requireSettingsPage(event)
         return floatingBallManager.listCompanionSnapshots()
       }
     )
@@ -185,7 +252,7 @@ export class InternalPluginAPI {
        * @returns 恢复结果与恢复前备份路径。
        * @throws 未授权、目标非法或恢复失败时拒绝，源快照保留。
        */ (event, name: string) => {
-        this.requireCompanionSettings(event)
+        this.requireSettingsPage(event)
         return floatingBallManager.restoreCompanionSnapshot(name)
       }
     )
@@ -198,7 +265,7 @@ export class InternalPluginAPI {
        * @returns 被删除的快照描述。
        * @throws 未授权、目标非法或删除失败时拒绝。
        */ (event, name: string) => {
-        this.requireCompanionSettings(event)
+        this.requireSettingsPage(event)
         return floatingBallManager.deleteCompanionSnapshot(name)
       }
     )
@@ -210,7 +277,7 @@ export class InternalPluginAPI {
        * @returns 无返回值。
        * @throws 未授权时拒绝。
        */ (event) => {
-        this.requireCompanionSettings(event)
+        this.requireSettingsPage(event)
         floatingBallManager.startRunner()
       }
     )

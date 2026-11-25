@@ -1843,6 +1843,29 @@ window.ztools = {
     getCompanionConfiguration: () =>
       electron.ipcRenderer.invoke('internal:get-companion-configuration'),
     /**
+     * 读取当前设备上已识别 AI 应用的版本和监控选项。
+     * @returns {Promise<object>} 应用更新快照。
+     */
+    getAgentUpdates: () => electron.ipcRenderer.invoke('internal:get-agent-updates'),
+    /**
+     * 立即检查已装 AI 应用的官方版本。
+     * @returns {Promise<object>} 本轮检查结果。
+     */
+    checkAgentUpdates: () => electron.ipcRenderer.invoke('internal:check-agent-updates'),
+    /**
+     * 修改本机后台检查选项。
+     * @param {boolean} enabled 是否启用后台检查。
+     * @returns {Promise<object>} 更新后的检查快照。
+     */
+    setAgentUpdatesAutoCheck: (enabled) =>
+      electron.ipcRenderer.invoke('internal:set-agent-updates-auto-check', enabled),
+    /**
+     * 打开已识别 AI 应用的官方更新入口。
+     * @param {string} id 应用标识。
+     * @returns {Promise<void>} 请求交给操作系统后的 Promise。
+     */
+    openAgentUpdatePage: (id) => electron.ipcRenderer.invoke('internal:open-agent-update-page', id),
+    /**
      * 按读取版本保存完整种类草稿。
      * @param {object} input 配置及版本。
      * @returns {Promise<object>} 保存或冲突结果。

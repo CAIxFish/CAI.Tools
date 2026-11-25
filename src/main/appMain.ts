@@ -8,6 +8,7 @@ import updater from './api/updater'
 import appsAPI from './api/renderer/commands'
 import pluginsAPI from './api/renderer/plugins'
 import appWatcher from './appWatcher'
+import agentUpdates from './core/agentUpdates/agentUpdatesMonitor'
 import {
   ensureMacAccessibilityPermission,
   focusAccessibilityPermissionWindow,
@@ -151,7 +152,15 @@ app.whenReady().then(async () => {
     if (!isE2ETest) {
       // 首次应用列表准备完成后再初始化应用目录监听器，避免启动时与应用扫描抢占磁盘 I/O。
       appsAPI.setAfterFirstAppsReadyCallback(() => {
-        appWatcher.init(mainWindow)
+        appWatcher.init(
+          mainWindow,
+          /**
+           * 将现有系统应用变化转发给 AI 客户端版本检查。
+           * @param sourcePath 合并后的安装事件来源。
+           * @returns 无返回值。
+           */
+          (sourcePath) => agentUpdates.applicationsChanged(sourcePath)
+        )
       })
     }
   }
@@ -198,6 +207,17 @@ app.whenReady().then(async () => {
   }
 
   applicationInitialized = true
+  if (!isE2ETest && mainWindow) {
+    agentUpdates.start(
+      /**
+       * 点开版本通知时进入对应的内置设置页面。
+       * @returns 无返回值。
+       */
+      () => {
+        void windowManager.showSettings('AgentUpdates')
+      }
+    )
+  }
 
   // 处理文件关联打开：macOS pending 文件 / Windows 命令行参数
   const zpxFromArgs =
@@ -225,6 +245,7 @@ app.on('will-quit', () => {
   api.cleanup()
   // 停止自有更新检查并取消未完成的下载，数据库随后按原有退出合同关闭。
   updater.cleanup()
+  agentUpdates.stop()
   // 停止应用目录监听
   appWatcher.stop()
   // 清理悬浮球

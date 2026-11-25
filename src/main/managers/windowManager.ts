@@ -1644,12 +1644,12 @@ class WindowManager {
   }
 
   /**
-   * 显示设置插件中的通用页或伙伴页。
+   * 显示设置插件中的受信内置页面。
    * @param route 可信的设置路由名。
    * @returns 页面打开处理完成的 Promise。
    */
   public async showSettings(
-    route: 'GeneralSetting' | 'DesktopCompanion' = 'GeneralSetting'
+    route: 'GeneralSetting' | 'DesktopCompanion' | 'AgentUpdates' = 'GeneralSetting'
   ): Promise<void> {
     if (!this.mainWindow) return
 
@@ -1682,7 +1682,7 @@ class WindowManager {
       const result = await api.launchPlugin({
         path: settingPlugin.path,
         type: 'plugin',
-        featureCode: route === 'GeneralSetting' ? 'main' : 'ui.router?router=DesktopCompanion',
+        featureCode: route === 'GeneralSetting' ? 'main' : `ui.router?router=${route}`,
         name: '设置'
       })
 

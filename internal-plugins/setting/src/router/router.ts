@@ -86,6 +86,12 @@ const homeRoutes: MenuRouterItemType[] = [
     }
   },
   {
+    path: '/agentUpdates',
+    name: 'AgentUpdates',
+    component: () => import('@/views/AgentUpdatesSetting/AgentUpdatesSetting.vue'),
+    meta: window.ztools?.isWindows() ? { menu: { label: 'AI 应用更新', icon: 'i-z-refresh' } } : {}
+  },
+  {
     path: '/mcpService',
     name: 'McpService',
     component: () => import('@/views/McpServiceSetting/McpServiceSetting.vue'),

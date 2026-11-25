@@ -9,6 +9,7 @@ import type {
   CompanionConfigurationResult
 } from '@shared/desktopCompanionContracts'
 import type { LocalEditionInfo, UpstreamNotice } from '@shared/localEdition'
+import type { AgentAppId, AgentUpdatesSnapshot } from '@shared/agentUpdates'
 import type {
   AiProviderInput,
   AiProviderMutationResult,
@@ -44,6 +45,10 @@ declare global {
 
       internal: {
         getCompanionConfiguration: () => Promise<CompanionConfigurationSnapshot>
+        getAgentUpdates: () => Promise<AgentUpdatesSnapshot>
+        checkAgentUpdates: () => Promise<AgentUpdatesSnapshot>
+        setAgentUpdatesAutoCheck: (enabled: boolean) => Promise<AgentUpdatesSnapshot>
+        openAgentUpdatePage: (id: AgentAppId) => Promise<void>
         saveCompanionConfiguration: (
           input: CompanionConfigurationInput
         ) => Promise<CompanionConfigurationResult>
