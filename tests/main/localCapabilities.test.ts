@@ -277,7 +277,7 @@ describe('local capability compatibility boundary', () => {
     await expect(
       quota({ sender: setting, senderFrame: setting.mainFrame }, 'qoder', 'inspect')
     ).resolves.toEqual({ status: 'idle', reading: null })
-    expect(manageAgentQuota).toHaveBeenCalledWith('qoder', 'inspect', expect.any(Function))
+    expect(manageAgentQuota).toHaveBeenCalledWith('qoder', 'inspect')
     const channels = [
       'notification-summary',
       'notification-list',

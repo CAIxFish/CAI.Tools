@@ -59,15 +59,37 @@ async function verifyBrowserQuota(
        * @returns 可供测试回读的模拟浏览器状态。
        */
       ({ shell }) => {
-        const browser = { authorization: '', requests: 0 }
+        const browser = { authorization: '', qoderAuthorization: '', requests: 0, qoderRequests: 0 }
         const ordinaryFetch = globalThis.fetch
         shell.openExternal = async (authorization) => {
-          browser.authorization = authorization
+          if (authorization.startsWith('https://qoder.com/')) {
+            browser.qoderAuthorization = authorization
+          } else {
+            browser.authorization = authorization
+          }
         }
         globalThis.fetch = async (input, options) => {
           const address =
             typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+          if (address.startsWith('https://openapi.qoder.sh/api/v1/deviceToken/poll?')) {
+            return Response.json({
+              token: 'dt-e2e-qoder-token',
+              refresh_token: 'drt-e2e-qoder-refresh',
+              expires_in: 3600
+            })
+          }
           switch (address) {
+            case 'https://openapi.qoder.sh/api/v2/quota/usage':
+              browser.qoderRequests++
+              return Response.json({
+                expiresAt: Date.now() + 86_400_000,
+                userQuota: {
+                  total: 2000,
+                  used: browser.qoderRequests === 1 ? 120.5 : 220.5,
+                  remaining: browser.qoderRequests === 1 ? 1879.5 : 1779.5
+                },
+                addOnQuota: { total: 300, used: 0, remaining: 300 }
+              })
             case 'https://api.trae.cn/trae/api/v3/oauth/ExchangeToken':
               return Response.json({ Result: { Token: 'fixture-read-only-token' } })
             case 'https://api.trae.cn/trae/api/v2/pay/web_user_ent_usage':
@@ -169,6 +191,38 @@ async function verifyBrowserQuota(
     )
     await expect
       .poll(() => inSettings(instance, `Boolean(${card}.querySelector(".quota-metric strong"))`))
+      .toBe(false)
+
+    // 同步验证 Qoder 国际版无需本机 CLI，直接通过系统浏览器设备授权读取并清除额度。
+    const qoderCard = 'document.querySelector("[data-provider=qoder]")'
+    await inSettings(instance, `${qoderCard}.querySelectorAll("button")[1].click(); true`)
+    await expect
+      .poll(() => fixture.evaluate((value) => value.qoderAuthorization))
+      .toMatch(/^https:\/\/qoder\.com\/device\/selectAccounts\?/)
+    expect(
+      await instance.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+    ).toBe(windowCount)
+    await expect
+      .poll(() =>
+        inSettings(instance, `${qoderCard}.querySelector(".quota-metric strong")?.textContent`)
+      )
+      .toContain('1879.5')
+    expect(await inSettings(instance, `${qoderCard}.innerText`)).toContain('加购积分')
+
+    await inSettings(instance, `${qoderCard}.querySelector("button").click(); true`)
+    await expect
+      .poll(() =>
+        inSettings(instance, `${qoderCard}.querySelector(".quota-metric strong")?.textContent`)
+      )
+      .toContain('1779.5')
+    await inSettings(
+      instance,
+      `[...${qoderCard}.querySelectorAll("button")].find(button => button.textContent.trim() === "清除授权").click(); true`
+    )
+    await expect
+      .poll(() =>
+        inSettings(instance, `Boolean(${qoderCard}.querySelector(".quota-metric strong"))`)
+      )
       .toBe(false)
   } finally {
     await app?.close()

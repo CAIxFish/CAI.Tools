@@ -1,4 +1,4 @@
-import { app, dialog, IpcMainInvokeEvent, ipcMain, type OpenDialogOptions } from 'electron'
+import { app, dialog, IpcMainInvokeEvent, ipcMain } from 'electron'
 import type { PluginManager } from '../../managers/pluginManager'
 import windowManager from '../../managers/windowManager.js'
 import dndManager from '../../core/dndManager.js'
@@ -38,7 +38,6 @@ import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@sha
 import type { CompanionConfigurationInput } from '../../../shared/desktopCompanionContracts'
 import agentUpdates from '../../core/agentUpdates/agentUpdatesMonitor'
 import { manageAgentQuota } from '../../core/agentQuota/agentQuota'
-import { AGENT_QUOTA_PROVIDERS } from '@shared/agentQuota'
 
 /**
  * 权限错误类
@@ -202,28 +201,6 @@ export class InternalPluginAPI {
   }
 
   /**
-   * 使用系统对话框选择用户信任的官方 CLI 可执行文件。
-   * @param event 显示对话框所用的设置页事件。
-   * @returns 选中的文件，取消选择时为 undefined。
-   */
-  private async chooseAgentQuotaCli(event: IpcMainInvokeEvent): Promise<string | undefined> {
-    const parent =
-      detachedWindowManager.getWindowByPluginWebContents(event.sender.id) || this.mainWindow
-    const options: OpenDialogOptions = {
-      title: `选择 ${AGENT_QUOTA_PROVIDERS.qoder.name} 官方 CLI`,
-      properties: ['openFile'],
-      filters:
-        process.platform === 'win32' ? [{ name: 'CLI 可执行文件', extensions: ['exe'] }] : undefined
-    }
-
-    // 保留发起操作的窗口，选中的路径由主进程直接校验和保存。
-    const result = await windowManager.withBlurHideSuppressed(() =>
-      parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options)
-    )
-    return result.canceled ? undefined : result.filePaths[0]
-  }
-
-  /**
    * 注册仅允许内置插件访问的 IPC 能力。
    * @returns 无返回值
    */
@@ -242,15 +219,7 @@ export class InternalPluginAPI {
        */
       (event, id: unknown, action: unknown) => {
         this.requireSettingsPage(event, 'agent-quota')
-        return manageAgentQuota(
-          id,
-          action,
-          /**
-           * 以当前设置页为父级打开 CLI 选择器。
-           * @returns 对话框选中的文件。
-           */
-          () => this.chooseAgentQuotaCli(event)
-        )
+        return manageAgentQuota(id, action)
       }
     )
     ipcMain.handle(

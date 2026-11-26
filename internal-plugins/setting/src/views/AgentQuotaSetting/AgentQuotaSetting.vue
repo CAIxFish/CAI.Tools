@@ -71,10 +71,7 @@ async function request(card: QuotaCard, action: AgentQuotaAction): Promise<void>
   try {
     card.state = await window.ztools.internal.agentQuota(card.id, action)
   } catch {
-    card.error =
-      action === 'choose-cli'
-        ? '无法使用所选 CLI，请确认文件属于官方客户端。'
-        : '操作未完成，请重试。'
+    card.error = '操作未完成，请重试。'
   } finally {
     card.pending = false
   }
@@ -201,21 +198,10 @@ onUnmounted(
               {{
                 card.id === 'deepseek-harness'
                   ? '连接 Harness'
-                  : card.id === 'qoder' && card.state.status === 'prerequisite'
-                    ? '安装 Qoder CLI'
-                    : card.state.reading
-                      ? '重新授权'
-                      : '在浏览器授权'
+                  : card.state.reading
+                    ? '重新授权'
+                    : '在浏览器授权'
               }}
-            </button>
-            <button
-              v-if="card.state.status === 'prerequisite' && card.id === 'qoder'"
-              type="button"
-              class="btn btn-sm"
-              :disabled="card.pending"
-              @click="request(card, 'choose-cli')"
-            >
-              选择 CLI
             </button>
             <button
               type="button"
@@ -226,7 +212,7 @@ onUnmounted(
               官网用量
             </button>
             <button
-              v-if="card.id === 'trae-cn' && card.state.status !== 'idle'"
+              v-if="(card.id === 'trae-cn' || card.id === 'qoder') && card.state.status !== 'idle'"
               type="button"
               class="btn btn-sm"
               :disabled="card.pending"

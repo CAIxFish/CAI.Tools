@@ -3,7 +3,6 @@ import { win32 } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { codexQuotaAdapter, mapCodexQuota } from '../../src/main/core/agentQuota/codexQuota'
-import { qoderQuotaAdapter, readQoderLoginUrl } from '../../src/main/core/agentQuota/cliQuota'
 import { harnessQuotaAdapter } from '../../src/main/core/agentQuota/harnessQuota'
 
 const mocks = vi.hoisted(() => ({
@@ -72,50 +71,6 @@ describe('DeepSeek Harness CLI 发现', () => {
     mocks.stat.mockImplementation(async (file) => ({ isFile: () => file.startsWith(root) }))
     const result = await harnessQuotaAdapter.connect(new AbortController().signal)
     expect(mocks.openPath).toHaveBeenCalledExactlyOnceWith(win32.join(root, 'DeepSeek Harness.exe'))
-    expect(result).toMatchObject({ status: 'prerequisite' })
-  })
-})
-
-describe('Qoder 网页授权', () => {
-  it('只交接 CLI 输出中的官方 HTTPS 授权地址', () => {
-    const url = 'https://qoder.com/device/selectAccounts?test=1'
-    expect(readQoderLoginUrl(`\u001b[32m${url}\u001b[0m\r\n`)).toBe(url)
-    expect(readQoderLoginUrl(url)).toBeUndefined()
-    expect(
-      readQoderLoginUrl('https://qoder.com.example/device/selectAccounts?test=1\n')
-    ).toBeUndefined()
-    expect(
-      readQoderLoginUrl('https://qoder.com/device/selectAccounts-evil?test=1\n')
-    ).toBeUndefined()
-  })
-
-  it('兼容官方 qoder 命令和分块输出，只打开一次授权页', async () => {
-    const name = process.platform === 'win32' ? 'qoder.exe' : 'qoder'
-    mocks.firstExecutable.mockResolvedValue(name)
-    const child = childProcess()
-    mocks.spawn.mockReturnValue(child)
-    const result = qoderQuotaAdapter.connect(new AbortController().signal)
-    await vi.waitFor(() =>
-      expect(mocks.spawn).toHaveBeenCalledWith(name, ['login'], expect.any(Object))
-    )
-    child.stdout.write('https://qoder.com/device/select')
-    child.stderr.write('另一个输出流的日志\n')
-    child.stdout.write('Accounts?test=2\r\n')
-    child.stderr.write('https://qoder.com/device/selectAccounts?test=2\r\n')
-    child.emit('close', 1)
-    expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith(
-      'https://qoder.com/device/selectAccounts?test=2'
-    )
-    await expect(result).resolves.toMatchObject({ status: 'sign-in-required' })
-  })
-
-  it('缺少 CLI 时打开官方安装说明并显示先决条件', async () => {
-    mocks.firstExecutable.mockResolvedValue(undefined)
-    const result = await qoderQuotaAdapter.connect(new AbortController().signal)
-    expect(mocks.spawn).not.toHaveBeenCalled()
-    expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith(
-      'https://docs.qoder.com/cli/installation'
-    )
     expect(result).toMatchObject({ status: 'prerequisite' })
   })
 })

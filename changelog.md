@@ -1,3 +1,11 @@
+# CAI.Tools 3.2.0-preview.7
+
+- 「AI 应用」集中展示 TRAE CN、Qoder 国际版、DeepSeek Harness 和 Codex 的额度与客户端更新。
+- Qoder 国际版改用系统浏览器授权，支持刷新额度和清除本机授权。
+- 移除桌宠的录音、语音播报和语音设置，保留文字对话、气泡提醒与点击音效。CAI 插件仍可独立使用语音合成和识别。
+
+---
+
 # CAI.Tools 3.2.0-preview.6
 
 - 新增「AI 应用额度」和「查额度」指令。登录 TRAE CN 后可查看可用积分及到期时间。

@@ -26,7 +26,6 @@ export type AgentQuotaAction =
   | 'cancel'
   | 'disconnect'
   | 'open-official'
-  | 'choose-cli'
 
 export interface AgentQuotaMetric {
   label: string
