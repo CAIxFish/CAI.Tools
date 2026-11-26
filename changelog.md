@@ -1,3 +1,9 @@
+# CAI.Tools 3.2.0-preview.8
+
+- 修复 Windows 下 DeepSeek Harness 桌面端安装目录识别失败（Electron 运行时将 `app.asar` 识别为目录），并补充卸载注册表安装路径发现，解决已注册 `dsh` 仍提示未找到桌面端的问题。
+
+---
+
 # CAI.Tools 3.2.0-preview.7
 
 - 「AI 应用」集中展示 TRAE CN、Qoder 国际版、DeepSeek Harness 和 Codex 的额度与客户端更新。

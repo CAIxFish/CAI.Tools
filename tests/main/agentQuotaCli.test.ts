@@ -61,18 +61,27 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe('DeepSeek Harness CLI 发现', () => {
-  it.skipIf(process.platform !== 'win32')('从新注册的用户 PATH 找到自定义安装目录', async () => {
-    vi.stubEnv('PATH', 'C:\\old-path')
-    vi.stubEnv('DSH_HOME', 'C:\\isolated-cai-test-dsh-home')
-    const root = 'D:\\Custom Apps\\Harness'
-    mocks.readWindowsUserPath.mockImplementation(async (key) =>
-      key === 'Environment' ? win32.join(root, 'resources', 'runtime', 'cli', 'bin') : undefined
-    )
-    mocks.stat.mockImplementation(async (file) => ({ isFile: () => file.startsWith(root) }))
-    const result = await harnessQuotaAdapter.connect(new AbortController().signal)
-    expect(mocks.openPath).toHaveBeenCalledExactlyOnceWith(win32.join(root, 'DeepSeek Harness.exe'))
-    expect(result).toMatchObject({ status: 'prerequisite' })
-  })
+  it.skipIf(process.platform !== 'win32')(
+    '从新注册的用户 PATH 找到自定义安装目录，并兼容 Electron 将 app.asar 识别为目录',
+    async () => {
+      vi.stubEnv('PATH', 'C:\\old-path')
+      vi.stubEnv('DSH_HOME', 'C:\\isolated-cai-test-dsh-home')
+      const root = 'D:\\Custom Apps\\Harness'
+      mocks.readWindowsUserPath.mockImplementation(async (key) =>
+        key === 'Environment' ? win32.join(root, 'resources', 'runtime', 'cli', 'bin') : undefined
+      )
+      mocks.stat.mockImplementation(async (file: string) => {
+        if (!file.startsWith(root)) throw new Error('ENOENT')
+        const isAsar = file.endsWith('app.asar')
+        return { isFile: () => !isAsar, isDirectory: () => isAsar }
+      })
+      const result = await harnessQuotaAdapter.connect(new AbortController().signal)
+      expect(mocks.openPath).toHaveBeenCalledExactlyOnceWith(
+        win32.join(root, 'DeepSeek Harness.exe')
+      )
+      expect(result).toMatchObject({ status: 'prerequisite' })
+    }
+  )
 })
 
 describe('Codex 只读额度', () => {

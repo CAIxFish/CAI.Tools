@@ -32,7 +32,7 @@ export async function readWindowsUserPath(
         '-Command',
         `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); (Get-ItemProperty -LiteralPath 'HKCU:\\${key}' -Name '${value}' -ErrorAction SilentlyContinue).'${value}'`
       ],
-      { timeout: 3000, maxBuffer: 128 * 1024, windowsHide: true }
+      { timeout: 10_000, maxBuffer: 128 * 1024, windowsHide: true }
     )
     return stdout.trim() || undefined
   } catch {

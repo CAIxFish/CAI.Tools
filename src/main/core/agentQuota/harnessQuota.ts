@@ -90,21 +90,67 @@ async function inspectProfile(home: string): Promise<'missing' | 'unconfigured' 
 }
 
 /**
+ * 从 Windows 卸载登记读取 DeepSeek Harness 的安装目录，避免自定义路径仅靠 PATH 漏检。
+ * @returns 已登记的绝对安装目录列表，读取失败或非 Windows 时为空数组。
+ */
+async function readWindowsHarnessUninstallDirs(): Promise<string[]> {
+  if (process.platform !== 'win32' || process.env.ZTOOLS_E2E === '1') return []
+  try {
+    const script = [
+      '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)',
+      "$roots = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall')",
+      'foreach ($r in $roots) {',
+      '  if (!(Test-Path -LiteralPath $r)) { continue }',
+      '  Get-ItemProperty -Path ($r + "\\*") -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match "^DeepSeek Harness( |$)" } | ForEach-Object {',
+      '    if ($_.InstallLocation) { $_.InstallLocation }',
+      '    elseif ($_.DisplayIcon) { $_.DisplayIcon }',
+      '  }',
+      '}'
+    ].join('; ')
+    const { stdout } = await launch(
+      join(
+        process.env.SystemRoot ?? 'C:\\Windows',
+        'System32',
+        'WindowsPowerShell',
+        'v1.0',
+        'powershell.exe'
+      ),
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      { timeout: 10_000, maxBuffer: 128 * 1024, windowsHide: true }
+    )
+    return stdout
+      .split(/\r?\n/)
+      .map((line) =>
+        line
+          .trim()
+          .replace(/,\s*-?\d+$/, '')
+          .replace(/^"(.*)"$/, '$1')
+      )
+      .map((entry) => (/\.exe$/i.test(entry) ? resolve(entry, '..') : entry))
+      .filter(isAbsolute)
+  } catch {
+    return []
+  }
+}
+
+/**
  * 定位官方桌面版安装，仅接受具备对应桌面文件布局的位置信息。
  * @returns 已找到的应用与插件管理命令，或没有可用安装时的空值。
  */
 async function findInstallation(): Promise<HarnessInstallation | null> {
   if (process.platform === 'win32') {
     // 注册命令会修改当前用户的 Windows 设置，已运行的 CAI.Tools 仍持有旧 PATH。
-    const [userPath, registered] = await Promise.all([
+    const [userPath, registered, uninstallDirs] = await Promise.all([
       readWindowsUserPath('Environment', 'Path'),
-      readWindowsUserPath('Software\\DeepSeekHarness\\Command', 'Directory')
+      readWindowsUserPath('Software\\DeepSeekHarness\\Command', 'Directory'),
+      readWindowsHarnessUninstallDirs()
     ])
     const paths = absoluteCliDirectories(registered, userPath, process.env.PATH)
     const candidates = paths
       .filter((entry) => /[\\/]resources[\\/]runtime[\\/]cli[\\/]bin[\\/]?$/i.test(entry))
       .map((entry) => resolve(entry, '..', '..', '..', '..'))
     if (registered && isAbsolute(registered)) candidates.push(registered)
+    candidates.push(...uninstallDirs)
     for (const base of [
       process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Programs'),
       process.env.ProgramFiles
@@ -117,10 +163,17 @@ async function findInstallation(): Promise<HarnessInstallation | null> {
       const desktopPath = join(directory, 'DeepSeek Harness.exe')
       const archive = join(directory, 'resources', 'app.asar')
       const shim = join(directory, 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd')
-      const files = await Promise.all(
+      const [desktopEntry, archiveEntry, shimEntry] = await Promise.all(
         [desktopPath, archive, shim].map((file) => stat(file).catch(() => null))
       )
-      if (!files.every((file) => file?.isFile())) continue
+      // Electron 运行时会将 .asar 识别为虚拟目录（isDirectory=true、isFile=false），需同时兼容。
+      if (
+        !desktopEntry?.isFile() ||
+        !(archiveEntry?.isFile() || archiveEntry?.isDirectory()) ||
+        !shimEntry?.isFile()
+      ) {
+        continue
+      }
 
       // 遵循桌面版 dsh.cmd 的官方入口，直接传递参数以免路径在 cmd 中被重新解释。
       return {
