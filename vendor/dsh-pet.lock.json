@@ -5569,14 +5569,14 @@
     {
       "file": "patches/dsh-pet/NOTICE.md",
       "artifactName": "NOTICE.md",
-      "sha256": "f82fe6ccb697a38cb5957f68d7cfa142c32449cc38c45c35670fa349620bc937",
-      "bytes": 1386
+      "sha256": "17da9f6e46d7e255ea6b3f47aee5f80cca263dfdf702fa2e5dbe23c9382bc322",
+      "bytes": 1406
     },
     {
       "file": "patches/dsh-pet/PATCHES.md",
       "artifactName": "PATCHES.md",
-      "sha256": "6c24177eb3788efabfdfc26bd9711af0bee550ad130a35e1fccaea6eab4a041a",
-      "bytes": 5713
+      "sha256": "764694c1890297824c4070ae33fb04b3681a4c853409a5d63763ccb5d00f7b56",
+      "bytes": 5521
     },
     {
       "file": "patches/dsh-pet/provenance.json",
@@ -5657,21 +5657,36 @@
       "bytes": 5787
     },
     {
-      "file": "patches/dsh-pet/0015-external-voice-providers.patch",
-      "bytes": 12256,
-      "sha256": "55a43ea6a722dcc6e3ba679d04dbc1dfff9f8c450954f45a4f52dd6d64c7a52b"
-    },
-    {
-      "file": "patches/dsh-pet/0016-voice-provider-voices-and-mime.patch",
-      "bytes": 16946,
-      "sha256": "14970e3d373dbf2a0ec1de89813a5e648d4386772e4e8a9514b60fe60670e020"
+      "file": "patches/dsh-pet/0015-remove-desktop-pet-speech.patch",
+      "bytes": 66033,
+      "sha256": "2f403590e07398e64dd5ff30221cf70297ba17197ca478c533a909cca73b4232"
     }
   ],
   "patchedFiles": [
     {
       "file": "assets/config.jsonc",
-      "bytes": 36232,
-      "sha256": "422516260300d98eddb57778bce2616c46ebe4ed60ae23d87f24397d326bffd5"
+      "bytes": 34701,
+      "sha256": "94cb481b601188b83da7146d1624160920c26c02068291dd2d54090118215ac2"
+    },
+    {
+      "file": "package.json",
+      "bytes": 7220,
+      "sha256": "38c02f884466fc8ecdf731f5274bc2ce4634e4e23256c2e5e5527e96ee95766c"
+    },
+    {
+      "file": "runtime/electron-helper/constants.js",
+      "bytes": 8931,
+      "sha256": "5b0d1e5cb74d579f96d254db79467686fc46557392906f1795a7b83ad8fdc03b"
+    },
+    {
+      "file": "runtime/electron-helper/events.js",
+      "bytes": 25665,
+      "sha256": "ffed1d784b9815ba5db723913f58f4d825a61869b6bdc82c1b9c0d4153c39ea0"
+    },
+    {
+      "file": "runtime/electron-helper/main/ipc.js",
+      "bytes": 11576,
+      "sha256": "c55616f471f60e4bf39bd68f8cedd31dc4126a310f25af2821fcefcff5797279"
     },
     {
       "file": "runtime/electron-helper/preload.js",
@@ -5679,24 +5694,74 @@
       "sha256": "55eb6f461cd9bcda1683c971f84f8acf44589c1d4c0e9a634e179391fff45eee"
     },
     {
+      "file": "runtime/electron-helper/renderer.js",
+      "bytes": 7438,
+      "sha256": "01759d390909df7059ea658cdd8363500ca7760bfa709ddbe9509014b4772200"
+    },
+    {
+      "file": "runtime/electron-helper/sprite/bubble.js",
+      "bytes": 11881,
+      "sha256": "3dcaefb1dcbff77a19a876e688d4dbc18df97ed2f7707c1facf34a6a3334c040"
+    },
+    {
+      "file": "runtime/electron-helper/sprite/init.js",
+      "bytes": 15971,
+      "sha256": "64bf3cb76ff8eec25b965c3130be0bcf8f155e23ea9acc946a97b3b5bbedf5da"
+    },
+    {
+      "file": "runtime/electron-helper/sprite/input.js",
+      "bytes": 21778,
+      "sha256": "39356ec4df4dbb3e53faf2f4a90e3ece2625d5f4d82da8293681d3baadec35e1"
+    },
+    {
+      "file": "runtime/electron-helper/sprite/menu.js",
+      "bytes": 17089,
+      "sha256": "80d17496dd7664de4840caab7ed2b83577ca2d608415e7d3c10a2b678b0ca6bf"
+    },
+    {
+      "file": "runtime/electron-helper/sprite.js",
+      "bytes": 15034,
+      "sha256": "faa5610fe4e6fe806ec1e63cc0b799d50521449909914e484413c4b2a1f5cfc3"
+    },
+    {
+      "file": "src/client/settings/config/http.ts",
+      "bytes": 9529,
+      "sha256": "417511c2e87dd6efdbc5e0394aa2f43fc19f7cab6fa5fb1cfefd3430b5986504"
+    },
+    {
+      "file": "src/host/config/constants.ts",
+      "bytes": 4173,
+      "sha256": "a2ed1489c7269fc0ca79aad626e31ea025e71781d1ed8ba5cc6c95ebb4c23651"
+    },
+    {
+      "file": "src/host/config/save.ts",
+      "bytes": 14718,
+      "sha256": "ebca47f7ac4793d716d9813887415aa94ab4749f956f2bec6db9d4ef3aaf875c"
+    },
+    {
+      "file": "src/host/config/validate.ts",
+      "bytes": 9289,
+      "sha256": "9d2a58ef82e02ae298bcebdda52662e5f87e6d801c3f01d7e56125133fcc11ca"
+    },
+    {
       "file": "src/host/helper/electron.ts",
       "bytes": 14539,
       "sha256": "02f71b094a91745565784a9c9a03d8ec2006e9ee401a99c15bddc34f840267de"
     },
     {
-      "file": "src/host/whisper.ts",
-      "bytes": 9147,
-      "sha256": "6346bdabc714a3a207d1e4ae96b5c0f35befbd918147fcda58fcbbca36396bd9"
+      "file": "src/host/index.ts",
+      "bytes": 6996,
+      "sha256": "9e4fb854232ec0840a10d7df3606675999ad1b9b4697fd34298a0de98eafe4ed"
     },
     {
       "file": "src/host/plugin/chat-memory.ts",
-      "bytes": 22179,
-      "sha256": "1c32617b872050235dea3c188f9d3f81168f30bef07b036c0e08874cb40d918e"
+      "bytes": 20727,
+      "sha256": "2a86355022c3124f70cfc9befdbf80a4097df963b7f895417c65dad0bbb07d6d"
     },
     {
-      "file": "src/host/plugin/loops.ts",
-      "bytes": 13628,
-      "sha256": "3d780d1be137cac80fe85a39686cef782ad7f88ab6767e02fd0388e777aab271"
+      "file": "src/host/plugin/desktop/spawn.ts",
+      "bytes": 1700,
+      "sha256": "d7c56bd261c0623f01ff01b6673599218adbda2738302141cfdb4f19b9a45df0"
     },
     {
       "file": "src/host/plugin/http-route.ts",
@@ -5704,9 +5769,19 @@
       "sha256": "b1f3ebeed03cdf419692ecc82e6585b6120b7f03e23cd1aabb50a2f52e39a447"
     },
     {
-      "file": "src/host/routes/config/save.ts",
-      "bytes": 5417,
-      "sha256": "ccc0c7e95b9de26c07286d49f410bb0f8affc7ab34cd3ec11b47d631471439a8"
+      "file": "src/host/plugin/loops.ts",
+      "bytes": 13518,
+      "sha256": "8f249482053e4e3026204566b1e0dd0e3773ba82b476c471f48d9c8f054a8901"
+    },
+    {
+      "file": "src/host/plugin/setup.ts",
+      "bytes": 11089,
+      "sha256": "dd8f4931a89d03d706c30d91d622307ab7ab6cf437a1dbb96b5bdbadd6791b2a"
+    },
+    {
+      "file": "src/host/plugin/todo-reminders.ts",
+      "bytes": 6260,
+      "sha256": "671a730333e25a6280697b1452a0ef5163a3a9a78c33f699234beb01a9ccea97"
     },
     {
       "file": "src/host/routes/config/display.ts",
@@ -5719,49 +5794,19 @@
       "sha256": "aa0fce94402d8b28dd7a11cb2f2ac05b66f04e94ad44afe25f92f3fc60f59371"
     },
     {
-      "file": "src/host/config/save.ts",
-      "bytes": 16339,
-      "sha256": "f0eb2171edfee6555b64ec4762fbc5164b3ad781f0d61b2be7e07f97ef2df7cf"
+      "file": "src/host/routes/config/save.ts",
+      "bytes": 5417,
+      "sha256": "ccc0c7e95b9de26c07286d49f410bb0f8affc7ab34cd3ec11b47d631471439a8"
     },
     {
-      "file": "src/standalone/settings-page/script/core.ts",
-      "bytes": 4973,
-      "sha256": "8a0f1b24ae9544df60f459b624d09241a66f72400d35332049a32ffdb8f89d73"
+      "file": "src/host/routes/index.ts",
+      "bytes": 3804,
+      "sha256": "cf9fee77de6ae165661717423584552ae4e2397def9c0ca2f4de9f36064e8a23"
     },
     {
-      "file": "src/client/settings/config/http.ts",
-      "bytes": 9529,
-      "sha256": "417511c2e87dd6efdbc5e0394aa2f43fc19f7cab6fa5fb1cfefd3430b5986504"
-    },
-    {
-      "file": "src/host/todo/types.ts",
-      "bytes": 6459,
-      "sha256": "f12910f56e83d99e3c1f9ed73f39c3e09a325733a155d8bdce4c27a47f25999d"
-    },
-    {
-      "file": "src/host/todo/store.ts",
-      "bytes": 15391,
-      "sha256": "ec99d1c00eb95a7041d6e350520245a62fe2bf19734f53e29bdfa597595f9a27"
-    },
-    {
-      "file": "src/host/index.ts",
-      "bytes": 7536,
-      "sha256": "dae43b8757c4fb9728e006bffd30cf07e3ff2a2515c47501f1a5983d20a779bb"
-    },
-    {
-      "file": "src/standalone/request-security.ts",
-      "bytes": 7335,
-      "sha256": "7c28b919cbe0c47552ccd7cc9ee480a9451059145b456dfb65e040abaf62f8d5"
-    },
-    {
-      "file": "src/shared/todo/panel.ts",
-      "bytes": 7295,
-      "sha256": "93833b4c86eec86edeffcb78ac891367cd94667f722cf61d1464674a329791f5"
-    },
-    {
-      "file": "src/host/routes/todos.ts",
-      "bytes": 5090,
-      "sha256": "8f188bffcdf862165d83a452ac6589c7e6d6ea3c1f550b241531736fb5976858"
+      "file": "src/host/routes/interaction.ts",
+      "bytes": 9711,
+      "sha256": "0e2207644c2c32d15d4c0baa95e5475151301f79ef7db0ede541cd5fa0d78a7e"
     },
     {
       "file": "src/host/routes/result.ts",
@@ -5769,69 +5814,99 @@
       "sha256": "d91f9659ea22b61ca84ef3f18cfc6270e1e8e445367dbdeb08a0a2f2dac54346"
     },
     {
+      "file": "src/host/routes/todos.ts",
+      "bytes": 5090,
+      "sha256": "8f188bffcdf862165d83a452ac6589c7e6d6ea3c1f550b241531736fb5976858"
+    },
+    {
+      "file": "src/host/routes/types.ts",
+      "bytes": 7341,
+      "sha256": "1f59827914749aec52550bbb4bb337c26a0e7388ebbc456782c02ef555ac0886"
+    },
+    {
       "file": "src/host/sleep.ts",
       "bytes": 11766,
       "sha256": "3b21c659e2b3dc787a3775b04d07c8b8b3ae0ef14707e19f5ba3c4c2e6af3ec8"
     },
     {
-      "file": "runtime/electron-helper/constants.js",
-      "bytes": 8931,
-      "sha256": "5b0d1e5cb74d579f96d254db79467686fc46557392906f1795a7b83ad8fdc03b"
+      "file": "src/host/todo/store.ts",
+      "bytes": 15391,
+      "sha256": "ec99d1c00eb95a7041d6e350520245a62fe2bf19734f53e29bdfa597595f9a27"
     },
     {
-      "file": "runtime/electron-helper/sprite/menu.js",
-      "bytes": 17863,
-      "sha256": "65887991d1ddc5ece160884cb844d250fc07f4ac5a384909fb5b3cc9eaf0876e"
+      "file": "src/host/todo/types.ts",
+      "bytes": 6459,
+      "sha256": "f12910f56e83d99e3c1f9ed73f39c3e09a325733a155d8bdce4c27a47f25999d"
     },
     {
-      "file": "runtime/electron-helper/sprite.js",
-      "bytes": 15034,
-      "sha256": "faa5610fe4e6fe806ec1e63cc0b799d50521449909914e484413c4b2a1f5cfc3"
+      "file": "src/host/whisper.ts",
+      "bytes": 9147,
+      "sha256": "6346bdabc714a3a207d1e4ae96b5c0f35befbd918147fcda58fcbbca36396bd9"
     },
     {
-      "file": "runtime/electron-helper/main/ipc.js",
-      "bytes": 11576,
-      "sha256": "c55616f471f60e4bf39bd68f8cedd31dc4126a310f25af2821fcefcff5797279"
+      "file": "src/shared/chat/dialog.ts",
+      "bytes": 7277,
+      "sha256": "17cd75721003eacfd143568272d79cb5bd39449ed03d764f51dc6e95eab3839c"
     },
     {
-      "file": "src/host/plugin/desktop/spawn.ts",
-      "bytes": 1700,
-      "sha256": "d7c56bd261c0623f01ff01b6673599218adbda2738302141cfdb4f19b9a45df0"
+      "file": "src/shared/chat/dom.ts",
+      "bytes": 8184,
+      "sha256": "33a681c85724550a2b516eb2f5fa050e89d6f742fa2141a5866bef1b2b984d25"
     },
     {
-      "file": "package.json",
-      "bytes": 7220,
-      "sha256": "38c02f884466fc8ecdf731f5274bc2ce4634e4e23256c2e5e5527e96ee95766c"
+      "file": "src/shared/chat/icons.ts",
+      "bytes": 1722,
+      "sha256": "7553ef4863c75c0288776ded6f346cda23c896c3d1395edca300674460869fe9"
     },
     {
-      "file": "src/host/voice/registry.ts",
-      "bytes": 3498,
-      "sha256": "f97cc860cae6e17920417d96445c3ac24e30ce82daeb8829295aaf74715f2c23"
+      "file": "src/shared/chat/index.ts",
+      "bytes": 832,
+      "sha256": "3c44bf2801d03406e4ac7a661f955b4d7916f89882f4e2ed43bed985f4808c39"
     },
     {
-      "file": "src/host/voice/speak.ts",
-      "bytes": 12430,
-      "sha256": "ec00ec2b97c90fd01f05b962b3c946158789da144207d2c13a5dbfd49430952a"
+      "file": "src/shared/chat/styles.ts",
+      "bytes": 3906,
+      "sha256": "b3f09fa68ee2c0300fe50f4e7ce38cabce441daaf31ea1614e1ae7353906830e"
     },
     {
-      "file": "src/host/voice/voices.ts",
-      "bytes": 1828,
-      "sha256": "67f0909a42dff643223fb5fff92d320de1a155d9be0c109ba81a6c8661bcf70a"
+      "file": "src/shared/index.ts",
+      "bytes": 1362,
+      "sha256": "4aa7ace868bd1659e1991ae503dc3560ba3b47146282cc22a4aa77e49539bfc5"
     },
     {
-      "file": "src/host/config/validate.ts",
-      "bytes": 10266,
-      "sha256": "70d672e4a5230cc3ec9c3b2e339498d5f906ab8831495f29cd2b6089798f0ca2"
+      "file": "src/shared/todo/panel.ts",
+      "bytes": 7295,
+      "sha256": "93833b4c86eec86edeffcb78ac891367cd94667f722cf61d1464674a329791f5"
     },
     {
-      "file": "src/host/voice/cache.ts",
-      "bytes": 4175,
-      "sha256": "7e0330c33c400f4891a2494fa99fd084373bae703a4d3df735608c3d6c29fc90"
+      "file": "src/shared/whisper.ts",
+      "bytes": 5478,
+      "sha256": "13d726dec72de7112e95600618ac5eb3f28c1f8e78b14ee7d935e590fae41c75"
     },
     {
-      "file": "src/host/routes/voice.ts",
-      "bytes": 1863,
-      "sha256": "c01b8a671fc90319f60a7c048e6b18fdf5ba819b8d946146d514978fd15eaa42"
+      "file": "src/standalone/request-security.ts",
+      "bytes": 7335,
+      "sha256": "7c28b919cbe0c47552ccd7cc9ee480a9451059145b456dfb65e040abaf62f8d5"
+    },
+    {
+      "file": "src/standalone/settings-page/script/core.ts",
+      "bytes": 4764,
+      "sha256": "91fad30b57f3f1cff39af93820e737d5c7563f361db14463828e4a0e4a0dc6a1"
+    },
+    {
+      "file": "src/standalone/settings-page/script/globals.ts",
+      "bytes": 7128,
+      "sha256": "a57107242495250f85209659b537bc38cf56e3421438ff9353bb065975fbe207"
+    },
+    {
+      "file": "src/standalone/settings-page/script/pets.ts",
+      "bytes": 5853,
+      "sha256": "6677fb9b5a6b81f1f1399a86c1e2c7e60926da0cad0134a3e1f9a91e851f6332"
+    },
+    {
+      "file": "src/standalone/settings-page.ts",
+      "bytes": 2296,
+      "sha256": "54a475e2069af7d604367baf4da6f28e0d4764c10e09d2dd090fe32fc44cb37a"
     }
   ]
 }

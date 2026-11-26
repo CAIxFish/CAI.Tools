@@ -147,9 +147,6 @@ async function startHost() {
     paths.userFile,
     JSON.stringify({
       pets,
-      voiceEnabled: false,
-      voiceTodoEnabled: false,
-      voiceWhisperEnabled: false,
       notificationsEnabled: false,
       chatImageEnabled: false,
       chatAnimationEnabled: false
@@ -191,33 +188,6 @@ async function startHost() {
     logger,
     ai,
     authenticatedUrl: security.authenticatedUrl
-  })
-  const transcribe = vi.fn(
-    /**
-     * 仅返回合成录音的测试文本，不调用语音供应商或麦克风。
-     * @param _spec 合成音频与语言。
-     * @param signal 本次识别的中止信号。
-     * @returns 固定转写正文。
-     */
-    async (_spec: unknown, signal: AbortSignal) => {
-      expect(signal).toBeInstanceOf(AbortSignal)
-      expect(signal.aborted).toBe(false)
-      return { text: '隔离录音转写' }
-    }
-  )
-  context.ctx.provide('speechToText', {
-    /**
-     * 只登记本用例的内存识别器。
-     * @returns 测试识别器列表。
-     */
-    listProviders: () => [{ id: 'fixture-speech' }],
-    /**
-     * 保留录音字节供后续断言，不接触外部音频设备。
-     * @param input 合成音频。
-     * @returns 原始合成识别请求。
-     */
-    resolve: (input: unknown) => input,
-    transcribe
   })
   const server = await host.startRouter(context.routes, {
     security,
@@ -261,7 +231,6 @@ async function startHost() {
     home,
     endpoint,
     petId,
-    transcribe,
     /**
      * 访问真实路由并附加仅本测试持有的随机令牌。
      * @param rest 宠物路由及查询串。
@@ -372,30 +341,6 @@ describe('完整桌宠 host 到 CAI 模型与记忆的集成' /**
         readFile(join(fixture.home, 'dsh-pet/memory.json'), 'utf8')
       ).rejects.toMatchObject({ code: 'ENOENT' })
       expect((await (await fixture.request(rest)).json()).messages).toEqual([])
-    }
-  )
-
-  it(
-    '真实 /voice/hear 将主动提交的合成音频交给注入识别器',
-    { timeout: 30_000 },
-    /**
-     * 验证语音路由连接，不调用外网、不打开麦克风或音频硬件。
-     * @returns 断言完成的 Promise。
-     */
-    async () => {
-      const fixture = await startHost()
-      const bytes = Buffer.from('synthetic-audio-fixture')
-      const response = await fixture.request('voice/hear', {
-        audio: bytes.toString('base64'),
-        language: 'zh'
-      })
-      expect(response.status).toBe(200)
-      expect(await response.json()).toEqual({ ok: true, text: '隔离录音转写' })
-      expect(fixture.transcribe).toHaveBeenCalledOnce()
-      const spec = fixture.transcribe.mock.calls[0][0] as { audio: Uint8Array; language: string }
-      expect(Buffer.from(spec.audio)).toEqual(bytes)
-      expect(spec.language).toBe('zh')
-      expect(mocks.stream).not.toHaveBeenCalled()
     }
   )
 })

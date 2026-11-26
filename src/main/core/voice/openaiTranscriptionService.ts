@@ -4,20 +4,20 @@ import type { AiProvider } from '../../../shared/aiProviderShared'
 const MAX_AUDIO_BYTES = 768 * 1024
 const MAX_RESPONSE_BYTES = 128 * 1024
 
-export interface DshPetSpeechOptions {
+export interface OpenAiTranscriptionOptions {
   providerId?: string
   model?: string
   getProviders?: () => readonly AiProvider[]
   fetch?: typeof globalThis.fetch
 }
 
-export interface DshPetSpeechInput {
+export interface OpenAiTranscriptionInput {
   audio: Uint8Array
   language?: string
 }
 
 /** 解析产物仅携带音频；凭据保存在服务私有映射内。 */
-export interface DshPetSpeechSpec {
+export interface OpenAiTranscriptionSpec {
   readonly audio: Uint8Array
   readonly language?: string
 }
@@ -51,11 +51,11 @@ async function readTranscript(response: Response): Promise<string> {
   }
 }
 
-/** 为上游按话筒录音提供主进程转写服务；本模块不会录音或主动发起请求。 */
-export class DshPetSpeechService {
+/** 在主进程通过 OpenAI 兼容端点转写调用方提交的 WAV 音频。 */
+export class OpenAiTranscriptionService {
   private readonly getProviders: () => readonly AiProvider[]
   private readonly fetcher: typeof globalThis.fetch
-  private readonly specs = new WeakMap<DshPetSpeechSpec, AiProvider>()
+  private readonly specs = new WeakMap<OpenAiTranscriptionSpec, AiProvider>()
   private readonly model: string
 
   /**
@@ -64,7 +64,7 @@ export class DshPetSpeechService {
    * @returns 新的转写服务。
    * @throws 模型名称为空或过长时抛错。
    */
-  constructor(private readonly options: DshPetSpeechOptions = {}) {
+  constructor(private readonly options: OpenAiTranscriptionOptions = {}) {
     this.getProviders = options.getProviders ?? (() => aiProviderService.getStore().providers)
     this.fetcher = options.fetch ?? globalThis.fetch
     this.model = options.model?.trim() ?? 'whisper-1'
@@ -85,8 +85,8 @@ export class DshPetSpeechService {
    * @returns 仅能由本服务识别的请求产物。
    * @throws 无供应商、音频格式或语言参数无效时抛错。
    */
-  public resolve(input: DshPetSpeechInput): DshPetSpeechSpec {
-    // 输入只接受上游录音器生成的 WAV，不接受文件路径或任意远端地址。
+  public resolve(input: OpenAiTranscriptionInput): OpenAiTranscriptionSpec {
+    // 校验调用方提供的 WAV 字节后再绑定提供商凭据。
     if (
       !(input?.audio instanceof Uint8Array) ||
       input.audio.byteLength < 44 ||
@@ -103,7 +103,7 @@ export class DshPetSpeechService {
       throw new Error('语音识别语言参数无效')
     const provider = this.available()[0]
     if (!provider) throw new Error('当前没有已启用的 OpenAI 兼容语音识别供应商')
-    const spec: DshPetSpeechSpec = Object.freeze({
+    const spec: OpenAiTranscriptionSpec = Object.freeze({
       audio: Uint8Array.from(input.audio),
       ...(input.language ? { language: input.language } : {})
     })
@@ -118,7 +118,10 @@ export class DshPetSpeechService {
    * @returns 转写出的纯文本。
    * @throws 请求未授权、取消、超时或供应商不支持转写时抛出脱敏错误。
    */
-  public async transcribe(spec: DshPetSpeechSpec, signal: AbortSignal): Promise<{ text: string }> {
+  public async transcribe(
+    spec: OpenAiTranscriptionSpec,
+    signal: AbortSignal
+  ): Promise<{ text: string }> {
     const provider = this.specs.get(spec)
     if (!provider) throw new Error('语音识别请求无效')
     const combined = AbortSignal.any([signal, AbortSignal.timeout(30_000)])

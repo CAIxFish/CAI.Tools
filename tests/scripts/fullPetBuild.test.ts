@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -56,7 +56,7 @@ describe('complete pet standalone bundle', () => {
     expect(await readFile('resources/dsh-pet/lib/chat-panel.js', 'utf8')).toContain('pet-chat-root')
   }, 30_000)
 
-  it('serves authenticated todo and provider-backed speech routes with isolated data', async () => {
+  it('serves authenticated todos and excludes desktop pet speech', async () => {
     const host = await import(/* @vite-ignore */ entry)
     const home = await mkdtemp(join(tmpdir(), 'cai-full-pet-'))
     cleanups.push(() => rm(home, { recursive: true, force: true }))
@@ -112,62 +112,27 @@ describe('complete pet standalone bundle', () => {
     expect(await readFile('resources/dsh-pet/lib/host.mjs', 'utf8')).not.toContain(
       '@andresaya/edge-tts'
     )
-    expect(host.listVoiceProviders()).toEqual({ builtin: [], external: [] })
-    const voiceEndpoint = `http://127.0.0.1:${server.port}/dsh-pet-7340/voice/speak`
-    const speechRequest = {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'X-DSH-Pet-Token': security.token },
-      body: JSON.stringify({ text: '桌宠朗读测试', voice: 'zh-CN-XiaoyiNeural', rate: '+35%' })
-    }
-    const unavailable = await fetch(voiceEndpoint, speechRequest)
-    expect(await unavailable.json()).toMatchObject({ ok: false, reason: 'unsupported' })
-
-    const fixtureAudio = Uint8Array.from([
-      0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x41, 0x56, 0x45
-    ])
-    let scopeTag = 'v1'
-    const synthesize = vi.fn(async () => ({ audio: fixtureAudio, mimeType: 'audio/wav' }))
-    const disposeProvider = host.registerVoiceProvider({
-      id: 'fixture-provider',
-      name: 'Fixture',
-      cacheScope: () => scopeTag,
-      listVoices: async () => [{ id: 'zf_001', name: '晓雅', tag: '女 · 自然', default: true }],
-      synthesize
-    })
-    try {
-      expect(host.listVoiceProviders()).toEqual({ builtin: [], external: ['fixture-provider'] })
-      const voicesRes = await fetch(`http://127.0.0.1:${server.port}/dsh-pet-7340/voice/voices`, {
-        headers: { 'X-DSH-Pet-Token': security.token }
-      })
-      expect(await voicesRes.json()).toEqual({
-        ok: true,
-        voices: [{ id: 'zf_001', name: '晓雅', tag: '女 · 自然', default: true }]
-      })
-      const customVoiceRequest = {
+    const voiceRoot = `http://127.0.0.1:${server.port}/dsh-pet-7340/voice`
+    const headers = { 'content-type': 'application/json', 'X-DSH-Pet-Token': security.token }
+    // 未注册的桌宠路径统一落到素材兜底。
+    const voices = await fetch(voiceRoot + '/voices', { headers })
+    expect(voices.status).toBe(400)
+    expect(await voices.text()).toContain('expected /dsh-pet-7340/thumb/')
+    for (const route of ['speak', 'hear']) {
+      const response = await fetch(voiceRoot + '/' + route, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'X-DSH-Pet-Token': security.token },
-        body: JSON.stringify({ text: '桌宠朗读测试', voice: 'zf_001', rate: '+35%' })
-      }
-      const speech = await fetch(voiceEndpoint, customVoiceRequest)
-      expect(speech.headers.get('content-type')).toContain('audio/wav')
-      expect(new Uint8Array(await speech.arrayBuffer())).toEqual(fixtureAudio)
-      expect(synthesize).toHaveBeenCalledExactlyOnceWith({
-        text: '桌宠朗读测试',
-        rate: '+35%',
-        voice: 'zf_001'
+        headers,
+        body: JSON.stringify({ text: '桌宠朗读测试', audio: 'c3BlZWNo' })
       })
-      const cached = await fetch(voiceEndpoint, customVoiceRequest)
-      expect(new Uint8Array(await cached.arrayBuffer())).toEqual(fixtureAudio)
-      expect(synthesize).toHaveBeenCalledTimes(1)
-      // 切换缓存作用域后应重新合成，不命中旧音频缓存。
-      scopeTag = 'v2'
-      const afterScopeChange = await fetch(voiceEndpoint, customVoiceRequest)
-      expect(new Uint8Array(await afterScopeChange.arrayBuffer())).toEqual(fixtureAudio)
-      expect(synthesize).toHaveBeenCalledTimes(2)
-    } finally {
-      disposeProvider()
+      expect(response.status).toBe(400)
+      expect(await response.text()).toContain('expected /dsh-pet-7340/thumb/')
     }
-    const removed = await fetch(voiceEndpoint, speechRequest)
-    expect(await removed.json()).toMatchObject({ ok: false, reason: 'unsupported' })
+    expect(host).not.toHaveProperty('registerVoiceProvider')
+    expect(host).not.toHaveProperty('registerSpeechProvider')
+    const shared = await readFile(
+      'resources/dsh-pet/runtime/electron-helper/shared-core.js',
+      'utf8'
+    )
+    expect(shared).not.toMatch(/getUserMedia|playSayVoice|按住说话/)
   }, 30_000)
 })

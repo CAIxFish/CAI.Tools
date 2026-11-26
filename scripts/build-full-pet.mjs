@@ -65,9 +65,7 @@ export async function buildRuntime(vendor, output, lock) {
     "export { createRequestSecurity } from './src/standalone/request-security.ts'",
     "export { flattenPetList, readAllConfig } from './src/host/config.ts'",
     "export { configPathsFor } from './src/standalone/options.ts'",
-    "export { PACKAGE_ROOT } from './src/host/paths.ts'",
-    "export { registerSpeechProvider, listSpeechProviders } from './src/host/voice/speech-registry.ts'",
-    "export { registerVoiceProvider, listVoiceProviders } from './src/host/voice/registry.ts'"
+    "export { PACKAGE_ROOT } from './src/host/paths.ts'"
   ].join('\n')
   const upstreamElectronDownloads = ['@electron/get', '@electron-internal/extract-zip']
   const host = await build({

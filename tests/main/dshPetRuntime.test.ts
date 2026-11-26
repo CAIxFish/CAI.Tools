@@ -5,19 +5,9 @@ import { DESKTOP_COMPANION_EDITABLE_LAYER_KEYS } from '../../src/shared/desktopC
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/app' } }))
 vi.mock('../../src/main/core/appData/appDataPaths', () => ({ getZToolsRoot: () => '/isolated' }))
-vi.mock('../../src/main/core/desktopPet/dshPetSpeechService', () => ({
-  DshPetSpeechService: class {}
-}))
 vi.mock('../../src/main/core/desktopPet/dshPetModelService', () => ({
   createDshPetModelService: vi.fn()
 }))
-vi.mock(
-  '../../src/main/core/desktopPet/dshPetVoiceBridge',
-  /**
-   * 隔离语音服务及其存储依赖，保留运行时生命周期的独立测试。
-   * @returns 语音桥接工厂替身。
-   */ () => ({ createDshPetVoiceBridge: vi.fn() })
-)
 
 /**
  * 创建可观测的后台实例替身。

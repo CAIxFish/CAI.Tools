@@ -32,7 +32,6 @@ import {
   parseWindowsVoicesJson,
   SystemTtsProvider
 } from '../../src/main/core/voice/systemTtsProvider'
-import { createDshPetVoiceBridge } from '../../src/main/core/desktopPet/dshPetVoiceBridge'
 
 vi.mock('electron', () => ({
   app: { on: vi.fn(), getPath: vi.fn(() => '') },
@@ -482,54 +481,5 @@ describe('LocalNeuralVoiceManager (M2 & M3)', () => {
   it('parses both JSON and plain sherpa-onnx CLI transcription output', () => {
     expect(parseSherpaOfflineSttOutput('log line\n{"text": "测试文本"}\n')).toBe('测试文本')
     expect(parseSherpaOfflineSttOutput('----\naudio.wav\n纯文本输出\n')).toBe('纯文本输出')
-  })
-})
-
-describe('createDshPetVoiceBridge', () => {
-  it('bridges voice synthesis, dynamic voices, cacheScope, and speech recognition', async () => {
-    let activeId = 'builtin-system-tts'
-    let params: Record<string, unknown> = { voice: 'v1' }
-    const wavBytes = sampleWav()
-    const invoke = vi.fn(async (type: 'tts' | 'stt', input: any) => {
-      if (type === 'tts') {
-        return {
-          audioBase64: Buffer.from(wavBytes).toString('base64'),
-          mimeType: 'audio/wav' as const,
-          voiceId: input.voice
-        }
-      }
-      return { text: '桥接识别结果' }
-    })
-
-    const bridge = createDshPetVoiceBridge({
-      getDefaultProviderId: (type) => (type === 'tts' ? activeId : 'builtin-openai-stt'),
-      getParams: () => params,
-      listVoices: async () => [{ id: 'v1', name: '音色一', tag: '女 · 中文', default: true }],
-      invoke: invoke as any
-    })
-
-    const scope1 = bridge.voice.cacheScope()
-    params = { voice: 'v2' }
-    const scope2 = bridge.voice.cacheScope()
-    activeId = 'builtin-local-tts'
-    const scope3 = bridge.voice.cacheScope()
-    expect(scope1).not.toBe(scope2)
-    expect(scope2).not.toBe(scope3)
-
-    const voices = await bridge.voice.listVoices()
-    expect(voices).toEqual([{ id: 'v1', name: '音色一', tag: '女 · 中文', default: true }])
-
-    const synth = await bridge.voice.synthesize({ text: '你好', rate: '+0%', voice: 'v1' })
-    expect(synth.mimeType).toBe('audio/wav')
-    expect(synth.audio).toEqual(wavBytes)
-
-    const text = await bridge.speech.transcribe({ audio: wavBytes, language: 'zh' })
-    expect(text).toBe('桥接识别结果')
-
-    const aborted = new AbortController()
-    aborted.abort()
-    await expect(
-      bridge.speech.transcribe({ audio: wavBytes }, aborted.signal)
-    ).rejects.toMatchObject({ name: 'AbortError' })
   })
 })

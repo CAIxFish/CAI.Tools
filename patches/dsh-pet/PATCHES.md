@@ -15,7 +15,7 @@
 
 ## Ordered replay
 
-The source lock fixes fourteen standard unified diffs in order:
+The source lock fixes fifteen standard unified diffs in order:
 
 1. `0001-cai-defaults.patch`: built-in display name and initial desktop surface.
 2. `0002-isolated-home.patch`: host-owned isolated data directory.
@@ -41,9 +41,7 @@ The source lock fixes fourteen standard unified diffs in order:
 
 14. `0014-simplify-desktop-context-menu.patch` limits the CAI desktop pet's context menu to chat and returning to the starting position.
 
-15. `0015-external-voice-providers.patch` removes the built-in online speech synthesizer from the CAI build. Registered voice providers retain their text, rate and MP3 interface, and existing voice preferences remain available.
-
-16. `0016-voice-provider-voices-and-mime.patch` forwards optional voice identifiers, supports dynamic voice lists and cache scoping, allows empty/external voice names in config validation, and caches/serves provider audio with its actual MIME type (mp3/wav/ogg/webm).
+15. `0015-remove-desktop-pet-speech.patch` removes speech services and routes, the Edge TTS dependency, microphone input and its shortcut, speech playback and voice settings from the CAI runtime. Chat and reminders use text bubbles. Existing user configuration retains legacy voice keys for compatibility.
 
 The optional host capabilities preserve original DSH behavior when absent. The snapshot now retains the project's committed Prettier formatting. The source revision is unchanged; `originalBytes` and `originalSha256` in the lock retain the original upstream evidence, while `bytes` and `sha256` describe the formatted snapshot. `source.snapshotTransformation` records the formatter version, configuration and evidence commit. The vendor's own provenance file continues to describe the original upstream bytes; the shipped CAI provenance describes the transformed snapshot.
 

@@ -1,0 +1,1257 @@
+diff --git a/assets/config.jsonc b/assets/config.jsonc
+index 4506e64..7363a28 100644
+--- a/assets/config.jsonc
++++ b/assets/config.jsonc
+@@ -76,23 +76,6 @@
+   // 非负整数；**内置默认 20**（27 张的池子只砍掉 7 张，仍能压住每条消息的图 token）；0 = 不限制（全部发）。
+   // 只影响对话选图：碎碎念只带抽中的那一张，与本项无关。
+   "chatImageLimit": 20,
+-  // ===================== 语音播报（全局默认；种类文件 pet/<名>-config.json 顶层可覆盖） =====================
+-  // 碎碎念与对话回复是否用语音念出来。默认关闭——不是所有人都希望桌宠出声。
+-  // 只影响「说不说」：气泡、记忆与通知都不受影响。
+-  "voiceEnabled": false,
+-  // 用哪个音色念：必须是 /voice/voices 里的 id（四个中文音色的白名单）。
+-  // 写错或留空即配置错误 → 告警并回落到默认 zh-CN-XiaoyiNeural（晓伊，女声·活泼）。
+-  "voiceName": "zh-CN-XiaoyiNeural",
+-  // 播放音量（全局）：0–1 的小数，1 = 最大音量（100%），0 = 静音。与上面 voiceEnabled 是两件事——
+-  // 总开关决定念不念，本项决定念多大声；总开关关着时它不起作用。
+-  // 只改播放响度，不重新合成音频，所以调它不会多花一次 TTS 请求。
+-  "voiceVolume": 1,
+-  // 周期碎碎念要不要念出来（全局默认）。受上面的 voiceEnabled 总开关约束：总开关关掉时一律不念，
+-  // 本项写了也不生效。只影响「说不说」，气泡与碎碎念动画照常。默认关闭——背景旁白不该默认出声。
+-  "voiceWhisperEnabled": false,
+-  // 待办提醒要不要念出来（全局默认）。同样受 voiceEnabled 总开关约束。默认关闭，
+-  // 与碎碎念保持同一口径：三个语音开关都关着，用户主动打开总开关也不会突然冒出背景播报。
+-  "voiceTodoEnabled": false,
+   // ===================== 表情包：图片映射（名称 → 描述，模型据此选图） =====================
+   // 键 = assets/memes/<键>.png 的文件名（不含扩展名）；值 = 该图内容的简要描述。
+   // 用途：碎碎念随机抽到某张图后，把该图描述注入提示词让模型配合画面说话；
+diff --git a/package.json b/package.json
+index e056e03..538aec0 100644
+--- a/package.json
++++ b/package.json
+@@ -101,7 +101,6 @@
+     "node": ">=22.12.0"
+   },
+   "dependencies": {
+-    "@andresaya/edge-tts": "^1.9.1",
+     "@anthropic-ai/sdk": "0.135.0",
+     "@electron-internal/extract-zip": "^1.0.5",
+     "@electron/get": "^5.1.0",
+diff --git a/runtime/electron-helper/events.js b/runtime/electron-helper/events.js
+index 797fd85..9f1b89e 100644
+--- a/runtime/electron-helper/events.js
++++ b/runtime/electron-helper/events.js
+@@ -156,39 +156,30 @@ PetSprite.prototype.showBalanceNotice = function showBalanceNotice(state, manual
+ // 碎碎念 / 命令气泡 / 对话回复 / 清空走同一条通道：都写进 S 的 pets.<id>.say，
+ // 由 /state 统一轮询分发到对应宠物（见 applySayLeaf）——本窗口只装一只宠物，按 id 命中即可。
+ 
+-// 推进说话气泡的收起计划并重排计时器：语音合成期间挂起，播完再留一小段尾巴。
+-// 计划与常量在 shared/bubble-hold，与浏览器端共用同一份（两端行为不能各自漂移）。
+-PetSprite.prototype.applyWhisperHold = function applyWhisperHold(event) {
+-  const next = S.reduceBubbleHold(this.whisperHold, event)
+-  if (next === this.whisperHold) return // 同引用 = 无事发生，不白重排计时器
+-  this.whisperHold = next
+-  this.whisperOn = next.on
++/**
++ * 收起文本气泡并清理定时器，保留独立的动画、余额和工作状态。
++ * @returns 无返回值。
++ */
++PetSprite.prototype.clearWhisper = function clearWhisper() {
++  // 清空与超时走同一个出口，防止旧定时器收起下一条气泡。
+   if (this.whisperTimer !== null) window.clearTimeout(this.whisperTimer)
+   this.whisperTimer = null
+-  if (next.delayMs !== null) {
+-    this.whisperTimer = window.setTimeout(() => {
+-      this.whisperTimer = null
+-      this.applyWhisperHold({ kind: 'hide' })
+-    }, next.delayMs)
+-  }
+-  this.renderBubble()
+-}
+-
+-// 收起说话气泡（POST /bubble/clear 的落点）。只动气泡：正在播的动画、余额气泡、
+-// 工作状态气泡都不碰——气泡与动作是两把锁、分别释放。与浏览器端 clearWhisperBubble 同一语义。
+-PetSprite.prototype.clearWhisper = function clearWhisper() {
+-  this.whisperText = ''
++  this.whisperOn = false
+   this.whisperView = null
+   this.whisperImage = ''
+   this.whisperUrl = ''
+-  this.applyWhisperHold({ kind: 'clear' })
++  this.renderBubble()
+ }
+ 
+-// 碎碎念展示（本宠物）：随机抽 events.whisper 动画 + 弹文本气泡（与余额同一套定时语义）。
+-// image 是 host 随机抽定的配图名；url 是第三方自带的完整地址：两者二选一（host 判定层保证），
+-// 由字段名区分、不靠嗅探。anim === false 时整段跳过动画联动（不查池、不换源、不 stopMove），
+-// 于是缺 events.whisper 时只弹气泡也走得通。duration === 0 表示这一条不显示，且不动当前气泡
+-// （要收起请用 POST /bubble/clear，两件事不重叠）。
++/**
++ * 展示文本气泡和可选配图，并在允许联动时播放碎碎念动画。
++ * @param {string} text 气泡正文。
++ * @param {string|undefined} image 宿主选中的配图名。
++ * @param {string|undefined} url 调用方提供的配图 URL，与配图名互斥。
++ * @param {number|undefined} duration 显示时长（毫秒）；零表示只执行动画联动。
++ * @param {boolean|undefined} anim 是否联动动画。
++ * @returns 无返回值。
++ */
+ PetSprite.prototype.showWhisper = function showWhisper(text, image, url, duration, anim) {
+   let name = null
+   if (anim !== false) {
+@@ -219,11 +210,13 @@ PetSprite.prototype.showWhisper = function showWhisper(text, image, url, duratio
+   }
+   if (duration === 0) return
+   this.whisperView = S.whisperBubbleView({ ok: true, text, ts: 0 })
+-  this.whisperText = text
+   this.whisperImage = typeof image === 'string' ? image : ''
+   this.whisperUrl = typeof url === 'string' ? url : ''
+-  // 收起时机交给收起计划：这句要念时，随后的语音开始事件会把它挂起（见 applyWhisperHold）。
+-  this.applyWhisperHold({ durationMs: duration ?? BUBBLE_DURATION_MS, kind: 'show' })
++  // 新气泡覆盖上一条，显示时间从本次写入重新计起。
++  if (this.whisperTimer !== null) window.clearTimeout(this.whisperTimer)
++  this.whisperOn = true
++  this.whisperTimer = window.setTimeout(() => this.clearWhisper(), duration ?? BUBBLE_DURATION_MS)
++  this.renderBubble()
+ }
+ 
+ // 余额展示（气泡 + 档位动画）：周期轮询与菜单点播共用同一展示路径，视觉与行为严格一致。
+@@ -327,6 +320,12 @@ function applyBalanceLeaf(leaf) {
+ }
+ 
+ /** 说话叶子 → 对应宠物播说话动画 + 气泡。`kind: 'clear'` = 收起气泡，其余 = 弹一个气泡。 */
++/**
++ * 把轮询收到的气泡内容分发给当前窗口中的对应实例。
++ * @param {string} petId 目标宠物实例 ID。
++ * @param {unknown} leaf 宿主气泡状态。
++ * @returns 无返回值。
++ */
+ function applySayLeaf(petId, leaf) {
+   const said = S.readSay(leaf)
+   if (!said) return
+@@ -337,10 +336,6 @@ function applySayLeaf(petId, leaf) {
+       continue
+     }
+     s.showWhisper(said.text, said.image, said.url, said.duration, said.anim)
+-    // 两端各判各的：叶子点名 desktop 才念，没点名或点了网页端就只弹气泡。
+-    // 必须留在按 petId 过滤的循环里：每个窗口都收到全部叶子（全局计数器唤醒所有窗口），
+-    // 放到循环外会让没装这只宠物的窗口跟着一起念，N 只桌面宠物就是 N 份语音。
+-    S.playSayVoice(said)
+   }
+ }
+ 
+@@ -488,22 +483,14 @@ async function pollStateOnce() {
+   }
+ }
+ 
++/**
++ * 启动当前窗口的状态轮询，每个窗口只注册一次。
++ * @returns 无返回值。
++ */
+ function startLoops() {
+   if (loopsStarted) return
+   loopsStarted = true
+ 
+-  // 语音状态一变就重绘气泡：转圈 → 喇叭（或退回无角标）要立刻反映出来，
+-  // 不能等到下一条消息把气泡重画。桌面端没有 react，只能靠订阅手动重绘。
+-  S.subscribeVoiceState(() => {
+-    for (const s of sprites) s.renderBubble()
+-  })
+-
+-  // 语音每句的开始/结束推进气泡的收起计划：合成慢时气泡挂住，播完再收。
+-  // 按文本认句：本窗口只装一只宠物，但同一份状态是模块单例，认句才不会算到别人头上。
+-  S.subscribeVoiceUtterance((event) => {
+-    for (const s of sprites) if (s.whisperText === event.text) s.applyWhisperHold(event)
+-  })
+-
+   // 统一轮询是自调度的长轮询（请求 → 处理 → 立刻再请求）：宿主在版本没变时挂起，空闲时
+   // 1 请求/秒，叶子一变立刻收到。本窗口只装一只宠物，所以每个窗口各跑一份；全局计数器意味着
+   // 任意写入会唤醒所有窗口（有意为之）。
+diff --git a/runtime/electron-helper/renderer.js b/runtime/electron-helper/renderer.js
+index f20c457..182fc2a 100644
+--- a/runtime/electron-helper/renderer.js
++++ b/runtime/electron-helper/renderer.js
+@@ -33,6 +33,11 @@ function scheduleReboot() {
+  */
+ let bootFailures = 0
+ 
++/**
++ * 加载宿主发布的有效桌宠配置。
++ * @returns {Promise<object>} 窗口使用的宠物、物理、字体和音效配置。
++ * @throws 请求失败或宿主拒绝配置时抛错。
++ */
+ async function loadConfig() {
+   // 唯一配置入口：宿主 /config 的成品聚合（已合并并保证绝对正确），一步拉取 → 拍平，零校验零兜底
+   const res = await fetch(BASE + '/config', { cache: 'no-store' })
+@@ -49,25 +54,18 @@ async function loadConfig() {
+     // 点击音效开关（全局一份，只读 main 条目；合并器已填内置默认 false = 静音）
+     clickSoundEnabled: (merged && merged.main && merged.main.clickSoundEnabled) === true,
+     // 字体（全局一份，合并器已填内置默认）：字体族在此注入全局变量，字号由每只宠物按自己的尺寸算
+-    font: (merged && merged.main && merged.main.font) || S.DEFAULT_FONT,
+-    // 语音：音色、总开关与音量（缺省 = 不播，与网页端同一口径）
+-    voiceName: (merged && merged.main && merged.main.voiceName) || '',
+-    voiceEnabled: (merged && merged.main && merged.main.voiceEnabled) === true,
+-    // 音量只在播放入口用，缺省由共享层按最大音量处理，这里不兜 1
+-    voiceVolume: merged && merged.main ? merged.main.voiceVolume : undefined
++    font: (merged && merged.main && merged.main.font) || S.DEFAULT_FONT
+   }
+ }
+ 
+-// 启动（配置校验通过才建 sprite；失败大声报错 + 5s 自动重试）
++/**
++ * 配置就绪后启动桌宠窗口；加载失败时显示提示并等待重试。
++ * @returns {Promise<void>} 当次启动尝试结束后完成。
++ */
+ async function boot() {
+   try {
+     const cfg = await loadConfig()
+     config = cfg
+-    // 语音：本窗口固定是桌面端；音色、总开关与音量直接取成品配置，不走懒加载——
+-    // 懒加载要等第一次播放才去拉 /config，撞上 bridge 起步竞态就永远读不到开关（读失败只试一次）。
+-    S.setVoiceBase(BASE)
+-    S.setSurface('desktop')
+-    S.setVoiceConfig(cfg.voiceName, cfg.voiceEnabled, cfg.voiceVolume)
+     bootFailures = 0
+     hideError()
+     // 字体族进 documentElement：对话窗/得分弹窗挂在 body 下、继承不到宠物根容器，只能走全局变量。
+diff --git a/runtime/electron-helper/sprite/bubble.js b/runtime/electron-helper/sprite/bubble.js
+index e992ba4..094d1bc 100644
+--- a/runtime/electron-helper/sprite/bubble.js
++++ b/runtime/electron-helper/sprite/bubble.js
+@@ -126,20 +126,6 @@ Object.assign(PetSprite.prototype, {
+       line.className = 'pet-bub-row'
+       line.textContent = this.whisperView[0]?.text ?? ''
+       this.bubble.appendChild(line)
+-      // 语音状态角标：idle 时什么都不加；failed 用静音喇叭，表示这句没念出来
+-      const voice = S.getVoiceState()
+-      if (voice !== 'idle') {
+-        S.injectMemeBubbleCss() // 角标样式与配图同一份 CSS，两端共用
+-        const badge = document.createElement('span')
+-        badge.className =
+-          'dsh-pet-voice-badge' +
+-          (voice === 'loading' ? ' is-loading' : '') +
+-          (voice === 'failed' ? ' is-failed' : '')
+-        badge.setAttribute('aria-hidden', 'true')
+-        if (voice === 'ready') badge.textContent = '🔊'
+-        else if (voice === 'failed') badge.textContent = '🔇'
+-        this.bubble.appendChild(badge)
+-      }
+     } else if (this.balanceState && S.customViews(this.balanceState)) {
+       // custom 形态：第三方自己的节点树。页索引取当前页；页数变少时夹到最后一页，不显示残页。
+       const views = S.customViews(this.balanceState)
+diff --git a/runtime/electron-helper/sprite/init.js b/runtime/electron-helper/sprite/init.js
+index 899180a..aa4d964 100644
+--- a/runtime/electron-helper/sprite/init.js
++++ b/runtime/electron-helper/sprite/init.js
+@@ -82,9 +82,7 @@ Object.assign(PetSprite.prototype, {
+     this.whisperOn = false
+     this.whisperTimer = null
+     this.whisperView = null
+-    this.whisperText = ''
+     // 收起计划：合成期间挂起计时，播完再留尾巴（状态机在 shared/bubble-hold，与浏览器端同一份）
+-    this.whisperHold = S.BUBBLE_HOLD_IDLE
+     // 配图名称（配置 memes 的键；whisperImageEnabled 开启时由 host 随机抽定，随文本一起来）
+     this.whisperImage = ''
+     // 配图地址（与 whisperImage 二选一）：两种形态由字段名区分，不靠嗅探。
+@@ -108,21 +106,10 @@ Object.assign(PetSprite.prototype, {
+     this.sleeping = false
+     this.sleepSet = null
+     this.sleepPhase = null
+-    // 对话弹窗：当前挂载句柄（close / startHear / stopHear）+ 开启标记。chatOpen 是穿透守卫——
++    // 对话弹窗：当前挂载句柄（close）+ 开启标记。chatOpen 是穿透守卫——
+     // 弹窗是窗口内 DOM，期间整窗保持可交互，否则光标移到输入框就会被 onMouseMove 翻回穿透、点击全被透传。
+     this.chatMount = null
+     this.chatOpen = false
+-    // 快捷键「按住 M 说话」：按下开录、松手收尾。状态机在 shared（自动重复与失焦都要拦），
+-    // 本实例只负责把两个键盘事件原样送进去，动作落到 menu 的 startHearChat / stopHearChat。
+-    // 闸门两条：鼠标在宠物身上，或光标还在宠物自己的弹窗里——弹窗一开焦点就在输入框，
+-    // 那时恰恰是最想按住说话的时候（判定不看焦点，开录时由 chat/dom 把输入框 blur 掉）。
+-    this.hearHold = S.createHearHold({
+-      isArmed: () =>
+-        Boolean(this.hoverBody) ||
+-        Boolean(this.chatMount && this.chatMount.el.contains(document.activeElement)),
+-      onPress: () => this.startHearChat(),
+-      onRelease: () => this.stopHearChat()
+-    })
+     // 待办面板：与对话弹窗同一套穿透守卫（面板同样是窗口内 DOM，而且比对话窗更大）。
+     // todoPanel 是面板句柄（占气泡槽，节点塞在 this.bubble 里），todoOpen 是穿透守卫标记。
+     this.todoPanel = null
+@@ -219,8 +206,6 @@ Object.assign(PetSprite.prototype, {
+     window.addEventListener('keydown', (e) => this.onHotkey(e), { signal: ac.signal })
+     // 悬停时粘贴：剪贴板里有图就直接开对话（或塞进已经开着的对话）
+     window.addEventListener('paste', (e) => this.onPasteImage(e), { signal: ac.signal })
+-    // 按住说话靠 keyup 收尾：这条必须在按住期间一直有效，与 keydown 同一生命周期
+-    window.addEventListener('keyup', (e) => this.onHotkeyUp(e), { signal: ac.signal })
+     // 文本输入拿到焦点时补一次系统键盘焦点：X11/KWin 不会因为 DOM 聚焦就把键盘焦点给窗口，
+     // 不补的话光标在闪、按键却落到上一个窗口。判据复用 shared 的 isTypingTarget，
+     // 对话弹窗与待办面板都是窗口内 DOM，一处委托全覆盖。
+@@ -245,8 +230,6 @@ Object.assign(PetSprite.prototype, {
+       () => {
+         // 切到其它应用后旧菜单不该继续占着透明窗口；丢失松手时也释放拖拽。
+         this.closeMenu()
+-        // 切走时松手收不到 keyup：不在这里收尾，录音会一直开到 24 秒上限
+-        this.hearHold.release()
+         if (this.dragState.active) this.onPointerUp()
+         if (!this.chatOpen && !this.todoOpen) this.setInteractive(false)
+       },
+diff --git a/runtime/electron-helper/sprite/input.js b/runtime/electron-helper/sprite/input.js
+index 740e5aa..e43a2c8 100644
+--- a/runtime/electron-helper/sprite/input.js
++++ b/runtime/electron-helper/sprite/input.js
+@@ -451,13 +451,12 @@ Object.assign(PetSprite.prototype, {
+     this.showChatFromMenu(file)
+   },
+ 
+-  /** 悬停快捷键：按住 M 说话、L 开对话、S 截图、Z 切换睡/醒、D 开关待办、1-4 切显示位置。 */
++  /**
++   * 响应宠物悬停时的显示位置、文字聊天、截图、睡眠和待办快捷键。
++   * @param {KeyboardEvent} e 当前按键事件。
++   * @returns 无返回值。
++   */
+   onHotkey(e) {
+-    // 按住说话先判：它要吃掉按住期间的自动重复，晚一步就会被输入框收走
+-    if (this.hearHold.onKeyDown(e)) {
+-      e.preventDefault()
+-      return
+-    }
+     if (!this.hoverBody) return
+     const display = S.displayOfHotkey(e)
+     if (display) {
+@@ -489,10 +488,5 @@ Object.assign(PetSprite.prototype, {
+       e.preventDefault()
+       this.postSleepAction(this.sleeping ? 'wake' : 'sleep')
+     }
+-  },
+-
+-  /** 松手：结束「按住说话」的那次录音（没在按住时什么都不做）。 */
+-  onHotkeyUp(e) {
+-    this.hearHold.onKeyUp(e)
+   }
+ })
+diff --git a/runtime/electron-helper/sprite/menu.js b/runtime/electron-helper/sprite/menu.js
+index f8636e3..2d41cd0 100644
+--- a/runtime/electron-helper/sprite/menu.js
++++ b/runtime/electron-helper/sprite/menu.js
+@@ -167,9 +167,6 @@ Object.assign(PetSprite.prototype, {
+   // image 给了就只用这张（「配图」菜单点的是具体某张）：不在池内宿主回 unknown-image，本端只记日志。
+   showWhisperFromMenu(image) {
+     // surface 必填：本窗口就是桌面端
+-    // 桌面窗口是 file://，语音接口得走 bridge 绝对地址；念不念由 say.voiceTo 决定，
+-    // 本端身份在启动时已经 S.setSurface('desktop') 登记过。
+-    S.setVoiceBase(BASE)
+     // 图名是配置里的中文键，必须编码（可能含空格与全角字符）
+     const pic = image ? '&image=' + encodeURIComponent(image) : ''
+     S.postAction(WHISPER_URL + '?pet=' + encodeURIComponent(this.pet.id) + '&surface=desktop' + pic)
+@@ -256,8 +253,6 @@ Object.assign(PetSprite.prototype, {
+       this.chatMount = null
+       return // 已开着：先关旧的
+     }
+-    // 语音接口同样走 bridge 地址；念不念由 say.voiceTo 决定（本端身份启动时已 setSurface('desktop')）
+-    S.setVoiceBase(BASE)
+     const m = S.mountChatDialog({
+       petId: this.pet.id,
+       baseUrl: BASE + '/chat',
+@@ -291,17 +286,6 @@ Object.assign(PetSprite.prototype, {
+     this.setInteractive(true)
+   },
+ 
+-  // 快捷键「按住 M 说话」的两端：按下时若没有弹窗就先开一个，再让它开录；松开只收尾、不关窗，
+-  // 识别结果落进输入框等用户确认（不自动发送）。
+-  startHearChat() {
+-    if (!this.chatMount) this.showChatFromMenu()
+-    if (this.chatMount) this.chatMount.startHear()
+-  },
+-
+-  stopHearChat() {
+-    if (this.chatMount) this.chatMount.stopHear()
+-  },
+-
+   // 待办面板开关：面板占气泡槽（优先级最高），期间整窗保持可交互，关闭后交还命中区穿透。
+   // 与浏览器半侧共用 shared/todo/panel，只有接口基址不同（桌面是 file:// 页面，必须绝对地址）。
+   toggleTodo() {
+diff --git a/src/host/config/constants.ts b/src/host/config/constants.ts
+index 45fc022..aab58fa 100644
+--- a/src/host/config/constants.ts
++++ b/src/host/config/constants.ts
+@@ -52,11 +52,6 @@ export const GLOBAL_DEFAULT_KEYS = [
+   'physics',
+   'font',
+   'confineToScreen',
+-  'voiceEnabled',
+-  'voiceName',
+-  'voiceVolume',
+-  'voiceWhisperEnabled',
+-  'voiceTodoEnabled',
+   'whisperImageEnabled',
+   'chatImageEnabled',
+   'chatAnimationEnabled',
+diff --git a/src/host/config/save.ts b/src/host/config/save.ts
+index a2daa30..5996487 100644
+--- a/src/host/config/save.ts
++++ b/src/host/config/save.ts
+@@ -134,21 +134,6 @@ export function saveUserConfig(
+   if (cae !== undefined && typeof cae !== 'boolean') return null
+   const cts = o.confineToScreen
+   if (cts !== undefined && typeof cts !== 'boolean') return null
+-  // 语音播报开关与音色（全局）：与上面几个布尔同语义；音色必须落在白名单内，
+-  // 校验直接复用读取侧的 topFieldValid，读写同一份规则。
+-  const ve = o.voiceEnabled
+-  if (ve !== undefined && typeof ve !== 'boolean') return null
+-  const vn = o.voiceName
+-  if (vn !== undefined && !topFieldValid('voiceName', vn)) return null
+-  // 播放音量（全局系数，0–1）：与上面同一套语义——传了必须合法，没传走透传保留。
+-  const vv = o.voiceVolume
+-  if (vv !== undefined && !topFieldValid('voiceVolume', vv)) return null
+-  // 语音播报的两个细分开关（周期碎碎念 / 待办提醒）：与上面两个布尔同语义——传了必须是布尔，
+-  // 没传走透传保留；校验直接复用读取侧的 topFieldValid，读写同一份规则。
+-  const vwe = o.voiceWhisperEnabled
+-  if (vwe !== undefined && !topFieldValid('voiceWhisperEnabled', vwe)) return null
+-  const vte = o.voiceTodoEnabled
+-  if (vte !== undefined && !topFieldValid('voiceTodoEnabled', vte)) return null
+   // 系统托盘开关（全局，仅桌面模式）：与上面几个全局布尔同语义——传了必须是布尔，没传走透传保留。
+   const te = o.trayEnabled
+   if (te !== undefined && typeof te !== 'boolean') return null
+@@ -191,11 +176,6 @@ export function saveUserConfig(
+   if (cie !== undefined) outConfig.chatImageEnabled = cie
+   if (cae !== undefined) outConfig.chatAnimationEnabled = cae
+   if (cts !== undefined) outConfig.confineToScreen = cts
+-  if (ve !== undefined) outConfig.voiceEnabled = ve
+-  if (vn !== undefined) outConfig.voiceName = vn
+-  if (vv !== undefined) outConfig.voiceVolume = vv
+-  if (vwe !== undefined) outConfig.voiceWhisperEnabled = vwe
+-  if (vte !== undefined) outConfig.voiceTodoEnabled = vte
+   if (te !== undefined) outConfig.trayEnabled = te
+   if (ph !== undefined) outConfig.physics = ph
+   if (fo !== undefined) outConfig.font = fo
+@@ -215,11 +195,6 @@ export function saveUserConfig(
+   if (cie !== undefined) bodyOwned.add('chatImageEnabled')
+   if (cae !== undefined) bodyOwned.add('chatAnimationEnabled')
+   if (cts !== undefined) bodyOwned.add('confineToScreen')
+-  if (ve !== undefined) bodyOwned.add('voiceEnabled')
+-  if (vn !== undefined) bodyOwned.add('voiceName')
+-  if (vv !== undefined) bodyOwned.add('voiceVolume')
+-  if (vwe !== undefined) bodyOwned.add('voiceWhisperEnabled')
+-  if (vte !== undefined) bodyOwned.add('voiceTodoEnabled')
+   if (te !== undefined) bodyOwned.add('trayEnabled')
+   if (ph !== undefined) bodyOwned.add('physics')
+   if (fo !== undefined) bodyOwned.add('font')
+diff --git a/src/host/config/validate.ts b/src/host/config/validate.ts
+index a3a4fb5..98cfa02 100644
+--- a/src/host/config/validate.ts
++++ b/src/host/config/validate.ts
+@@ -6,7 +6,6 @@
+  * @module dsh-pet/src/host/config/validate
+  */
+ import { FONT_SIZE_MAX, FONT_SIZE_MIN } from '../../shared/fonts.ts'
+-import { isKnownVoice } from '../voice/voices.ts'
+ import { FONT_FAMILY_SET } from './constants.ts'
+ 
+ /** animations 段完整性校验（与旧 assertAnimationsHost 同一套规则；不 throw，非法返回 false） */
+@@ -168,21 +167,6 @@ export function topFieldValid(key: string, value: unknown): boolean {
+       return typeof value === 'boolean'
+     case 'whisperImageEnabled':
+       return typeof value === 'boolean'
+-    case 'voiceEnabled':
+-      // 语音播报开关（全局布尔）：只决定念不念，不影响气泡与记忆
+-      return typeof value === 'boolean'
+-    case 'voiceName':
+-      // 音色必须是白名单内的 id；写错即非法，读取侧回落到默认音色并告警
+-      return typeof value === 'string' && isKnownVoice(value)
+-    case 'voiceVolume':
+-      // 播放音量系数：0–1 的有限数，与 Audio.volume 同量纲；越界即非法（不夹取，读取侧回落默认）
+-      return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1
+-    case 'voiceWhisperEnabled':
+-      // 周期碎碎念的语音开关（全局布尔）：只决定念不念，不影响气泡与记忆
+-      return typeof value === 'boolean'
+-    case 'voiceTodoEnabled':
+-      // 待办提醒的语音开关（全局布尔）：同上
+-      return typeof value === 'boolean'
+     case 'chatImageEnabled':
+       return typeof value === 'boolean'
+     case 'chatAnimationEnabled':
+diff --git a/src/host/index.ts b/src/host/index.ts
+index fc2619a..1545737 100644
+--- a/src/host/index.ts
++++ b/src/host/index.ts
+@@ -21,8 +21,6 @@ import { createPetLookup } from './plugin/pet-lookup.ts'
+ import { createDownloadReport } from './plugin/download-report.ts'
+ import { createWorkStatusBridge } from './plugin/work-status-bridge.ts'
+ import { registerTodoReminders } from './plugin/todo-reminders.ts'
+-import { createVoiceService } from './voice/speak.ts'
+-import { createHearService } from './voice/hear.ts'
+ import { TODO_FILE_NAME, TodoStore } from './todo/store.ts'
+ import { join } from 'node:path'
+ import type { PetRouteDeps } from './routes/types.ts'
+@@ -154,12 +152,9 @@ export function apply(ctx: any): void {
+     ...desktopHelper,
+     ...sessionNotify,
+     ctx,
+-    todos,
+-    // 语音合成：缓存落 userRoot，失败只留日志，不打断宿主
+-    voice: createVoiceService({ userRoot, log }),
+-    // 语音识别：能力来自宿主（DSH 的 speechToText），没启用时服务自己在调用时回 unsupported
+-    speech: createHearService({ speechToText: () => setup.optionalService('speechToText') })
++    todos
+   }
++
+   const httpRoute = createHttpRoute(deps)
+   registerHttpRoute(ctx, httpRoute.handlePetRoute)
+ 
+@@ -213,7 +208,6 @@ export function apply(ctx: any): void {
+   registerTodoReminders({
+     ctx,
+     effectivePetList,
+-    isVoiceTodoEnabled: () => readAllConfig(configPaths).main?.voiceTodoEnabled === true,
+     lock,
+     log,
+     sleep,
+diff --git a/src/host/plugin/chat-memory.ts b/src/host/plugin/chat-memory.ts
+index 5c84e23..033e12c 100644
+--- a/src/host/plugin/chat-memory.ts
++++ b/src/host/plugin/chat-memory.ts
+@@ -17,15 +17,9 @@ import { automaticGenerationGuard, generateWhisper } from '../whisper.ts'
+ import { createMemoryOrphans } from './memory-orphans.ts'
+ import { configuredModel } from '../model-selection.ts'
+ import { SLEEP_TALK_INSTRUCTION } from '../whisper.ts'
+-import { pickVoiceSurface, type VoiceTarget } from '../surface.ts'
+ import type { HostSetup } from './setup.ts'
+ import type { HostContext } from './context.ts'
+ 
+-/** 这一句该由哪一端念：取宠物实例的 display 推导（桌面优先）；两端都不显示时为 `undefined`。 */
+-function voiceTargetFor(pet: Record<string, unknown>): VoiceTarget | undefined {
+-  return pickVoiceSurface(String(pet.display ?? '')) ?? undefined
+-}
+-
+ /** 对话与记忆的输入：装配期对象与更早的工厂。 */
+ export type ChatMemoryInput = {
+   /** 宿主上下文（apply 收到的那一个）。 */
+@@ -146,16 +140,12 @@ export function createChatMemory(deps: ChatMemoryInput) {
+    *  @param petId - 目标宠物实例 id。
+    *  @param image - 指定配图的名称：给了就只用这张（不受 whisperImageEnabled 门控，手动点图是显式意图），
+    *  不在池内返回 unknown-image；缺省 = 按开关随机抽或纯文本。
+-   *  @param voiceTo - 这一句该由哪一端念；缺省按它自己的 display 推导（桌面优先，见 {@link pickVoiceSurface}）。
+-   *  路由层带 `?surface=` 的会显式传请求面，其余调用点留空即可。
+-   *  @param kind - 这次生成的来源：`whisper` = 周期调度，受 `voiceWhisperEnabled` 管；`manual` = 菜单、
+-   *  斜杠命令、路由主动触发，不看那个开关（用户主动点的就是这一句）。缺省 `manual`。
++   *  @param kind - 周期调度或手动触发；只有周期调度接受自动生成限制。
+    *  @returns 正文或结构化失败，自主来源遵循宿主代次。
+    */
+   const publishWhisper = async (
+     petId: string,
+     image?: string,
+-    voiceTo?: VoiceTarget,
+     kind: 'whisper' | 'manual' = 'manual'
+   ): Promise<
+     | { ok: true; text: string; image?: string }
+@@ -173,12 +163,6 @@ export function createChatMemory(deps: ChatMemoryInput) {
+     // 宠物可能在「校验那次读」与这里之间被删（配置随时会变，两次读之间就是窗口）：
+     // 明确失败、不生成不写 S——写下去就是一只已不存在宠物的幽灵叶子（常驻到进程重启）。
+     if (!found) return { ok: false, reason: 'unknown-pet', message: '没有这只桌宠：' + petId }
+-    // 调用方没指定就按这只宠物自己的 display 推（桌面优先）。规则只写在这一处，
+-    // 周期调度、斜杠命令这些调用点不必各算一遍。周期碎碎念另外受自己的开关管：
+-    // 关掉就不写 voiceTo（叶子不带这个键 = 谁都不念），气泡照旧弹。
+-    const whisperVoiceOn = cfg.main?.voiceWhisperEnabled === true
+-    const target =
+-      kind === 'whisper' && !whisperVoiceOn ? undefined : (voiceTo ?? voiceTargetFor(found.pet))
+     const system = petSystemPrompt(found)
+     // 池只算一次：点名的图与随机抽图共用同一份（含文件存在性判定）。
+     const pool = readMemePool(found.conf.memes, memeDirsFor(found.entry))
+@@ -213,8 +197,7 @@ export function createChatMemory(deps: ChatMemoryInput) {
+     }
+     state.writePet(petId, 'say', {
+       text: result.text,
+-      ...(result.image ? { image: result.image } : {}),
+-      ...(target ? { voiceTo: target } : {})
++      ...(result.image ? { image: result.image } : {})
+     })
+     // 成功也留一行：否则 logs.txt 里「没触发」与「触发了并且成功」无法区分。
+     log.info(
+@@ -225,8 +208,8 @@ export function createChatMemory(deps: ChatMemoryInput) {
+     return { ok: true, text: result.text, ...(result.image ? { image: result.image } : {}) }
+   }
+ 
+-  /** 生成并写一句梦话：system 只用人设，功能指令在 whisper（与碎碎念同属代码常量）；不配图、不念、不换动画。
+-   *  睡着时「换动画」本身就是打扰，所以写 `say` 显式 `anim: false`，也不写 `voiceTo`。
++  /** 生成并写一句梦话：system 只用人设，功能指令在 whisper（与碎碎念同属代码常量）；不配图、不换动画。
++   *  睡着时「换动画」本身就是打扰，所以写 `say` 显式 `anim: false`。
+    *  @param petId 目标实例标识。
+    *  @returns 是否真的生成并写进了 S；失败只留一行日志，调度下一拍再试。 */
+   const publishSleepTalk = async (petId: string): Promise<boolean> => {
+@@ -347,15 +330,13 @@ export function createChatMemory(deps: ChatMemoryInput) {
+       }
+       // 回复写进 S（与碎碎念同一个叶子：前端本来就是同一条展示链路）。
+       // 该由哪一端念按这只宠物的 display 推：对话请求带的是 surface=any，本来就没有具体的一端可用。
+-      const replyVoiceTo = voiceTargetFor(found.pet)
+       // 只有动作没有正文（模型只写了标记）→ 不写 say，避免弹一个空气泡。
+       if (generated.text !== '') {
+         state.writePet(petId, 'say', {
+           text: generated.text,
+           ...(generated.image ? { image: generated.image } : {}),
+           // 带动作时显式关掉碎碎念动画：气泡照弹，但不把刚点播的动作顶掉
+-          ...(generated.action !== undefined ? { anim: false } : {}),
+-          ...(replyVoiceTo ? { voiceTo: replyVoiceTo } : {})
++          ...(generated.action !== undefined ? { anim: false } : {})
+         })
+       }
+       // 同一份文本随返回值带出（叶子照写，不是二选一）
+diff --git a/src/host/plugin/loops.ts b/src/host/plugin/loops.ts
+index d0ffc30..36451fe 100644
+--- a/src/host/plugin/loops.ts
++++ b/src/host/plugin/loops.ts
+@@ -17,7 +17,7 @@ import { automaticGenerationGuard } from '../whisper.ts'
+ /** 梦话周期的兜底值（秒）：配置里 eventsRefreshSec.sleepTalk 缺失/非法时用它。 */
+ const SLEEP_TALK_DEFAULT_SEC = 60
+ 
+-/** 错峰队列里相邻两只之间的间隔（ms）：同拍到点的宠物依次开口，才会错开冒泡与语音。 */
++/** 错峰队列里相邻两只之间的间隔（ms）：同拍到点的宠物依次开口，才会错开气泡。 */
+ const WHISPER_STAGGER_MS = 10_000
+ 
+ /** 错峰队列上限：6 只 × 10s = 60s，正好覆盖最短周期，队列不会追着拍跑。 */
+@@ -131,8 +131,7 @@ export function registerLoops(deps: LoopsInput): void {
+       const petId = next.petId
+       pumping = true
+       try {
+-        // kind=whisper 让生成侧按 voiceWhisperEnabled 决定要不要带 voiceTo。
+-        await publishWhisper(petId, undefined, undefined, 'whisper')
++        await publishWhisper(petId, undefined, 'whisper')
+       } catch {
+         // 单只失败不挡住后面的宠物：原因已经由 publishWhisper 记过日志。
+       } finally {
+diff --git a/src/host/plugin/setup.ts b/src/host/plugin/setup.ts
+index 45f72af..929ba9a 100644
+--- a/src/host/plugin/setup.ts
++++ b/src/host/plugin/setup.ts
+@@ -10,8 +10,6 @@ import { existsSync } from 'node:fs'
+ import { join } from 'node:path'
+ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+ import { listBalanceProviders, registerBalanceProvider } from '../balance/index.ts'
+-import { listVoiceProviders, registerVoiceProvider } from '../voice/registry.ts'
+-import { listSpeechProviders, registerSpeechProvider } from '../voice/speech-registry.ts'
+ import { migrateUserConfig, type ConfigPaths } from '../config.ts'
+ import {
+   createFileLogger,
+@@ -202,17 +200,7 @@ export function createHostSetup(ctx: HostSetupContext): HostSetup {
+     balance: {
+       register: registerBalanceProvider,
+       list: listBalanceProviders
+-    },
+-    // 语音：第三方注册自己的合成实现，非空时合成走它、空则走内置 edge。
+-    // 同样只给 register（返回 disposer）与 list，不给 unregister。
+-    voice: {
+-      register: registerVoiceProvider,
+-      list: listVoiceProviders
+-    },
+-    // 识别：与合成对称的一槽；注册后 /voice/hear 只走它，不再看宿主自带的 speechToText。
+-    speech: {
+-      register: registerSpeechProvider,
+-      list: listSpeechProviders
++
+     }
+   })
+ 
+diff --git a/src/host/plugin/todo-reminders.ts b/src/host/plugin/todo-reminders.ts
+index 93bec82..697e667 100644
+--- a/src/host/plugin/todo-reminders.ts
++++ b/src/host/plugin/todo-reminders.ts
+@@ -6,7 +6,6 @@
+  * 没有可见宠物或被第三方占用时跳过且不推进——条件满足后的下一拍立刻补上，这次提醒不会丢。
+  * @module dsh-pet/src/host/plugin/todo-reminders
+  */
+-import { pickVoiceSurface } from '../surface.ts'
+ import { pickReminder, reminderText } from '../todo/policy.ts'
+ import type { TodoStore } from '../todo/store.ts'
+ import type { LockStore } from '../lock.ts'
+@@ -40,8 +39,6 @@ export interface TodoReminderTickDeps {
+   now?: () => number
+   /** 是否有端在线（长轮询在挂）。没有就不提醒：写进 S 也没人看见，还白白推进了排期。 */
+   hasListener?: () => boolean
+-  /** 待办播报开关（成品配置的 `main.voiceTodoEnabled`）：关着就不写 `voiceTo`，只弹气泡。 */
+-  isVoiceTodoEnabled: () => boolean
+ }
+ 
+ /** 提醒循环的输入。 */
+@@ -52,7 +49,7 @@ export type TodoReminderInput = {
+   waiterCount: () => number
+ } & Pick<PetLookup, 'lock'> &
+   Pick<PetLookup, 'sleep'> &
+-  Pick<TodoReminderTickDeps, 'todos' | 'effectivePetList' | 'state' | 'log' | 'isVoiceTodoEnabled'>
++  Pick<TodoReminderTickDeps, 'todos' | 'effectivePetList' | 'state' | 'log'>
+ /**
+  * 挑一个承担这次提醒的宠物：优先网页端可见的，其次桌面端；被第三方占用的跳过。
+  *
+@@ -98,14 +95,10 @@ export async function tickTodoReminders(deps: TodoReminderTickDeps): Promise<voi
+     (petId) => deps.isSleeping?.(petId) ?? false
+   )
+   if (speaker === null) return
+-  // 该由哪一端念：pickReminderSpeaker 已排除 display=none，所以这里不会是 null（防御性保留可选）；
+-  // 播报开关关掉时干脆不写这个键（叶子不带 = 谁都不念），气泡照旧弹。
+-  const display = String(pets.find((pet) => String(pet.id ?? '') === speaker)?.display ?? '')
+-  const voiceTo = deps.isVoiceTodoEnabled() ? pickVoiceSurface(display) : null
++  // 气泡写入后再推进提醒时间，避免遗漏本次提醒。
+   deps.state.writePet(speaker, 'say', {
+     text: reminderText(due.todo, now),
+-    duration: BUBBLE_DURATION_MS,
+-    ...(voiceTo ? { voiceTo } : {})
++    duration: BUBBLE_DURATION_MS
+   })
+   await deps.todos.markReminded(due.todo.id, now)
+   // 只记 id 与剩余时长：待办正文是用户内容，不进日志。
+@@ -117,10 +110,10 @@ export async function tickTodoReminders(deps: TodoReminderTickDeps): Promise<voi
+  * 注册提醒循环；返回的清理函数由 ctx.effect 收集。
+  *
+  * @param deps - 宿主上下文与一拍所需的能力。
++ * @returns 无返回值。
+  */
+ export function registerTodoReminders(deps: TodoReminderInput): void {
+-  const { ctx, effectivePetList, isVoiceTodoEnabled, lock, log, sleep, state, todos, waiterCount } =
+-    deps
++  const { ctx, effectivePetList, lock, log, sleep, state, todos, waiterCount } = deps
+ 
+   /** 一拍：失败只打日志，不让循环停摆。 */
+   const tick = async (): Promise<void> => {
+@@ -129,7 +122,6 @@ export function registerTodoReminders(deps: TodoReminderInput): void {
+         effectivePetList,
+         hasListener: () => waiterCount() > 0,
+         isSleeping: (petId) => sleep.sleeping(petId),
+-        isVoiceTodoEnabled,
+         lock,
+         log,
+         state,
+diff --git a/src/host/routes/index.ts b/src/host/routes/index.ts
+index b0c53f3..bc7d873 100644
+--- a/src/host/routes/index.ts
++++ b/src/host/routes/index.ts
+@@ -22,7 +22,6 @@ import { handleSessionRoutes } from './session.ts'
+ import { handleStateRoutes } from './state.ts'
+ import { handleSleepRoutes } from './sleep.ts'
+ import { handleTodoRoutes } from './todos.ts'
+-import { handleVoiceRoutes } from './voice.ts'
+ import type { PetRouteDeps, RouteHandler } from './types.ts'
+ 
+ /** 处理器顺序：越靠前越先匹配；素材兜底必须在末尾。 */
+@@ -40,7 +39,6 @@ const HANDLERS: readonly RouteHandler[] = [
+   handleChatRoutes,
+   handleAttachmentRoutes,
+   handleTodoRoutes,
+-  handleVoiceRoutes,
+   handleAvatarRoutes,
+   handleAssetsRoutes
+ ]
+@@ -61,8 +59,7 @@ function sleepGated(rest: string, method: string): boolean {
+     rest === 'balance' ||
+     rest === 'broadcast' ||
+     rest === 'bubble/clear' ||
+-    rest === 'menu/click' ||
+-    rest === 'voice'
++    rest === 'menu/click'
+   )
+ }
+ 
+diff --git a/src/host/routes/interaction.ts b/src/host/routes/interaction.ts
+index 9b850d1..8f9f896 100644
+--- a/src/host/routes/interaction.ts
++++ b/src/host/routes/interaction.ts
+@@ -6,7 +6,6 @@
+  * @module dsh-pet/src/host/routes/interaction
+  */
+ import { readAllConfig } from '../config.ts'
+-import { normalizeSurface, voiceTargetOfSurface } from '../surface.ts'
+ import {
+   decideBroadcast,
+   decideBubbleClear,
+@@ -100,14 +99,7 @@ export async function handleInteractionRoutes(
+       // `pets[""].say`，还回 ok:true（钱花了、话丢了、调用方以为成功）。
+       const who = requirePet(url.searchParams, () => readAllConfig(configPaths), { surface: true })
+       if (!who.ok) return who.res
+-      // 谁点的谁念：请求面在 requirePet 里已被 displayCovers 校验过，具体到一端就用它；
+-      // both / any 不足以指定一端，留空交给生成函数按 display 推导。
+-      const want = normalizeSurface(url.searchParams.get('surface'))
+-      const r = await publishWhisper(
+-        who.petId,
+-        url.searchParams.get('image') ?? undefined,
+-        want === null ? undefined : voiceTargetOfSurface(want)
+-      )
++      const r = await publishWhisper(who.petId, url.searchParams.get('image') ?? undefined)
+       if (r.ok) return okResult({ ok: true, text: r.text, ...(r.image ? { image: r.image } : {}) })
+       // 真实 reason 原样透出（独立模式是 `provider-missing`，见 ./whisper 的联合体）——
+       // 不再把一切失败糊成 generate-error，调用方据此能分清「没配模型」与「生成炸了」。
+@@ -162,16 +154,11 @@ export async function handleInteractionRoutes(
+       // 配图两种形态二选一（判定层保证）：url 形态写 url，名称形态写池内规范名，都没有则纯文本。
+       const pic =
+         d.url !== undefined ? { url: d.url } : d.image !== undefined ? { image: d.image } : {}
+-      // 与手动碎碎念同一口径：调用方用 ?surface= 明说了「我希望这句显示在哪一端」，就由那一端念；
+-      // both / any 不足以指定一端，留空不写（消费端据此不念）。
+-      const want = normalizeSurface(url.searchParams.get('surface'))
+-      const voiceTo = want === null ? undefined : voiceTargetOfSurface(want)
+       state.writePet(d.petId, 'say', {
+         text: d.text,
+         ...pic,
+         duration: d.duration,
+-        anim: d.anim,
+-        ...(voiceTo ? { voiceTo } : {})
++        anim: d.anim
+       })
+       return okResult({ ok: true })
+     } catch (e) {
+diff --git a/src/host/routes/types.ts b/src/host/routes/types.ts
+index 2cee932..0329238 100644
+--- a/src/host/routes/types.ts
++++ b/src/host/routes/types.ts
+@@ -17,10 +17,7 @@ import type { PlaybackStore } from '../playback.ts'
+ import type { PoseStore } from '../pose.ts'
+ import type { SleepStore } from '../sleep.ts'
+ import type { PollStateStore } from '../state.ts'
+-import type { VoiceTarget } from '../surface.ts'
+ import type { TodoStore } from '../todo/store.ts'
+-import type { HearService } from '../voice/hear.ts'
+-import type { VoiceService } from '../voice/speak.ts'
+ import type { WorkStatusStore } from '../work-status.ts'
+ 
+ /** 一次路由调用的输入：URL 已解析，`rest` 是去掉前缀并解码后的路径。 */
+@@ -133,11 +130,10 @@ export interface PetRouteDeps {
+   /** 刷新余额（manual 表示用户主动触发）。 */
+   readonly refreshBalance: (manual?: boolean) => Promise<void>
+   /** 生成一条碎碎念；image 给了就用这张图（需在池内），缺省 = 按配置随机抽一张或纯文本。
+-   *  voiceTo 由带 `?surface=` 的路由传请求面；kind=whisper 时按 voiceWhisperEnabled 决定要不要念。 */
++   *  周期调度使用 kind=whisper，接受宿主的自动生成限制。 */
+   readonly publishWhisper: (
+     petId: string,
+     image?: string,
+-    voiceTo?: VoiceTarget,
+     kind?: 'whisper' | 'manual'
+   ) => Promise<GeneratedReply>
+   /** 读取对话记忆文件。 */
+@@ -171,8 +167,4 @@ export interface PetRouteDeps {
+   readonly userRootFor: (ext: string) => string
+   /** 包内动画目录（按扩展名）。 */
+   readonly assetRootFor: (ext: string) => string
+-  /** 语音合成服务（校验、排队、缓存与上游调用都在里面）。 */
+-  readonly voice: VoiceService
+-  /** 语音识别服务（音频转文字；宿主没启用语音输入时由它自己回 unsupported）。 */
+-  readonly speech: HearService
+ }
+diff --git a/src/shared/chat/dialog.ts b/src/shared/chat/dialog.ts
+index 78f7137..5cc36c8 100644
+--- a/src/shared/chat/dialog.ts
++++ b/src/shared/chat/dialog.ts
+@@ -17,12 +17,6 @@ export interface ChatDialogMount {
+   el: HTMLElement
+   /** 关闭并清理（幂等） */
+   close: () => void
+-  /** 开录：快捷键「按住说话」按下时用（麦克风已在录、环境不支持时无动作）。 */
+-  startHear: () => void
+-  /** 收尾：快捷键松开时用（没在录时无动作）。 */
+-  stopHear: () => void
+-  /** 此刻是否真的在采集。 */
+-  isHearing: () => boolean
+   /** 放进一张已编码的图（截图快捷键在弹窗已开时走这条）；返回是否收下。 */
+   setEncoded: (encoded: EncodedImage) => boolean
+   /** 放进一张图片文件（粘贴、拖拽在弹窗已开时走这条）；类型不接受或编码失败时返回 false。 */
+@@ -108,16 +102,6 @@ function bindSend(binding: SendBinding): void {
+   })
+ }
+ 
+-/**
+- * 由对话地址推导识别地址：两端传进来的都是 `.../chat`，去掉尾段换成 `/voice/hear`。
+- *
+- * @param baseUrl - 已含挂载前缀的对话地址。
+- * @returns 同前缀下的识别地址。
+- */
+-function hearUrlOf(baseUrl: string): string {
+-  return baseUrl.replace(/\/chat$/, '') + '/voice/hear'
+-}
+-
+ /** 挂载对话弹窗的入参。 */
+ export interface ChatDialogOptions {
+   petId: string
+@@ -138,17 +122,13 @@ export interface ChatDialogOptions {
+   initialEncoded?: EncodedImage
+   /** 截屏实现：浏览器传 getDisplayMedia 抓帧，桌面传 preload 的 IPC 调用；缺省 = 不支持。 */
+   capture?: () => Promise<EncodedImage>
+-  /**
+-   * 识别地址；缺省按 `baseUrl` 去掉尾部 `/chat` 推导（两端传进来的都是 `.../chat`）。
+-   * 给了也用不上时（环境不能录音）按钮不出现，见 createChatDom。
+-   */
+-  hearUrl?: string
+ }
+ 
+-/** 挂载一个对话输入弹窗（两端共用；位置为视口坐标，超出 clamp 矩形自动夹回）。
+- *  输入框 + 上传/截屏两枚图标按钮 + 图片预览（本轮只有界面与本地预览，编码与发送待接入）。
+- *  回车即发送：发送成功后弹窗关闭并调 onSent。Esc 或点弹窗外关闭；生成失败留在弹窗内显式提示。
+- *  clamp 由调用方给：桌面传「窗口 ∩ 工作区」，宠物贴边时弹窗照样完整显示、窗口零移动。 */
++/**
++ * 挂载可输入文字、上传或截取图片的对话弹窗，位置超出可用范围时自动夹回。
++ * @param opts 对话目标、弹窗位置和可选图片来源。
++ * @returns 弹窗句柄及其关闭、附件和提示操作。
++ */
+ export function mountChatDialog(opts: ChatDialogOptions): ChatDialogMount {
+   injectChatCss()
+   const { petId, surface, x, y, onSent, onClose, clamp } = opts
+@@ -160,7 +140,7 @@ export function mountChatDialog(opts: ChatDialogOptions): ChatDialogMount {
+       ? clamp
+       : { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }
+ 
+-  const dom = createChatDom({ capture: opts.capture, hearUrl: opts.hearUrl ?? hearUrlOf(baseUrl) })
++  const dom = createChatDom({ capture: opts.capture })
+   const { root, input, err } = dom
+ 
+   /** 以 (x,y) 落点，超出 clamp 矩形夹回。 */
+@@ -205,9 +185,6 @@ export function mountChatDialog(opts: ChatDialogOptions): ChatDialogMount {
+   return {
+     el: root,
+     close,
+-    startHear: dom.startHear,
+-    stopHear: dom.stopHear,
+-    isHearing: dom.isHearing,
+     setEncoded: dom.setEncoded,
+     setImageFile: dom.setImageFile,
+     flash: dom.flash
+diff --git a/src/shared/chat/dom.ts b/src/shared/chat/dom.ts
+index 6a95cd0..917e2cf 100644
+--- a/src/shared/chat/dom.ts
++++ b/src/shared/chat/dom.ts
+@@ -1,12 +1,11 @@
+ /**
+- * 对话弹窗的 DOM 装配：输入框、上传/截屏/按住说话三枚按钮、待发送图片缩略图、提示行与错误行。
+- * 只建元素并把能力接上，不发送、不定位、不管关闭；录音的状态机在 chat/hear-control。
++ * 对话弹窗的 DOM 装配：输入框、上传和截屏按钮、待发送图片缩略图、提示行与错误行。
++ * 只建元素并把能力接上，不发送、不定位、不管关闭。
+  * @module dsh-pet/src/shared/chat/dom
+  */
+ import { type EncodedImage, encodeImageFile } from './encode.ts'
+-import { createHearControl } from './hear-control.ts'
+ import { IMAGE_ACCEPT, firstImageFromClipboard, isImageFile } from './image-pick.ts'
+-import { cameraIcon, micIcon, pictureIcon } from './icons.ts'
++import { cameraIcon, pictureIcon } from './icons.ts'
+ import type { ChatAttachment } from './send.ts'
+ import { CHAT_H_PAD, CHAT_MAX_W, CHAT_MIN_W } from './styles.ts'
+ 
+@@ -33,13 +32,7 @@ export interface ChatDom {
+   readonly isEncoding: () => boolean
+   /** 临时提示（不是错误），超时自动收起。 */
+   readonly flash: (text: string) => void
+-  /** 从外部开录（快捷键「按住说话」用）；录不了时给一句原因，已在录时什么都不做。 */
+-  readonly startHear: () => void
+-  /** 从外部收尾（快捷键松手用）；没在录时什么都不做。 */
+-  readonly stopHear: () => void
+-  /** 此刻是否真的在采集；全局快捷键据此把「开/关」合成一个动作。 */
+-  readonly isHearing: () => boolean
+-  /** 收起提示、停掉正在进行的录音并清计时器；关闭弹窗时调用。 */
++  /** 释放提示计时器；关闭弹窗时调用。 */
+   readonly dispose: () => void
+ }
+ 
+@@ -75,13 +68,10 @@ function enableAutoResize(input: HTMLTextAreaElement, root: HTMLElement): () =>
+ /**
+  * 建好弹窗的全部元素并挂到 `document.body` 下。
+  *
+- * @param opts - 可选的截屏实现（不传时按钮只给"当前环境不支持"的提示）与识别地址
+- *   （录不了时按住说话的按钮照样在，点它给一句原因）。
++ * @param opts 可选的截屏实现；缺省时按钮提示当前环境不支持截屏。
+  * @returns 元素引用与行为（清理附件、临时提示、自适应、释放计时器）。
+  */
+-export function createChatDom(
+-  opts: { capture?: () => Promise<EncodedImage>; hearUrl?: string } = {}
+-): ChatDom {
++export function createChatDom(opts: { capture?: () => Promise<EncodedImage> } = {}): ChatDom {
+   const root = document.createElement('div')
+   root.className = 'dsh-pet-chat'
+ 
+@@ -98,7 +88,6 @@ export function createChatDom(
+   const hint = document.createElement('div')
+   hint.className = 'dsh-pet-chat-hint'
+   let hintTimer = 0
+-  /** 常驻提示：录音与识别期间一直显示，由调用点自己收。 */
+   const showHint = (text: string): void => {
+     window.clearTimeout(hintTimer)
+     hint.textContent = text
+@@ -115,8 +104,6 @@ export function createChatDom(
+ 
+   const pickBtn = iconButton('上传图片', pictureIcon())
+   const shotBtn = iconButton('截取当前屏幕', cameraIcon())
+-  const hearUrl = typeof opts.hearUrl === 'string' ? opts.hearUrl : ''
+-  const micBtn = iconButton('按住说话', micIcon())
+   const fileInput = document.createElement('input')
+   fileInput.type = 'file'
+   fileInput.accept = IMAGE_ACCEPT
+@@ -137,7 +124,7 @@ export function createChatDom(
+ 
+   const actions = document.createElement('div')
+   actions.className = 'dsh-pet-chat-actions'
+-  actions.append(pickBtn, shotBtn, micBtn, fileInput, attach)
++  actions.append(pickBtn, shotBtn, fileInput, attach)
+ 
+   root.append(input, actions, hint, err)
+   document.body.appendChild(root)
+@@ -212,15 +199,6 @@ export function createChatDom(
+     shotBtn.addEventListener('click', () => flash('当前环境不支持截屏，先用上传试试'))
+   }
+ 
+-  // 按住说话：状态机、录音与结果落点都在 chat/hear-control，这里只把元素与提示行交过去。
+-  const hear = createHearControl({
+-    micBtn,
+-    input,
+-    hint: { show: showHint, hide: hideHint, flash },
+-    resizeInput,
+-    hearUrl
+-  })
+-
+   resizeInput() // 以占位符为初始宽度
+ 
+   return {
+@@ -235,12 +213,8 @@ export function createChatDom(
+     getAttachment: () => attachment,
+     isEncoding: () => encoding || capturing,
+     flash,
+-    startHear: hear.start,
+-    stopHear: hear.stop,
+-    isHearing: hear.isHearing,
+     dispose: () => {
+       window.clearTimeout(hintTimer)
+-      hear.dispose()
+     }
+   }
+ }
+diff --git a/src/shared/chat/icons.ts b/src/shared/chat/icons.ts
+index 37f33e8..34cb9c5 100644
+--- a/src/shared/chat/icons.ts
++++ b/src/shared/chat/icons.ts
+@@ -1,5 +1,5 @@
+ /**
+- * 对话弹窗里的三枚内联 SVG 图标。
++ * 对话弹窗里的两枚内联 SVG 图标。
+  * 不用 emoji：同一个符号在不同字体回退链下会被渲染成异体字形（上传用的 🖼 在 Windows 上就是如此）。
+  * @module dsh-pet/src/shared/chat/icons
+  */
+@@ -37,23 +37,6 @@ export function pictureIcon(size = 16): SVGElement {
+   return svg
+ }
+ 
+-/** 话筒图标：话筒胶囊 + 拾音弧 + 支架。 */
+-export function micIcon(size = 16): SVGElement {
+-  const svg = svgNode('svg', {
+-    viewBox: '0 0 24 24',
+-    width: String(size),
+-    height: String(size),
+-    ...ICON_ATTRS
+-  })
+-  svg.append(
+-    svgNode('rect', { x: '9', y: '2', width: '6', height: '11', rx: '3' }),
+-    svgNode('path', { d: 'M5.5 11a6.5 6.5 0 0 0 13 0' }),
+-    svgNode('path', { d: 'M12 17.5V21' }),
+-    svgNode('path', { d: 'M8.5 21h7' })
+-  )
+-  return svg
+-}
+-
+ /** 相机图标：机身 + 镜头。 */
+ export function cameraIcon(size = 16): SVGElement {
+   const svg = svgNode('svg', {
+diff --git a/src/shared/chat/index.ts b/src/shared/chat/index.ts
+index 900659e..748a24a 100644
+--- a/src/shared/chat/index.ts
++++ b/src/shared/chat/index.ts
+@@ -1,14 +1,12 @@
+ /**
+  * 对话弹窗的对外出口：挂载、发送、样式与两个类型。
+- * 拆成 styles / icons / send / image-pick / dom / dialog / hear-hold 后，本文件只做再导出，
++ * 拆成 styles / icons / send / image-pick / dom / dialog 后，本文件只做再导出，
+  * 让 `shared/index.ts`（打包成 window.PetShared）与浏览器入口各取所需。
+  * @module dsh-pet/src/shared/chat
+  */
+ export type { ChatDialogMount, ChatDialogOptions } from './dialog.ts'
+ export { mountChatDialog } from './dialog.ts'
+ export type { EncodedImage } from './encode.ts'
+-export type { HearHold, HearHoldHooks } from './hear-hold.ts'
+-export { createHearHold, isHearHotkey } from './hear-hold.ts'
+ export { dragHasFiles, firstImageFile, firstImageFromClipboard, isImageFile } from './image-pick.ts'
+ export {
+   CAPTURE_HOTKEY_HINT,
+diff --git a/src/shared/chat/styles.ts b/src/shared/chat/styles.ts
+index 1978690..81092a3 100644
+--- a/src/shared/chat/styles.ts
++++ b/src/shared/chat/styles.ts
+@@ -5,7 +5,7 @@
+  */
+ 
+ /** 弹窗样式。
+- *  一条自适应输入框（无标题）+ 一行图标按钮（上传 / 截屏 / 按住说话）+ 可选的图片预览；
++ *  一条自适应输入框（无标题）+ 一行图标按钮（上传 / 截屏）+ 可选的图片预览；
+  *  初始 160px，随输入增宽、封顶 340px 后折行增高；回车发送，Esc 或点外关闭。
+  *  宽度由 JS 按文本测量覆盖根元素宽度。 */
+ export const CHAT_CSS = [
+@@ -23,7 +23,7 @@ export const CHAT_CSS = [
+   'resize:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}',
+   '.dsh-pet-chat-input::placeholder{color:rgba(43,43,43,.45)}',
+   '.dsh-pet-chat-input:disabled{opacity:.55}',
+-  // 操作行：上传 / 截屏 / 按住说话三枚图标按钮（无边框、悬停才显底）
++  // 操作行：上传 / 截屏两枚图标按钮（无边框、悬停才显底）
+   '.dsh-pet-chat-actions{display:flex;align-items:center;gap:6px;padding:0 8px 7px}',
+   '.dsh-pet-chat-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;',
+   'border:none;border-radius:6px;background:transparent;color:rgba(43,43,43,.62);font-size:14px;line-height:1;',
+@@ -31,11 +31,6 @@ export const CHAT_CSS = [
+   '.dsh-pet-chat-btn:hover{background:rgba(0,0,0,.06);color:rgba(43,43,43,.9)}',
+   '.dsh-pet-chat-btn:disabled{opacity:.45;cursor:default}',
+   '.dsh-pet-chat-btn svg{display:block}',
+-  // 话筒：录音中常亮红底 + 呼吸，告诉用户「正在听」。状态由 dom 写在 data-hear 上。
+-  '.dsh-pet-chat-btn[data-hear="recording"]{color:#e5484d;background:rgba(229,72,77,.14)}',
+-  '.dsh-pet-chat-btn[data-hear="recording"]:hover{background:rgba(229,72,77,.2);color:#e5484d}',
+-  '.dsh-pet-chat-btn[data-hear="recording"] svg{animation:dsh-pet-hear-pulse 1s ease-in-out infinite}',
+-  '@keyframes dsh-pet-hear-pulse{0%,100%{opacity:1}50%{opacity:.4}}',
+   // 已选图片：跟在两枚按钮右侧的一枚小图，不占额外一行
+   '.dsh-pet-chat-attach{display:none;align-items:center;gap:4px;margin-left:2px}',
+   '.dsh-pet-chat-attach[data-on="1"]{display:inline-flex}',
+diff --git a/src/shared/index.ts b/src/shared/index.ts
+index 9764a08..79f7cc2 100644
+--- a/src/shared/index.ts
++++ b/src/shared/index.ts
+@@ -24,9 +24,7 @@ export * from './score.ts'
+ export * from './score-popup.ts'
+ export * from './work-status.ts'
+ export * from './state.ts'
+-export * from './bubble-hold.ts'
+ export * from './display-hotkey.ts'
+ export * from './sleep-hotkey.ts'
+ export * from './todo/index.ts'
+ export * from './tooltip.ts'
+-export * from './voice.ts'
+diff --git a/src/shared/whisper.ts b/src/shared/whisper.ts
+index 3feca32..51aee02 100644
+--- a/src/shared/whisper.ts
++++ b/src/shared/whisper.ts
+@@ -50,18 +50,7 @@ export const MEME_BUBBLE_CSS = [
+   '.pet-bub-img{--m:var(--f,calc(var(--dsh-pet-size,var(--pet-size,462px))*0.0455));display:block;' +
+     'width:calc(var(--m)*7.4725);max-width:100%;height:auto;border-radius:calc(var(--m)*0.5714);' +
+     'margin:0 auto calc(var(--m)*0.3736);object-fit:cover;pointer-events:none;user-select:none}',
+-  '.pet-bubble.has-img,.dsh-pet-bubble.has-img{min-width:0}',
+-  // 语音状态角标：两端共用；绝对定位在气泡右下角，不参与文字排版、不撑高气泡。
+-  '.dsh-pet-voice-badge{position:absolute;right:calc(var(--f,21px)*0.25);bottom:calc(var(--f,21px)*0.15);' +
+-    'width:calc(var(--f,21px)*0.66);height:calc(var(--f,21px)*0.66);display:flex;align-items:center;' +
+-    'justify-content:center;font-size:calc(var(--f,21px)*0.5);line-height:1;opacity:.65;pointer-events:none}',
+-  // 加载态：只有上半圈有颜色的细环，靠旋转表达「在转」。
+-  '.dsh-pet-voice-badge.is-loading::before{content:"";width:calc(var(--f,21px)*0.5);height:calc(var(--f,21px)*0.5);' +
+-    'border:1.5px solid rgba(43,43,43,.22);border-top-color:rgba(43,43,43,.7);border-radius:50%;' +
+-    'animation:dsh-pet-voice-spin .8s linear infinite}',
+-  '@keyframes dsh-pet-voice-spin{to{transform:rotate(360deg)}}',
+-  // 失败态：静音喇叭，压一点透明度——读得出「这句没念出来」，但不抢文字。
+-  '.dsh-pet-voice-badge.is-failed{opacity:.5}'
++  '.pet-bubble.has-img,.dsh-pet-bubble.has-img{min-width:0}'
+ ].join('')
+ 
+ /** 只注入一次（页面已有同一标记则跳过）。 */
+diff --git a/src/standalone/settings-page.ts b/src/standalone/settings-page.ts
+index 03845bc..0f4ff8a 100644
+--- a/src/standalone/settings-page.ts
++++ b/src/standalone/settings-page.ts
+@@ -7,7 +7,6 @@
+  * @module dsh-pet/src/standalone/settings-page
+  */
+ import { CORNER_SET } from '../host/config/constants.ts'
+-import { VOICES } from '../host/voice/voices.ts'
+ import { LOGO_URL } from '../shared/avatar.ts'
+ import { PET_DISPLAYS } from '../shared/config.ts'
+ import { ROUTE_SEGMENT } from '../shared/constants.ts'
+@@ -35,7 +34,6 @@ export const AVATAR_MAX_SIDE_PX = 512
+ export const settingsScript = [
+   '(function () {',
+   coreScript(ROUTE_SEGMENT, {
+-    voices: VOICES.map((voice) => ({ id: voice.id, name: voice.name, tag: voice.tag })),
+     fonts: FONT_PRESETS.map((preset) => preset.id),
+     displays: PET_DISPLAYS,
+     corners: [...CORNER_SET],
+diff --git a/src/standalone/settings-page/script/core.ts b/src/standalone/settings-page/script/core.ts
+index 94163ab..2b7bf50 100644
+--- a/src/standalone/settings-page/script/core.ts
++++ b/src/standalone/settings-page/script/core.ts
+@@ -10,8 +10,6 @@
+ 
+ /** 脚本片段需要的枚举与默认值，全部由装配入口从源码常量注入。 */
+ export interface ScriptConsts {
+-  /** 音色白名单（来自 host/voice/voices.ts）。 */
+-  readonly voices: readonly { readonly id: string; readonly name: string; readonly tag: string }[]
+   /** 字体预设 id（来自 shared/fonts.ts）。 */
+   readonly fonts: readonly string[]
+   /** 显示档（来自 shared/config.ts）。 */
+@@ -36,7 +34,6 @@ export function coreScript(routePath: string, consts: ScriptConsts): string {
+ const TOKEN = new URLSearchParams(location.hash.slice(1)).get('token') || '';
+ history.replaceState(null, '', location.pathname);
+ const API = ${JSON.stringify(routePath)};
+-const VOICES = ${JSON.stringify(consts.voices)};
+ const FONT_IDS = ${JSON.stringify(consts.fonts)};
+ const DISPLAYS = ${JSON.stringify(consts.displays)};
+ const CORNERS = ${JSON.stringify(consts.corners)};
+diff --git a/src/standalone/settings-page/script/globals.ts b/src/standalone/settings-page/script/globals.ts
+index e08167c..35c074a 100644
+--- a/src/standalone/settings-page/script/globals.ts
++++ b/src/standalone/settings-page/script/globals.ts
+@@ -1,5 +1,5 @@
+ /**
+- * 「桌宠配置」面板的全局部分：开关、语音、外观、物理、移动端、对话模型与落盘位置。
++ * 「桌宠配置」面板的全局部分：开关、外观、物理、移动端、对话模型与落盘位置。
+  *
+  * 全部读写 state.globals（main 条目的全局字段），由 ./pets 的保存一并提交。
+  * 卡片按 builder 数组返回，渲染时机由 ./pets 决定——这里不自己找容器。
+@@ -10,7 +10,7 @@
+ export function globalsScript(): string {
+   return `
+ function globalCards() {
+-  return [globalFlagsCard, voiceCard, fontCard, physicsCard, modelCard, advancedCard];
++  return [globalFlagsCard, fontCard, physicsCard, modelCard, advancedCard];
+ }
+ 
+ function setGlobal(key, value) {
+@@ -30,17 +30,6 @@ function globalFlagsCard() {
+   ]);
+ }
+ 
+-function voiceCard() {
+-  const g = state.globals;
+-  return card('语音', '桌宠开口说话用的音色与音量。', [
+-    toggleRow('g-voice', '语音播报', '关闭后所有语音都静音，文字气泡不受影响。', g.voiceEnabled, (value) => setGlobal('voiceEnabled', value)),
+-    selectField('g-voice-name', '音色', g.voiceName, VOICES.map((voice) => ({ value: voice.id, label: voice.name + ' · ' + voice.tag })), (value) => setGlobal('voiceName', value)),
+-    numberField('g-voice-volume', '音量（0–1）', g.voiceVolume, (value) => setGlobal('voiceVolume', clampNumber(value, 0, 1, 1)), { min: 0, max: 1, step: 0.05 }),
+-    toggleRow('g-voice-whisper', '周期碎碎念也念出来', '关掉只影响周期碎碎念，手动对话照常发声。', g.voiceWhisperEnabled, (value) => setGlobal('voiceWhisperEnabled', value)),
+-    toggleRow('g-voice-todo', '待办提醒也念出来', '关掉只影响待办提醒的朗读。', g.voiceTodoEnabled, (value) => setGlobal('voiceTodoEnabled', value)),
+-  ]);
+-}
+-
+ function fontCard() {
+   const g = state.globals;
+   return card('外观与字体', '气泡、悬浮提示与对话窗共用的字体。', [
+diff --git a/src/standalone/settings-page/script/pets.ts b/src/standalone/settings-page/script/pets.ts
+index 6e53e1a..9f75bcf 100644
+--- a/src/standalone/settings-page/script/pets.ts
++++ b/src/standalone/settings-page/script/pets.ts
+@@ -28,11 +28,6 @@ function pickGlobals(main) {
+     chatAnimationEnabled: source.chatAnimationEnabled === true,
+     confineToScreen: source.confineToScreen === true,
+     trayEnabled: source.trayEnabled !== false,
+-    voiceEnabled: source.voiceEnabled === true,
+-    voiceName: typeof source.voiceName === 'string' && source.voiceName ? source.voiceName : (VOICES[1] ? VOICES[1].id : ''),
+-    voiceVolume: typeof source.voiceVolume === 'number' ? source.voiceVolume : 1,
+-    voiceWhisperEnabled: source.voiceWhisperEnabled !== false,
+-    voiceTodoEnabled: source.voiceTodoEnabled !== false,
+     physics: Object.assign({}, FALLBACK_PHYSICS, source.physics || {}),
+     font: Object.assign({}, FALLBACK_FONT, source.font || {}),
+     chatMemoryRounds: Number.isFinite(Number(source.chatMemoryRounds)) ? Number(source.chatMemoryRounds) : 0,
+@@ -74,7 +69,7 @@ function entryTabs(keys) {
+ 
+ function packNote() {
+   return card('条目说明', null, [
+-    make('p', { class: 'cardHint', text: '这个条目来自文件宠物，只保存它自己的实例；全局开关与语音外观在「默认条目」里改。' }),
++    make('p', { class: 'cardHint', text: '这个条目来自文件宠物，只保存它自己的实例；全局开关与外观在「默认条目」里改。' }),
+   ]);
+ }
+ 
+@@ -110,11 +105,6 @@ function petsBody() {
+     chatAnimationEnabled: state.globals.chatAnimationEnabled,
+     confineToScreen: state.globals.confineToScreen,
+     trayEnabled: state.globals.trayEnabled,
+-    voiceEnabled: state.globals.voiceEnabled,
+-    voiceName: state.globals.voiceName,
+-    voiceVolume: state.globals.voiceVolume,
+-    voiceWhisperEnabled: state.globals.voiceWhisperEnabled,
+-    voiceTodoEnabled: state.globals.voiceTodoEnabled,
+     physics: physicsBody(),
+     font: state.globals.font,
+     chatMemoryRounds: state.globals.chatMemoryRounds,

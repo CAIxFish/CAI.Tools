@@ -21,5 +21,5 @@ This copy preserves the original animation files, desktop renderer and shared
 logic. CAI builds only the independent module graph, without the DSH client
 loader or DSH services. CAI-specific patches are recorded in PATCHES.md.
 
-CAI desktop pet speech requires a registered voice provider. The original
-`@andresaya/edge-tts` dependency is excluded from the CAI build.
+CAI desktop pet uses text for chat and reminders. The speech implementation
+and the upstream `@andresaya/edge-tts` dependency are excluded from the CAI build.

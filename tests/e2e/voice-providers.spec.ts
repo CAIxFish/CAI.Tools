@@ -93,9 +93,7 @@ async function createVoiceProviderPlugin(root: string): Promise<string> {
   return path.join(root, 'plugin.json')
 }
 
-test('语音提供商设置、桌面伙伴声音配置与插件语音消费端到端闭环（M1-M3）', async ({
-  browserName: _browserName
-}, testInfo) => {
+test('独立语音提供商设置与插件语音调用', async ({ browserName: _browserName }, testInfo) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-voice-e2e-'))
   const dataRoot = path.join(root, 'data')
   const legacyRoot = path.join(root, 'legacy')
@@ -175,25 +173,7 @@ test('语音提供商设置、桌面伙伴声音配置与插件语音消费端�
       Buffer.from(screenshot, 'base64')
     )
 
-    // 2. 验证桌面伙伴设置页的声音摘要、音色下拉、音量滑杆和深链跳转。
-    await settings("location.hash = '#/desktopCompanion'; true")
-    await expect
-      .poll(() =>
-        settings('document.querySelector("[data-testid=companion-voice-summary]")?.textContent')
-      )
-      .toContain('当前朗读通道')
-    expect(
-      await settings('Boolean(document.querySelector("[data-testid=companion-voice-name]"))')
-    ).toBe(true)
-    expect(
-      await settings('Boolean(document.querySelector("[data-testid=companion-voice-volume]"))')
-    ).toBe(true)
-    await settings(
-      'document.querySelector("[data-testid=companion-open-voice-providers]")?.click(); true'
-    )
-    await expect.poll(() => settings('location.hash')).toBe('#/providers?tab=voice')
-
-    // 3. 验证 M3 插件声明并被消费方通过 ztools.tts / ztools.stt 端到端调用。
+    // 2. 验证插件声明与 ztools.tts / ztools.stt 的调用。
     const imported = await settings(
       `window.ztools.internal.importDevPlugin(${JSON.stringify(pluginConfigPath)})`
     )

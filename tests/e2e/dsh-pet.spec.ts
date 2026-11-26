@@ -399,6 +399,18 @@ test('完整桌宠媒体、多宠物、待办、角色切换和访问控制', /*
     await selectPet(app, 'dsh-pet')
     const [initialPet] = await waitForPets(app, 1)
     await capture(initialPet, testInfo, 'full-pet-webm')
+    // 从桌宠菜单进入文字对话并确认 M 可正常输入。
+    await initialPet.locator('.pet-hit').dispatchEvent('contextmenu', { button: 2 })
+    await initialPet.locator('.dsh-pet-menu-column').getByText('对话', { exact: true }).click()
+    const chat = initialPet.locator('.dsh-pet-chat')
+    const chatInput = chat.locator('textarea')
+    await expect(chatInput).toBeVisible()
+    await expect(chat.getByRole('button', { name: '按住说话' })).toHaveCount(0)
+    await expect(chat.getByRole('button', { name: '上传图片' })).toBeVisible()
+    await chatInput.press('m')
+    await expect(chatInput).toHaveValue('m')
+    await chatInput.press('Escape')
+    await expect(chat).toHaveCount(0)
     await setPaused(app, true)
     await waitForFrozenVideo(initialPet)
 
@@ -524,8 +536,14 @@ test('原生伙伴设置保存并在重启后恢复', /**
  */ async ({}, testInfo) => {
   test.setTimeout(180_000)
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-companion-native-'))
+  const petData = path.join(dataRoot, 'desktop-pet', 'dsh-pet')
+  const configFile = path.join(petData, 'main-config.jsonc')
+  const legacyVoice = { voiceEnabled: true, voiceName: 'previous-provider-voice', voiceVolume: 0.4 }
   let app: ElectronApplication | undefined
   try {
+    // 从升级前的桌宠配置启动，验证旧语音字段随其他数据保留。
+    await fs.mkdir(petData, { recursive: true })
+    await fs.writeFile(configFile, JSON.stringify(legacyVoice), 'utf8')
     app = await launch(dataRoot)
     await openGeneralSettings(app)
     // 通用设置的旧草稿不能覆盖另一入口刚保存的桌宠显示状态。
@@ -556,6 +574,12 @@ test('原生伙伴设置保存并在重启后恢复', /**
     expect(
       await inSettings(app, "document.querySelector('[data-testid=companion-page]').innerText")
     ).not.toContain('兼容视图')
+    const globalPreferences = await inSettings(
+      app,
+      "Array.from(document.querySelectorAll('fieldset legend')).find((legend) => legend.textContent.trim() === '全局偏好')?.parentElement?.innerText"
+    )
+    expect(globalPreferences).toContain('点击音效')
+    expect(globalPreferences).not.toMatch(/语音|朗读|播报/)
     await inSettings(
       app,
       `(() => {
@@ -577,6 +601,7 @@ test('原生伙伴设置保存并在重启后恢复', /**
             ?.main?.pets?.[0]?.name
       )
       .toBe('CAI 原生伙伴')
+    expect(JSON.parse(await fs.readFile(configFile, 'utf8'))).toMatchObject(legacyVoice)
     const screenshot = await app.evaluate(async ({ webContents }, url) => {
       const view = webContents.getAllWebContents().find((item) => item.getURL().startsWith(url))
       if (!view) throw new Error('设置插件视图不可用')

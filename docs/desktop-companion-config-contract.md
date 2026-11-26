@@ -27,7 +27,7 @@
 | ---- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | D1   | 可见性唯一真相 = CAI 启用开关           | `floatingBallEnabled` 是唯一可编辑真相；`pets[].display` 由宿主派生写回，仅作引擎细节                           |
 | D2   | 多宠物选择由 CAI 接管                   | 当前可见宠物、列表增删由 CAI 写；单宠物物理/字体/人设仍留引擎侧                                                 |
-| D3   | 语音配置留引擎文件，写入口收归 CAI      | `voice*` 字段仍在 `main-config.jsonc`，只允许经 CAI 单一写队列写入；旧页只读                                    |
+| D3   | 桌宠语音偏好兼容       | 旧语音字段作为既有配置保留，桌宠运行时忽略这些字段。 |
 | D4   | 旧 dsh 设置页过渡一个版本只读           | 旧页只读 + 引导跳转，禁止任何写入；`saveSettings` 不得落盘                                                      |
 | D5   | `standalone-ai.json` 迁移后 `.migrated` | 迁移成功即只读；凭据只写设备库 `ZTOOLS/local-ai-provider-credentials`，绝不复制明文                             |
 | D6   | 优先不改 `vendor/dsh-pet`               | 写入队列在 `resources/dsh-pet-cai.cjs` 包路由；只有包不住时才走上游补丁，并按 `patches/dsh-pet/PATCHES.md` 记账 |
@@ -72,7 +72,7 @@
 | 位置                     | CAI 配置写队列                                   | `main-config.jsonc` → `pets[target].position {corner,marginX,marginY}`                                      | 旧全局 `{x,y}` 按 `screen.getDisplayMatching(旧 bbox).workArea` 夹取后换算为相对主屏原点的 `top-left`；不硬编码                                                                                                                                     | 旧 `floatingBallPosition` 只读；`desktop-pet-runner-position` 不迁移、不共用                          | C3       |
 | 暂停                     | CAI `desktopPet.paused`                          | LMDB `ZTOOLS/settings-general.desktopPet.paused`                                                            | 启动时先恢复暂停态再显示；不写引擎 L2                                                                                                                                                                                                               | 引擎无暂停配置字段；任何引擎侧暂停动作经 CAI IPC 归口                                                 | —        |
 | 形态（展示面）           | 派生字段，无独立编辑器                           | `main-config.jsonc` → `pets[target].display`                                                                | 只允许 `desktop` / `none`；`web`/`both` 视为旧值，首次派生写回时归一化                                                                                                                                                                              | 旧页只读；不得出现无消费方的 `web` 形态                                                               | C1       |
-| 语音                     | CAI 配置写队列                                   | `main-config.jsonc` → `voiceEnabled`、`voiceName`、`voiceVolume`、`voiceWhisperEnabled`、`voiceTodoEnabled` | 运行时只读；识别/TTS 服务不写配置                                                                                                                                                                                                                   | 旧页只读；语音数据不迁入 LMDB                                                                         | —        |
+| 旧语音偏好 | 现有 `main-config.jsonc` | 原已保存的 `voice*` 字段 | 运行时忽略 | 作为未知顶层字段保留 | — |
 | 聊天模型                 | CAI 配置写队列                                   | `main-config.jsonc` → `chatModel`                                                                           | 有可用 ref 时写 `{provider:'cai', model:<ref>}`；无 ref 或解析不到时写显式空选择 `{provider:'', model:''}`（语义=跟随当前对话模型）。上游要求 provider 与 model 同时空或同时非空，禁止写 `{provider:'cai', model:''}`                               | `standalone-ai.json` 只读回退；旧页只读；`desktop-pet-companion.modelRef` 为空时不得猜模型            | C6       |
 | 碎碎念模型               | CAI 配置写队列                                   | `main-config.jsonc` → `whisperModel`，轮询周期在 `eventsRefreshSec.whisper`                                 | 与聊天模型同一规则：有 ref 写 `{provider:'cai', model:<ref>}`，否则写 `{provider:'', model:''}`；未解析时不发请求                                                                                                                                   | 旧 `automaticWhispers` / `whisperIntervalSec` 不再读取；旧页只读                                      | C6 / C7  |
 | 余额                     | 引擎余额轮询（`/state` 运行态）                  | 引擎进程内存 `state.balance`，不落盘                                                                        | 凭据经 `balanceAuth` 从“当前选中 provider”取得；provider 映射不到时返回空 provider，轮询直接跳过                                                                                                                                                    | CAI 不复制余额、不写 LMDB；`pets[].balanceEnabled` 仅开关                                             | C6       |
@@ -275,7 +275,7 @@
 
 ### B3 写入队列与可见性派生（C1/C7）
 
-- 范围：确认所有 L2 入口走 `runConfigRoute`；启用开关派生 `display` 写回；暂停/尺寸/位置/语音统一队列；未知 per-pet 字段保留用例。
+- 范围：确认所有 L2 入口走 `runConfigRoute`；启用开关派生 `display` 写回；暂停、尺寸和位置共用配置队列；未知 per-pet 字段保留用例。
 - 涉及文件：
   - `resources/dsh-pet-cai.cjs`
   - `resources/desktop-pet-storage.cjs`（只在发现未包住的路由时补齐）

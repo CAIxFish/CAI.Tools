@@ -27,9 +27,6 @@ const endpoints = new Set([
   '/menu/item',
   '/menu/events',
   '/menu/click',
-  '/voice/voices',
-  '/voice/speak',
-  '/voice/hear',
   '/balance',
   '/reload'
 ])

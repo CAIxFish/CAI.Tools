@@ -144,7 +144,7 @@ function readonlySettingsScript() {
 
 /**
  * 在 CAI 进程内装配完整桌宠，所有窗口、请求和监听由本次实例持有。
- * @param {object} options 资源根、隔离数据根、模型包装器和语音服务。
+ * @param {object} options 资源根、隔离数据根和模型包装器。
  * @param {object} options.editableKeys 宿主注入的可编辑键白名单，禁止由本文件自带副本。
  * @param {boolean} [options.initialSurfaceVisible=true] 初始透明窗口显示意图。
  * @param {boolean} [options.createTray=true] 是否创建兼容托盘，CAI 宿主使用 false。
@@ -497,13 +497,6 @@ async function start(options) {
        */
       imageHostPath: (ref) => imagePath(ref.attachmentId)
     }
-    if (options.speech) context.ctx.speechToText = options.speech
-    if (options.voiceBridge?.voice && typeof upstream.registerVoiceProvider === 'function') {
-      disposers.push(upstream.registerVoiceProvider(options.voiceBridge.voice))
-    }
-    if (options.voiceBridge?.speech && typeof upstream.registerSpeechProvider === 'function') {
-      disposers.push(upstream.registerSpeechProvider(options.voiceBridge.speech))
-    }
     server = await upstream.startRouter(context.routes, {
       security,
       ai,
@@ -527,17 +520,12 @@ async function start(options) {
         headers['X-DSH-Pet-Token'] = security.token
       callback({ requestHeaders: headers })
     })
-    petSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    petSession.setPermissionRequestHandler((contents, permission, callback) => {
       const owned =
         settingsWindow?.webContents === contents ||
         [...(windows?.state.windows.values() || [])].some((win) => win.webContents === contents)
-      callback(
-        !stopped &&
-          !suppressed &&
-          !!owned &&
-          (permission === 'notifications' ||
-            (permission === 'media' && details.mediaTypes?.every((type) => type === 'audio')))
-      )
+      // 桌宠会话只允许应用自有窗口请求系统通知。
+      callback(!stopped && !suppressed && !!owned && permission === 'notifications')
     })
     upstream.apply(context.ctx)
     if (context.failures.length) throw new Error(`桌宠初始化失败：${context.failures.join('；')}`)

@@ -1,5 +1,5 @@
 import aiProviderService from '../aiProviderService'
-import { DshPetSpeechService } from '../desktopPet/dshPetSpeechService'
+import { OpenAiTranscriptionService } from './openaiTranscriptionService'
 import type { AiProvider } from '@shared/aiProviderShared'
 import type { SttInput, SttOutput } from '@shared/providerShared'
 import {
@@ -72,8 +72,8 @@ export class OpenAiSttProvider {
         : DEFAULT_OPENAI_STT_MODEL
     const language =
       normalizeSpeechLanguage(input.language) ?? normalizeSpeechLanguage(params.language)
-    // 复用 DshPetSpeechService 的凭据隔离、防重定向与响应限长边界。
-    const service = new DshPetSpeechService({
+    // 复用 OpenAiTranscriptionService 的凭据隔离、防重定向与响应限长边界。
+    const service = new OpenAiTranscriptionService({
       providerId,
       model,
       getProviders: this.getProviders,

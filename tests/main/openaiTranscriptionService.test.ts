@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AiProvider } from '../../src/shared/aiProviderShared'
-import { DshPetSpeechService } from '../../src/main/core/desktopPet/dshPetSpeechService'
+import { OpenAiTranscriptionService } from '../../src/main/core/voice/openaiTranscriptionService'
 
 vi.mock('../../src/main/core/aiProviderService', () => ({
   default: { getStore: () => ({ providers: [] }) }
@@ -36,9 +36,9 @@ function wav(bytes = 64): Uint8Array {
   return audio
 }
 
-describe('DshPetSpeechService', () => {
+describe('OpenAiTranscriptionService', () => {
   it('returns no providers when disabled, missing credentials or using another protocol', () => {
-    const service = new DshPetSpeechService({
+    const service = new OpenAiTranscriptionService({
       getProviders: () => [
         provider({ enabled: false }),
         provider({ apiKey: '' }),
@@ -53,7 +53,10 @@ describe('DshPetSpeechService', () => {
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValue(Response.json({ text: '  你好，大肥鱼  ' }))
-    const service = new DshPetSpeechService({ getProviders: () => [provider()], fetch: fetcher })
+    const service = new OpenAiTranscriptionService({
+      getProviders: () => [provider()],
+      fetch: fetcher
+    })
     const input = wav()
     const spec = service.resolve({ audio: input, language: 'zh' })
     input[0] = 0
@@ -76,7 +79,7 @@ describe('DshPetSpeechService', () => {
 
   it('supports explicit provider and model without sending a request during setup', () => {
     const fetcher = vi.fn<typeof fetch>()
-    const service = new DshPetSpeechService({
+    const service = new OpenAiTranscriptionService({
       getProviders: () => [provider(), provider({ id: 'chosen' })],
       providerId: 'chosen',
       model: 'custom-stt',
@@ -88,7 +91,7 @@ describe('DshPetSpeechService', () => {
   })
 
   it('rejects oversized audio, non-WAV data, invalid language and forged requests', async () => {
-    const service = new DshPetSpeechService({ getProviders: () => [provider()] })
+    const service = new OpenAiTranscriptionService({ getProviders: () => [provider()] })
     expect(() => service.resolve({ audio: wav(768 * 1024 + 1) })).toThrow('768 KiB')
     expect(() => service.resolve({ audio: new Uint8Array(64) })).toThrow('WAV')
     expect(() => service.resolve({ audio: wav(), language: 'anything with spaces' })).toThrow(
@@ -108,7 +111,10 @@ describe('DshPetSpeechService', () => {
           })
         })
     )
-    const service = new DshPetSpeechService({ getProviders: () => [provider()], fetch: fetcher })
+    const service = new OpenAiTranscriptionService({
+      getProviders: () => [provider()],
+      fetch: fetcher
+    })
     const spec = service.resolve({ audio: wav() })
     const cancelled = new AbortController()
     cancelled.abort()
@@ -130,7 +136,10 @@ describe('DshPetSpeechService', () => {
     () => Promise.resolve(new Response('x'.repeat(128 * 1024 + 1)))
   ])('redacts supplier errors and rejects invalid or oversized responses', async (response) => {
     const fetcher = vi.fn<typeof fetch>().mockImplementation(response)
-    const service = new DshPetSpeechService({ getProviders: () => [provider()], fetch: fetcher })
+    const service = new OpenAiTranscriptionService({
+      getProviders: () => [provider()],
+      fetch: fetcher
+    })
     await expect(
       service.transcribe(service.resolve({ audio: wav() }), new AbortController().signal)
     ).rejects.toThrow('请确认供应商支持音频转写')
