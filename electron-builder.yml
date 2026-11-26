@@ -47,6 +47,7 @@ asarUnpack:
   - resources/**
   - '**/node_modules/sharp/**/*'
   - '**/node_modules/@img/**/*'
+  - '**/node_modules/@koromix/koffi-*/**/*'
 fileAssociations:
   - ext: zpx
     name: CAI Plugin

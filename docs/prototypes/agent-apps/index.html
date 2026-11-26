@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI 应用 · CAI.Tools 布局原型</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <aside class="sidebar" aria-label="设置菜单示例">
+      <div class="sidebar-menu">
+        <span class="nav-item"><i class="icon settings"></i>通用设置</span>
+        <span class="nav-item"><i class="icon settings"></i>桌面伙伴</span>
+        <span class="nav-item"><i class="icon keyboard"></i>快捷键</span>
+        <span class="nav-item"><i class="icon plugin"></i>已安装插件</span>
+        <span class="nav-item"><i class="icon store"></i>插件市场</span>
+        <span class="nav-item"><i class="icon brain"></i>提供商</span>
+        <span class="nav-item active" aria-current="page"><i class="icon brain"></i>AI 应用</span>
+        <span class="nav-item"><i class="icon mcp"></i>MCP 服务</span>
+        <span class="nav-item"><i class="icon database"></i>我的数据</span>
+        <span class="nav-item"><i class="icon list"></i>所有指令</span>
+        <span class="nav-item"><i class="icon folder"></i>本地启动</span>
+        <span class="nav-item"><i class="icon terminal"></i>调试日志</span>
+        <span class="nav-item"><i class="icon monitor"></i>HTTP 服务</span>
+        <span class="nav-item"><i class="icon info"></i>关于</span>
+      </div>
+      <div class="workspace"><strong>CAI</strong><span>本地工作台</span></div>
+    </aside>
+
+    <main class="main">
+      <div class="content">
+        <header class="page-header">
+          <div>
+            <h1>AI 应用</h1>
+            <p class="description">查看各应用的额度和本机版本。</p>
+          </div>
+          <span class="sample-label">原型 · 示例数据</span>
+        </header>
+
+        <div class="update-toolbar">
+          <label class="check-setting">
+            <input type="checkbox" id="background-check" role="switch" checked />
+            <span class="switch" aria-hidden="true"></span>
+            <span>后台检查版本</span>
+          </label>
+          <span class="check-time" id="check-time" aria-live="polite">上次检查 11/25 09:30</span>
+          <button type="button" data-action="check-versions" class="button">
+            <i class="icon refresh" aria-hidden="true"></i>检查版本
+          </button>
+        </div>
+
+        <div class="app-list">
+          <article class="app" data-app="harness" aria-labelledby="harness-title">
+            <header class="app-heading">
+              <span class="app-mark harness" aria-hidden="true">DSH</span>
+              <h2 id="harness-title">DeepSeek Harness</h2>
+              <span class="channel">桌面端</span>
+            </header>
+            <div class="app-body">
+              <section class="quota" aria-label="DeepSeek Harness 额度">
+                <div class="column-heading">
+                  <h3>额度</h3>
+                  <span class="status muted" data-quota-status aria-live="polite">未连接</span>
+                </div>
+                <div data-quota-content>
+                  <p class="hint">连接桌面端以读取余额。首次连接时按提示完成配置。</p>
+                  <div class="actions">
+                    <button class="button primary" type="button" data-action="connect-harness">
+                      连接 Harness
+                    </button>
+                  </div>
+                </div>
+              </section>
+              <section class="version" aria-label="DeepSeek Harness 版本">
+                <div class="column-heading">
+                  <h3>版本</h3>
+                  <span class="status attention">有更新</span>
+                </div>
+                <p class="version-line"><span>已安装</span><strong>0.4.1</strong></p>
+                <p class="version-line"><span>可用版本</span><strong>0.4.2</strong></p>
+                <button type="button" class="text-button" data-action="open-version">
+                  前往官方更新页 <i class="icon external" aria-hidden="true"></i>
+                </button>
+              </section>
+            </div>
+          </article>
+
+          <article class="app" data-app="qoder" aria-labelledby="qoder-title">
+            <header class="app-heading">
+              <span class="app-mark qoder" aria-hidden="true">Q</span>
+              <h2 id="qoder-title">Qoder 国际版</h2>
+            </header>
+            <div class="app-body">
+              <section class="quota" aria-label="Qoder 国际版额度">
+                <div class="column-heading">
+                  <h3>额度</h3>
+                  <span class="status muted" data-quota-status aria-live="polite">待授权</span>
+                </div>
+                <div data-quota-content>
+                  <p class="hint">在系统浏览器登录 Qoder 后，可查询账户积分。</p>
+                  <div class="actions">
+                    <button class="button primary" type="button" data-action="authorize">
+                      在浏览器授权 <i class="icon external" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                </div>
+              </section>
+              <section class="version" aria-label="Qoder 国际版版本">
+                <div class="column-heading">
+                  <h3>版本</h3>
+                  <span class="status current">无更新</span>
+                </div>
+                <p class="version-line"><span>已安装</span><strong>0.8.0</strong></p>
+              </section>
+            </div>
+          </article>
+
+          <article class="app" data-app="codex" aria-labelledby="codex-title">
+            <header class="app-heading">
+              <span class="app-mark codex" aria-hidden="true"><i class="icon terminal"></i></span>
+              <h2 id="codex-title">Codex</h2>
+            </header>
+            <div class="app-body">
+              <section class="quota" aria-label="Codex 额度">
+                <div class="column-heading">
+                  <h3>额度</h3>
+                  <span class="status current" data-quota-status aria-live="polite"
+                    >已获取额度</span
+                  >
+                </div>
+                <div data-quota-content>
+                  <dl class="metrics">
+                    <div>
+                      <dt>5 小时窗口</dt>
+                      <dd>
+                        <strong>72<span class="percent">%</span></strong
+                        ><span>剩余 · 11:40 重置</span>
+                      </dd>
+                      <dd class="meter">
+                        <meter aria-label="5 小时窗口剩余额度" min="0" max="100" value="72">
+                          72%
+                        </meter>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>7 天窗口</dt>
+                      <dd>
+                        <strong>36<span class="percent">%</span></strong
+                        ><span>剩余 · 11/29 09:00 重置</span>
+                      </dd>
+                      <dd class="meter">
+                        <meter aria-label="7 天窗口剩余额度" min="0" max="100" value="36">
+                          36%
+                        </meter>
+                      </dd>
+                    </div>
+                  </dl>
+                  <div class="actions queried">
+                    <button class="button" type="button" data-action="refresh-quota">
+                      查询额度
+                    </button>
+                    <span class="quota-time" data-quota-time>上次查询 09:26</span>
+                  </div>
+                </div>
+              </section>
+              <section class="version" aria-label="Codex 版本">
+                <div class="column-heading">
+                  <h3>版本</h3>
+                  <span class="status attention">有更新</span>
+                </div>
+                <p class="version-line"><span>已安装桌面版</span><strong>1.6.0.0</strong></p>
+                <p class="version-line"><span>可用版本</span><strong>1.7.0.0</strong></p>
+                <button type="button" class="text-button" data-action="open-store">
+                  打开 Microsoft Store <i class="icon external" aria-hidden="true"></i>
+                </button>
+              </section>
+            </div>
+          </article>
+
+          <article class="app" data-app="trae" aria-labelledby="trae-title">
+            <header class="app-heading">
+              <span class="app-mark trae" aria-hidden="true">T</span>
+              <h2 id="trae-title">TRAE CN</h2>
+              <span class="channel">国内版</span>
+            </header>
+            <div class="app-body">
+              <section class="quota" aria-label="TRAE CN 额度">
+                <div class="column-heading">
+                  <h3>额度</h3>
+                  <span class="status current" data-quota-status aria-live="polite"
+                    >已获取额度</span
+                  >
+                </div>
+                <div data-quota-content>
+                  <dl class="metrics">
+                    <div>
+                      <dt>剩余积分</dt>
+                      <dd><strong>299.75</strong><span>积分</span></dd>
+                    </div>
+                    <div>
+                      <dt>签到奖励</dt>
+                      <dd><strong>115.25</strong><span>积分</span></dd>
+                      <dd class="metric-note">11/28 00:00 到期</dd>
+                    </div>
+                  </dl>
+                  <div class="actions queried">
+                    <button class="button" type="button" data-action="refresh-quota">
+                      查询额度
+                    </button>
+                    <span class="quota-time" data-quota-time>上次查询 09:22</span>
+                  </div>
+                </div>
+              </section>
+              <section class="version" aria-label="TRAE CN 版本">
+                <div class="column-heading">
+                  <h3>版本</h3>
+                  <span class="status current">无更新</span>
+                </div>
+                <p class="version-line"><span>已安装</span><strong>3.3.7</strong></p>
+              </section>
+            </div>
+          </article>
+        </div>
+
+        <details class="other-apps">
+          <summary><i class="icon chevron" aria-hidden="true"></i>更多已安装应用</summary>
+          <p class="hint">以下应用目前仅显示版本信息。</p>
+          <article class="other-app">
+            <div>
+              <h2>Qoder CN IDE</h2>
+              <span class="channel">国内版 IDE</span>
+            </div>
+            <p class="version-line"><span>已安装</span><strong>0.5.1</strong></p>
+            <span class="status current">无更新</span>
+          </article>
+          <article class="other-app">
+            <div>
+              <h2>Antigravity</h2>
+              <span class="channel">桌面端</span>
+            </div>
+            <p class="version-line"><span>已安装</span><strong>2.1.0</strong></p>
+            <button type="button" class="text-button" data-action="open-version">
+              前往官方更新页 <i class="icon external" aria-hidden="true"></i>
+            </button>
+          </article>
+        </details>
+      </div>
+    </main>
+    <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
+
+    <template id="harness-ready">
+      <dl class="metrics">
+        <div>
+          <dt>充值余额</dt>
+          <dd><strong>86.40</strong><span>CNY</span></dd>
+        </div>
+        <div>
+          <dt>赠金余额</dt>
+          <dd><strong>12.00</strong><span>CNY</span></dd>
+        </div>
+      </dl>
+      <div class="actions queried">
+        <button class="button" type="button" data-action="refresh-quota">查询额度</button>
+        <span class="quota-time" data-quota-time>上次查询 09:30</span>
+      </div>
+    </template>
+    <template id="qoder-waiting">
+      <p class="hint">等待在系统浏览器完成授权。</p>
+      <div class="actions">
+        <button type="button" class="button primary" data-action="finish-authorization">
+          模拟授权成功
+        </button>
+        <button type="button" class="button" data-action="cancel-authorization">取消</button>
+      </div>
+    </template>
+    <template id="qoder-ready">
+      <dl class="metrics">
+        <div>
+          <dt>套餐积分</dt>
+          <dd><strong>380</strong><span>Credits</span></dd>
+          <dd class="metric-note">已用 120 / 500</dd>
+        </div>
+        <div>
+          <dt>加购积分</dt>
+          <dd><strong>40</strong><span>Credits</span></dd>
+        </div>
+      </dl>
+      <div class="actions queried">
+        <button class="button" type="button" data-action="refresh-quota">查询额度</button>
+        <span class="quota-time" data-quota-time>上次查询 09:30</span>
+      </div>
+    </template>
+  </body>
+</html>

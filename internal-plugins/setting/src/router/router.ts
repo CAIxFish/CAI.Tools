@@ -89,13 +89,12 @@ const homeRoutes: MenuRouterItemType[] = [
     path: '/agentUpdates',
     name: 'AgentUpdates',
     component: () => import('@/views/AgentUpdatesSetting/AgentUpdatesSetting.vue'),
-    meta: window.ztools?.isWindows() ? { menu: { label: 'AI 应用更新', icon: 'i-z-refresh' } } : {}
+    meta: { menu: { label: 'AI 应用', icon: 'i-z-brain' } }
   },
   {
     path: '/agentQuota',
     name: 'AgentQuota',
-    component: () => import('@/views/AgentQuotaSetting/AgentQuotaSetting.vue'),
-    meta: { menu: { label: 'AI 应用额度', icon: 'i-z-brain' } }
+    redirect: '/agentUpdates'
   },
   {
     path: '/mcpService',

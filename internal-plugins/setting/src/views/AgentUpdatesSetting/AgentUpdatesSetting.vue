@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
-import type { AgentAppId, AgentUpdateStatus, AgentUpdatesSnapshot } from '@shared/agentUpdates'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import type { AgentAppId, AgentUpdatesSnapshot } from '@shared/agentUpdates'
+import { AGENT_QUOTA_APP_IDS } from '@shared/agentQuota'
+import AgentVersionRows from './AgentVersionRows.vue'
+import AgentQuotaSetting from '../AgentQuotaSetting/AgentQuotaSetting.vue'
 
 const supported = window.ztools.isWindows()
 const snapshot = ref<AgentUpdatesSnapshot | null>(null)
@@ -10,13 +13,10 @@ let timer: ReturnType<typeof setInterval> | undefined
 let reading = false
 let requestNumber = 0
 
-const labels: Record<AgentUpdateStatus, string> = {
-  unchecked: '待检查',
-  update: '有更新',
-  current: '当前渠道无更新',
-  'unknown-version': '版本未识别',
-  unavailable: '暂时无法检查'
-}
+const groupedApps = new Set(Object.values(AGENT_QUOTA_APP_IDS).flat())
+const additionalApps = computed(
+  () => snapshot.value?.rows.filter((row) => !groupedApps.has(row.id)) ?? []
+)
 
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 
@@ -126,9 +126,8 @@ onUnmounted(
 
 <template>
   <div class="agent-updates-panel">
-    <h2 class="section-title">AI 应用更新</h2>
-    <p v-if="!supported" class="section-desc">目前可在 Windows 上检查已安装 AI 应用的版本。</p>
-    <template v-else>
+    <h1 class="page-title">AI 应用</h1>
+    <div v-if="supported" class="agent-preferences">
       <div class="agent-preference">
         <div class="setting-label">
           <span id="agent-auto-check">后台检查</span>
@@ -162,50 +161,17 @@ onUnmounted(
       <p v-if="snapshot?.inventoryWarning" class="agent-warning" role="status">
         部分安装信息暂时无法读取，可以稍后重试。
       </p>
-      <p v-if="!snapshot && !error" class="agent-empty" role="status">正在读取已安装的应用…</p>
-      <p
-        v-else-if="snapshot && !snapshot.rows.length && !snapshot.inventoryWarning"
-        class="agent-empty"
-      >
-        没有检测到受支持的 AI 应用。
-      </p>
-      <ul v-else-if="snapshot?.rows.length" class="agent-rows" aria-label="已识别的 AI 应用">
-        <li v-for="app in snapshot.rows" :key="app.id" class="agent-row">
-          <div class="agent-details">
-            <div class="agent-title">
-              <strong>{{ app.name }}</strong>
-              <span class="agent-channel">{{ app.channel }}</span>
-            </div>
-            <div class="agent-versions">
-              <span>已安装 {{ app.installedVersion ?? '未知' }}</span>
-              <span v-if="app.status === 'update' && app.availableVersion">
-                {{ app.id === 'chatgpt' ? '官网已发布' : '可用版本' }} {{ app.availableVersion }}
-              </span>
-            </div>
-            <span v-if="app.lastSuccessfulCheck" class="agent-checked"
-              >上次确认 {{ formatTime(app.lastSuccessfulCheck) }}</span
-            >
-          </div>
-          <div class="agent-actions">
-            <span class="agent-status" :class="{ 'has-update': app.status === 'update' }">{{
-              labels[app.status]
-            }}</span>
-            <button
-              v-if="app.status !== 'current'"
-              type="button"
-              class="btn btn-sm"
-              @click="openUpdatePage(app.id)"
-            >
-              {{
-                app.id === 'chatgpt' || app.id === 'chatgpt-classic'
-                  ? '打开 Microsoft Store'
-                  : '前往官方更新页'
-              }}
-            </button>
-          </div>
-        </li>
-      </ul>
-    </template>
+    </div>
+    <AgentQuotaSetting
+      :updates="snapshot"
+      :version-supported="supported"
+      @open-update="openUpdatePage"
+    />
+    <details v-if="additionalApps.length" class="other-apps">
+      <summary>更多已安装应用</summary>
+      <AgentVersionRows :rows="additionalApps" @open="openUpdatePage" />
+    </details>
+    <p v-if="!supported" class="setting-desc">客户端版本检查支持 Windows。</p>
   </div>
 </template>
 
@@ -218,11 +184,15 @@ onUnmounted(
   background: var(--bg-color);
 }
 
-.section-title {
+.page-title {
   margin: 0 0 14px;
   font-size: 20px;
   font-weight: 600;
   color: var(--text-color);
+}
+
+.agent-preferences {
+  margin-bottom: 14px;
 }
 
 .agent-preference {
@@ -248,71 +218,29 @@ onUnmounted(
   font-size: 14px;
 }
 
-.setting-desc,
-.section-desc {
+.setting-desc {
   color: var(--text-secondary);
   font-size: 12px;
 }
 
-.agent-toolbar,
-.agent-row,
-.agent-title,
-.agent-versions,
-.agent-actions {
+.agent-toolbar {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-}
-
-.agent-toolbar,
-.agent-row {
   justify-content: space-between;
-}
-
-.agent-toolbar {
-  margin-bottom: 8px;
+  gap: 12px;
   font-size: 0.85rem;
 }
 
-.agent-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.agent-row {
-  padding: 9px 0;
+.other-apps {
   border-top: 1px solid var(--border-color);
-  flex-wrap: wrap;
-  line-height: 1.35;
+  margin-top: 14px;
+  padding-top: 10px;
 }
 
-.agent-title,
-.agent-versions,
-.agent-actions {
-  flex-wrap: wrap;
-}
-
-.agent-channel,
-.agent-checked,
-.agent-versions,
-.agent-empty {
-  color: var(--text-secondary);
-  font-size: 0.82rem;
-}
-
-.agent-versions {
-  margin: 3px 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.agent-status {
-  font-size: 0.84rem;
-}
-
-.agent-status.has-update {
-  color: var(--primary-color);
-  font-weight: 650;
+.other-apps summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 13px;
 }
 
 .agent-warning {

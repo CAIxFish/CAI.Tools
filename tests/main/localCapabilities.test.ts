@@ -234,7 +234,7 @@ describe('local capability compatibility boundary', () => {
     const exports: Record<string, any> = {}
     const imported: string[] = []
     const registerContextMenus = vi.fn()
-    const manageTraeQuota = vi.fn(async () => ({ status: 'idle', quota: null }))
+    const manageAgentQuota = vi.fn(async () => ({ status: 'idle', reading: null }))
     // 对外围服务使用惰性替身，只执行实际 IPC 注册与权限逻辑。
     vm.runInNewContext(compiled, {
       exports,
@@ -242,7 +242,7 @@ describe('local capability compatibility boundary', () => {
         imported.push(specifier)
         if (specifier.includes('windowsContextMenu'))
           return { registerWindowsContextMenuIPC: registerContextMenus }
-        if (specifier.includes('traeQuotaBrowser')) return { manageTraeQuota }
+        if (specifier === '../../core/agentQuota/agentQuota') return { manageAgentQuota }
         if (specifier === 'electron') return { ipcMain: ipc }
         if (specifier.includes('localEdition')) return { unavailableOfficialCapability }
         if (specifier.includes('updateSource')) return { GITHUB_RELEASES_PRIVATE: true }
@@ -261,20 +261,23 @@ describe('local capability compatibility boundary', () => {
     new exports.InternalPluginAPI().init({}, manager)
     expect(registerContextMenus).toHaveBeenCalledWith(manager)
     // 额度会话只能由设置页顶层读取或操作。
-    const quota = handler('handle', 'internal:trae-quota')
+    const quota = handler('handle', 'internal:agent-quota')
     const setting = { name: 'setting', trusted: true, mainFrame: {} }
-    expect(() => quota({ sender: setting, senderFrame: {} }, 'inspect')).toThrow('trae-quota')
+    expect(() => quota({ sender: setting, senderFrame: {} }, 'qoder', 'inspect')).toThrow(
+      'agent-quota'
+    )
     expect(() =>
-      quota({ sender: { ...setting, name: 'system' }, senderFrame: setting.mainFrame }, 'inspect')
-    ).toThrow('trae-quota')
-    expect(manageTraeQuota).not.toHaveBeenCalled()
+      quota(
+        { sender: { ...setting, name: 'system' }, senderFrame: setting.mainFrame },
+        'qoder',
+        'inspect'
+      )
+    ).toThrow('agent-quota')
+    expect(manageAgentQuota).not.toHaveBeenCalled()
     await expect(
-      quota({ sender: setting, senderFrame: setting.mainFrame }, 'inspect')
-    ).resolves.toEqual({
-      status: 'idle',
-      quota: null
-    })
-    expect(manageTraeQuota).toHaveBeenCalledWith('inspect')
+      quota({ sender: setting, senderFrame: setting.mainFrame }, 'qoder', 'inspect')
+    ).resolves.toEqual({ status: 'idle', reading: null })
+    expect(manageAgentQuota).toHaveBeenCalledWith('qoder', 'inspect', expect.any(Function))
     const channels = [
       'notification-summary',
       'notification-list',

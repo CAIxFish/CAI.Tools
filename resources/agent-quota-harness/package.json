@@ -1,0 +1,13 @@
+{
+  "name": "cai-agent-quota-harness",
+  "version": "1.0.0",
+  "description": "Local read-only DeepSeek Harness account balance bridge for CAI.Tools",
+  "private": true,
+  "type": "module",
+  "exports": "./index.mjs",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

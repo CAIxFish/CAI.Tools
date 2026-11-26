@@ -85,7 +85,12 @@ CAI is a login-free local edition. The startup chain does not load the official 
 
 New builds use the CAI name. Historical release filenames remain unchanged. The GitHub repository is distributed privately; original ZTools attribution and the MIT license remain.
 
-Search for `查额度` to open **AI App Quotas**. The TRAE CN card reads available credits and expiration dates from the official usage page after you sign in. **Disconnect** clears the dedicated local browsing session.
+Search for `查额度` or open **AI Apps** in Settings to view each app's quota and client version together. Client version checks are available on Windows.
+
+- TRAE CN uses a community-compatible sign-in flow for personal account credits and expiration dates. **Clear authorization** removes the local grant for this feature.
+- Qoder International uses its official CLI for browser sign-in and its SDK for quotas. If the CLI is missing, the sign-in action opens the installation guide. **Choose CLI** accepts either `qoder` or `qodercli`.
+- The DeepSeek Harness desktop app uses a read-only plugin for top-up and bonus balances. Quit Harness completely before connecting for the first time. Sign in through Harness account settings in your browser, then check your balance in CAI.Tools while Harness is running.
+- Codex reads rate limits and reset times through the local Codex CLI. Sign in with ChatGPT in the CLI before checking your quota.
 
 ### Data Directory
 

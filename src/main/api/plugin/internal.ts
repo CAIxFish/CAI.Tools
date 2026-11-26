@@ -1,4 +1,4 @@
-import { app, dialog, IpcMainInvokeEvent, ipcMain } from 'electron'
+import { app, dialog, IpcMainInvokeEvent, ipcMain, type OpenDialogOptions } from 'electron'
 import type { PluginManager } from '../../managers/pluginManager'
 import windowManager from '../../managers/windowManager.js'
 import dndManager from '../../core/dndManager.js'
@@ -37,7 +37,8 @@ import {
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { CompanionConfigurationInput } from '../../../shared/desktopCompanionContracts'
 import agentUpdates from '../../core/agentUpdates/agentUpdatesMonitor'
-import { manageTraeQuota } from '../../core/traeQuota/traeQuotaBrowser'
+import { manageAgentQuota } from '../../core/agentQuota/agentQuota'
+import { AGENT_QUOTA_PROVIDERS } from '@shared/agentQuota'
 
 /**
  * 权限错误类
@@ -201,6 +202,28 @@ export class InternalPluginAPI {
   }
 
   /**
+   * 使用系统对话框选择用户信任的官方 CLI 可执行文件。
+   * @param event 显示对话框所用的设置页事件。
+   * @returns 选中的文件，取消选择时为 undefined。
+   */
+  private async chooseAgentQuotaCli(event: IpcMainInvokeEvent): Promise<string | undefined> {
+    const parent =
+      detachedWindowManager.getWindowByPluginWebContents(event.sender.id) || this.mainWindow
+    const options: OpenDialogOptions = {
+      title: `选择 ${AGENT_QUOTA_PROVIDERS.qoder.name} 官方 CLI`,
+      properties: ['openFile'],
+      filters:
+        process.platform === 'win32' ? [{ name: 'CLI 可执行文件', extensions: ['exe'] }] : undefined
+    }
+
+    // 保留发起操作的窗口，选中的路径由主进程直接校验和保存。
+    const result = await windowManager.withBlurHideSuppressed(() =>
+      parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options)
+    )
+    return result.canceled ? undefined : result.filePaths[0]
+  }
+
+  /**
    * 注册仅允许内置插件访问的 IPC 能力。
    * @returns 无返回值
    */
@@ -208,25 +231,26 @@ export class InternalPluginAPI {
     registerWindowsContextMenuIPC(this.pluginManager)
     this.registerAgentUpdatesIPC()
     ipcMain.handle(
-      'internal:trae-quota',
+      'internal:agent-quota',
       /**
-       * 在设备设置中管理 TRAE CN 的只读积分查询。
+       * 在设备设置中管理第三方应用的浏览器授权和只读额度查询。
        * @param event 当前顶层 IPC 事件。
+       * @param id 当前服务商标识。
        * @param action 用户触发的额度操作。
-       * @returns 仅包含积分和查询状态的结果。
+       * @returns 去除账号凭据后的额度状态。
        * @throws 未经授权或操作无效时拒绝。
        */
-      (event, action: unknown) => {
-        this.requireSettingsPage(event, 'trae-quota')
-        if (action === 'connect') {
-          // 登录窗口打开期间保留设置页，便于登录结束后直接查看积分。
-          const parent =
-            detachedWindowManager.getWindowByPluginWebContents(event.sender.id) || this.mainWindow
-          return windowManager.withBlurHideSuppressed(() =>
-            manageTraeQuota(action, parent ?? undefined)
-          )
-        }
-        return manageTraeQuota(action)
+      (event, id: unknown, action: unknown) => {
+        this.requireSettingsPage(event, 'agent-quota')
+        return manageAgentQuota(
+          id,
+          action,
+          /**
+           * 以当前设置页为父级打开 CLI 选择器。
+           * @returns 对话框选中的文件。
+           */
+          () => this.chooseAgentQuotaCli(event)
+        )
       }
     )
     ipcMain.handle(

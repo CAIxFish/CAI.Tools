@@ -64,8 +64,13 @@ test('通过 Windows 设置页检查本机 AI 应用并保存后台选项' /**
     await inSettings(
       instance,
       `[...document.querySelectorAll('.menu-label')].find(node =>
-        node.textContent.trim() === 'AI 应用更新').closest('.menu-item').click(); true`
+        node.textContent.trim() === 'AI 应用')?.closest('.menu-item').click(); true`
     )
+    await expect
+      .poll(() => inSettings(instance, 'document.querySelector(".agent-quota h2")?.textContent'), {
+        timeout: 10_000
+      })
+      .toBe('额度查询')
     await expect
       .poll(() =>
         inSettings(instance, 'document.querySelector(".agent-toolbar button")?.innerText')
@@ -86,6 +91,12 @@ test('通过 Windows 设置页检查本机 AI 应用并保存后台选项' /**
     expect(snapshot.lastAttempt).toBeGreaterThan(0)
     expect(snapshot.checking).toBe(false)
     expect(new Set(snapshot.rows.map((row) => row.id)).size).toBe(snapshot.rows.length)
+    expect(
+      await inSettings(instance, 'document.querySelectorAll(".quota-card .quota-versions").length')
+    ).toBe(4)
+    expect(
+      await inSettings(instance, 'document.querySelector("#agent-updates-title") === null')
+    ).toBe(true)
     if (process.env.CAI_E2E_VERIFY_LOCAL_AGENTS === '1') {
       // 本机验收校验五个真实发版渠道，常规 CI 可运行在没有安装这些应用的 Windows 上。
       for (const id of ['dsh', 'qoder', 'trae-cn', 'chatgpt', 'antigravity']) {
