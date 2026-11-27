@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, reactive } from 'vue'
+import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import {
   AGENT_QUOTA_APP_IDS,
   AGENT_QUOTA_PROVIDERS,
@@ -45,7 +45,28 @@ const time = new Intl.DateTimeFormat('zh-CN', {
   hour: '2-digit',
   minute: '2-digit'
 })
+const now = ref(Date.now())
 let timer: ReturnType<typeof setInterval> | undefined
+let clockTimer: ReturnType<typeof setInterval> | undefined
+let passiveSyncTimer: ReturnType<typeof setInterval> | undefined
+
+/**
+ * 计算并格式化距离额度重置的实时倒计时文案。
+ * @param expiresAt 重置目标毫秒时间戳。
+ * @param current 当前本地毫秒时间戳。
+ * @returns 可读倒计时，已到点时返回明确提示。
+ */
+function formatCountdown(expiresAt: number, current: number): string {
+  const remainingMs = expiresAt - current
+  if (remainingMs <= 0) return '已到重置时间'
+  const totalMinutes = Math.ceil(remainingMs / 60_000)
+  const days = Math.floor(totalMinutes / 1440)
+  const hours = Math.floor((totalMinutes % 1440) / 60)
+  const minutes = totalMinutes % 60
+  if (days > 0) return `${days} 天 ${hours} 小时后`
+  if (hours > 0) return `${hours} 小时 ${minutes} 分钟后`
+  return `${minutes} 分钟后`
+}
 
 /**
  * 判断当前卡片的宿主操作是否仍在进行。
@@ -79,7 +100,7 @@ async function request(card: QuotaCard, action: AgentQuotaAction): Promise<void>
 
 onMounted(
   /**
-   * 回读仍在运行的授权，并在浏览器关闭后展示最新结果。
+   * 回读仍在运行的授权，并在页面打开期间驱动倒计时与 Antigravity 被动快照同步。
    * @returns 无返回值。
    */
   () => {
@@ -89,15 +110,26 @@ onMounted(
         if (isBusy(card)) void request(card, 'inspect')
       })
     }, 800)
+    clockTimer = setInterval(() => {
+      now.value = Date.now()
+    }, 30_000)
+    passiveSyncTimer = setInterval(() => {
+      const antigravity = cards.find((card) => card.id === 'antigravity')
+      if (antigravity && !isBusy(antigravity)) void request(antigravity, 'inspect')
+    }, 10_000)
   }
 )
 
 onUnmounted(
   /**
-   * 停止设置页轮询，浏览器授权由宿主继续处理。
+   * 停止设置页轮询与本地倒计时，浏览器授权由宿主继续处理。
    * @returns 无返回值。
    */
-  () => clearInterval(timer)
+  () => {
+    clearInterval(timer)
+    clearInterval(clockTimer)
+    clearInterval(passiveSyncTimer)
+  }
 )
 </script>
 
@@ -162,7 +194,11 @@ onUnmounted(
                 >总量 {{ metric.total }} {{ metric.unit }}</span
               >
               <span v-if="metric.expiresAt">
-                {{ card.id === 'codex' ? '重置' : '到期' }} {{ time.format(metric.expiresAt) }}
+                {{ card.id === 'codex' || card.id === 'antigravity' ? '重置' : '到期' }}
+                {{ time.format(metric.expiresAt) }}
+                <template v-if="card.id === 'codex' || card.id === 'antigravity'">
+                  （{{ formatCountdown(metric.expiresAt, now) }}）
+                </template>
               </span>
             </dd>
           </div>
@@ -189,7 +225,7 @@ onUnmounted(
               查询额度
             </button>
             <button
-              v-if="card.id !== 'codex'"
+              v-if="card.id !== 'codex' && card.id !== 'antigravity'"
               type="button"
               class="btn btn-sm"
               :disabled="card.pending"
@@ -212,13 +248,16 @@ onUnmounted(
               官网用量
             </button>
             <button
-              v-if="(card.id === 'trae-cn' || card.id === 'qoder') && card.state.status !== 'idle'"
+              v-if="
+                (card.id === 'trae-cn' || card.id === 'qoder' || card.id === 'antigravity') &&
+                card.state.status !== 'idle'
+              "
               type="button"
               class="btn btn-sm"
               :disabled="card.pending"
               @click="request(card, 'disconnect')"
             >
-              清除授权
+              {{ card.id === 'antigravity' ? '移除桥接' : '清除授权' }}
             </button>
           </template>
         </div>

@@ -1,3 +1,9 @@
+# CAI.Tools 3.2.0-preview.9
+
+- 新增 Antigravity 额度查询：通过官方 `agy` CLI `statusLine` 桥接与 Windows 隐藏 ConPTY 按需无感刷新，支持查看 Gemini / 第三方 5 小时与每周额度、重置倒计时与被动同步，并支持一键移除桥接恢复原配置。
+
+---
+
 # CAI.Tools 3.2.0-preview.8
 
 - 修复 Windows 下 DeepSeek Harness 桌面端安装目录识别失败（Electron 运行时将 `app.asar` 识别为目录），并补充卸载注册表安装路径发现，解决已注册 `dsh` 仍提示未找到桌面端的问题。

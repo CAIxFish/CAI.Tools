@@ -1,6 +1,6 @@
 import type { AgentAppId } from './agentUpdates'
 
-export type AgentQuotaId = 'trae-cn' | 'qoder' | 'deepseek-harness' | 'codex'
+export type AgentQuotaId = 'trae-cn' | 'qoder' | 'deepseek-harness' | 'codex' | 'antigravity'
 
 export const AGENT_QUOTA_PROVIDERS = {
   'trae-cn': { name: 'TRAE CN', usageUrl: 'https://www.trae.cn/dashboard#usage' },
@@ -9,14 +9,16 @@ export const AGENT_QUOTA_PROVIDERS = {
     name: 'DeepSeek Harness',
     usageUrl: 'https://platform.deepseek.com/usage'
   },
-  codex: { name: 'Codex', usageUrl: 'https://chatgpt.com/codex/settings/usage' }
+  codex: { name: 'Codex', usageUrl: 'https://chatgpt.com/codex/settings/usage' },
+  antigravity: { name: 'Antigravity', usageUrl: 'https://antigravity.google/docs/plans' }
 } satisfies Record<AgentQuotaId, { name: string; usageUrl: string }>
 
 export const AGENT_QUOTA_APP_IDS: Record<AgentQuotaId, AgentAppId[]> = {
   'deepseek-harness': ['dsh'],
   qoder: ['qoder', 'qoder-ide'],
   codex: ['chatgpt'],
-  'trae-cn': ['trae-cn']
+  'trae-cn': ['trae-cn'],
+  antigravity: ['antigravity', 'antigravity-ide']
 }
 
 export type AgentQuotaAction =

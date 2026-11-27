@@ -21,7 +21,8 @@ function fixture(trae: AgentQuotaAdapter): AgentQuotaController {
     'trae-cn': trae,
     qoder: other,
     codex: other,
-    'deepseek-harness': other
+    'deepseek-harness': other,
+    antigravity: other
   })
 }
 

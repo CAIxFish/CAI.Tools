@@ -124,11 +124,17 @@ async function verifyBrowserQuota(
     await main.locator('.app-item, .list-item').filter({ hasText: '查额度' }).first().click()
     await expect
       .poll(() => inSettings(instance, 'document.querySelectorAll(".quota-card").length'))
-      .toBe(4)
+      .toBe(5)
     expect(await inSettings(instance, 'location.hash.split("?")[0]')).toBe('#/agentUpdates')
     expect(
       await inSettings(instance, 'document.querySelector("[data-provider=codex] h3")?.textContent')
     ).toBe('Codex')
+    expect(
+      await inSettings(
+        instance,
+        'document.querySelector("[data-provider=antigravity] h3")?.textContent'
+      )
+    ).toBe('Antigravity')
     expect(
       await inSettings(instance, 'document.querySelector("[data-provider=copilot]")')
     ).toBeNull()
