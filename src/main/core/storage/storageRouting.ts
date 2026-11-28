@@ -39,6 +39,7 @@ const DEVICE_EXACT_KEYS = new Set([
   toHostDocId(HOST_STORAGE_KEYS.mcpClients),
   toHostDocId(HOST_STORAGE_KEYS.mcpDataGuard),
   toHostDocId(HOST_STORAGE_KEYS.mcpAuditLog),
+  toHostDocId(HOST_STORAGE_KEYS.hybridFlows),
   'ZTOOLS/plugin-market-cache',
   'ZTOOLS/development-projects',
   'SYNC/accounts',
