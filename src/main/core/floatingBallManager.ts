@@ -26,6 +26,8 @@ import {
 } from './desktopPet/companionMigration'
 import type { CompanionOfflineConfiguration } from './desktopPet/dshPetRuntime'
 import { HOST_STORAGE_KEYS } from '../../shared/storageKeys'
+import type { McpCompanionCueEvent } from '../../shared/mcp/mcpTypes'
+import { mcpCompanionEvents } from './mcp/mcpCompanionEvents'
 import { getZToolsRoot } from './appData/appDataPaths'
 import {
   companionUserConfigPath,
@@ -248,6 +250,7 @@ class FloatingBallManager {
     powerMonitor.on('resume', this.onResume)
     powerMonitor.on('lock-screen', this.onLock)
     powerMonitor.on('unlock-screen', this.onUnlock)
+    mcpCompanionEvents.on('cue', this.onMcpCue)
     windowManager.setDesktopCompanionTrayItems(this.trayItems)
     if (this.enabled) void this.syncFullPet().catch(console.error)
   }
@@ -1071,6 +1074,34 @@ class FloatingBallManager {
     for (const timer of this.deliveries) clearTimeout(timer)
     this.deliveries.clear()
   }
+
+  /**
+   * 响应来自 Desktop MCP Hub 的只读状态事件（纯状态驱动，不在桌宠上提供交互按钮）。
+   * @param event MCP 审批等待或通知提示事件。
+   * @returns 无返回值。
+   */
+  private readonly onMcpCue = (event: McpCompanionCueEvent): void => {
+    if (this.quitting || this.locked || this.suspended) return
+    if (event.type === 'approval-pending') {
+      // 有桌面 MCP 审批待确认时，若伙伴处于自动睡眠则温和唤醒。
+      if (this.enabled) {
+        this.idle.reset()
+      }
+      return
+    }
+    if (event.type === 'tool-notify') {
+      if (this.enabled) {
+        this.idle.reset()
+      } else {
+        // 伙伴隐藏时回退到系统原生通知，确保外部 Agent 的任务完成提醒不丢失。
+        new Notification({
+          title: event.title,
+          body: event.message
+        }).show()
+      }
+    }
+  }
+
   /**
    * 同步释放游戏与监听，再等待后台排空，退出重入共享同一结果。
    * @returns 后台清理完成的 Promise。
@@ -1089,6 +1120,7 @@ class FloatingBallManager {
     this.clearDeliveries()
     this.runner.close()
     this.companion.cleanup()
+    mcpCompanionEvents.removeListener('cue', this.onMcpCue)
     powerMonitor.removeListener('suspend', this.onSuspend)
     powerMonitor.removeListener('resume', this.onResume)
     powerMonitor.removeListener('lock-screen', this.onLock)

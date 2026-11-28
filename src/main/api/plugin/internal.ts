@@ -8,7 +8,7 @@ import clipboardManager from '../../managers/clipboardManager.js'
 import detachedWindowManager from '../../core/detachedWindowManager.js'
 import floatingBallManager from '../../core/floatingBallManager.js'
 import httpServer from '../../core/httpServer.js'
-import mcpServer from '../../core/mcpServer.js'
+import mcpServer, { mcpOnboarding } from '../../core/mcpServer.js'
 import superPanelManager from '../../core/superPanelManager.js'
 import translationManager from '../../core/translationManager.js'
 import { localNeuralVoiceManager } from '../../core/voice/voiceProviderRegistry'
@@ -23,7 +23,6 @@ import { registerWindowsContextMenuIPC } from './windowsContextMenu'
 import settingsAPI from '../renderer/settings.js'
 import systemAPI from '../renderer/system.js'
 import windowAPI from '../renderer/window.js'
-import pluginToolsAPI from './tools'
 import databaseAPI from '../shared/database'
 import { analyzeImage } from '../shared/imageAnalysis'
 import { unavailableOfficialCapability } from '../../../shared/localEdition'
@@ -36,6 +35,13 @@ import {
 } from '@shared/commandShared'
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { CompanionConfigurationInput } from '../../../shared/desktopCompanionContracts'
+import type {
+  McpClientCreateInput,
+  McpClientUpdatePatch,
+  McpDataGuardConfig,
+  McpOnboardingAgentId,
+  McpServerConfig
+} from '../../../shared/mcp/mcpTypes'
 import agentUpdates from '../../core/agentUpdates/agentUpdatesMonitor'
 import { manageAgentQuota } from '../../core/agentQuota/agentQuota'
 
@@ -1973,20 +1979,23 @@ export class InternalPluginAPI {
 
     ipcMain.handle(
       'internal:mcp-server-save-config',
-      async (event, config: { enabled: boolean; port: number; apiKey: string }) => {
+      async (event, config: Partial<McpServerConfig>) => {
         if (!requireInternalPlugin(this.pluginManager, event)) {
           throw new PermissionDeniedError('internal:mcp-server-save-config')
         }
         try {
           const wasRunning = mcpServer.isRunning()
+          const prevConfig = mcpServer.getConfig()
           const savedConfig = await mcpServer.saveConfig(config)
+          const bindChanged =
+            prevConfig.bindHost !== savedConfig.bindHost || prevConfig.port !== savedConfig.port
 
           // 配置变更后按运行状态决定启动、停止或重启服务。
           if (savedConfig.enabled && !wasRunning) {
             mcpServer.start()
           } else if (!savedConfig.enabled && wasRunning) {
             mcpServer.stop()
-          } else if (savedConfig.enabled && wasRunning) {
+          } else if (savedConfig.enabled && wasRunning && bindChanged) {
             mcpServer.stop()
             mcpServer.start()
           }
@@ -2006,7 +2015,7 @@ export class InternalPluginAPI {
         throw new PermissionDeniedError('internal:mcp-server-regenerate-key')
       }
       try {
-        // 仅更新密钥，不直接改动启停状态，由现有服务继续使用新配置。
+        // 仅更新旧版兼容密钥，不直接改动启停状态。
         const newKey = mcpServer.generateApiKey()
         await mcpServer.saveConfig({ apiKey: newKey })
         return { success: true, apiKey: newKey }
@@ -2026,15 +2035,245 @@ export class InternalPluginAPI {
       return { success: true, running: mcpServer.isRunning() }
     })
 
-    // 获取所有已安装插件中声明的 MCP 工具列表
+    // 获取全部内置与已安装插件声明的 MCP 工具列表
     ipcMain.handle('internal:mcp-server-tools', async (event) => {
       if (!requireInternalPlugin(this.pluginManager, event)) {
         throw new PermissionDeniedError('internal:mcp-server-tools')
       }
       return {
         success: true,
-        // 返回所有已安装插件声明的工具，供设置页展示与调试。
-        data: pluginToolsAPI.getAllDeclaredToolEntries()
+        data: mcpServer.listAllTools()
+      }
+    })
+
+    // 切换 MCP 全局紧急熔断开关
+    ipcMain.handle('internal:mcp-set-kill-switch', async (event, enabled: boolean) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-set-kill-switch')
+      }
+      try {
+        const config = mcpServer.setKillSwitch(enabled === true)
+        return { success: true, config }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '更新紧急熔断状态失败'
+        }
+      }
+    })
+
+    // 列出全部 MCP 客户端公开档案
+    ipcMain.handle('internal:mcp-clients-list', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-clients-list')
+      }
+      return { success: true, data: mcpServer.listClients() }
+    })
+
+    // 创建 MCP 客户端并签发一次性明文 Token
+    ipcMain.handle('internal:mcp-client-create', async (event, input: McpClientCreateInput) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-client-create')
+      }
+      try {
+        const data = mcpServer.createClient(input)
+        return { success: true, data }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '创建客户端失败'
+        }
+      }
+    })
+
+    // 更新指定 MCP 客户端配置
+    ipcMain.handle(
+      'internal:mcp-client-update',
+      async (event, clientId: string, patch: McpClientUpdatePatch) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-client-update')
+        }
+        try {
+          const client = mcpServer.updateClient(clientId, patch)
+          if (!client) {
+            return { success: false, error: '未找到指定客户端' }
+          }
+          return { success: true, data: client }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '更新客户端失败'
+          }
+        }
+      }
+    )
+
+    // 轮换指定 MCP 客户端的 Bearer Token
+    ipcMain.handle('internal:mcp-client-rotate-token', async (event, clientId: string) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-client-rotate-token')
+      }
+      try {
+        const data = mcpServer.rotateClientToken(clientId)
+        if (!data) {
+          return { success: false, error: '未找到指定客户端' }
+        }
+        return { success: true, data }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '轮换密钥失败'
+        }
+      }
+    })
+
+    // 删除指定 MCP 客户端档案
+    ipcMain.handle('internal:mcp-client-delete', async (event, clientId: string) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-client-delete')
+      }
+      const deleted = mcpServer.deleteClient(clientId)
+      return deleted ? { success: true } : { success: false, error: '未找到指定客户端' }
+    })
+
+    // 读取 Data Guard 数据守卫配置
+    ipcMain.handle('internal:mcp-data-guard-get', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-data-guard-get')
+      }
+      return { success: true, data: mcpServer.getDataGuardConfig() }
+    })
+
+    // 保存 Data Guard 数据守卫配置
+    ipcMain.handle(
+      'internal:mcp-data-guard-save',
+      async (event, patch: Partial<McpDataGuardConfig>) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-data-guard-save')
+        }
+        try {
+          const data = mcpServer.saveDataGuardConfig(patch)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '保存数据守卫配置失败'
+          }
+        }
+      }
+    )
+
+    // 查询本机 MCP 调用审计日志
+    ipcMain.handle(
+      'internal:mcp-audit-list',
+      async (event, options?: { limit?: number; clientId?: string }) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-audit-list')
+        }
+        return { success: true, data: mcpServer.listAuditLogs(options) }
+      }
+    )
+
+    // 清空本机 MCP 调用审计日志
+    ipcMain.handle('internal:mcp-audit-clear', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-audit-clear')
+      }
+      mcpServer.clearAuditLogs()
+      return { success: true }
+    })
+
+    // 探测本机支持一键接入的 AI 客户端及配置状态
+    ipcMain.handle('internal:mcp-onboarding-detect', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-onboarding-detect')
+      }
+      try {
+        const data = await mcpOnboarding.detect()
+        return { success: true, data }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '探测本机 Agent 失败'
+        }
+      }
+    })
+
+    // 生成指定客户端的 MCP 接入配置预览与原文件哈希
+    ipcMain.handle(
+      'internal:mcp-onboarding-preview',
+      async (event, agentId: McpOnboardingAgentId, plainToken?: string) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-onboarding-preview')
+        }
+        try {
+          const data = await mcpOnboarding.preview(agentId, plainToken)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '生成接入配置预览失败'
+          }
+        }
+      }
+    )
+
+    // 校验原文件哈希后安全备份并写入目标客户端配置
+    ipcMain.handle(
+      'internal:mcp-onboarding-apply',
+      async (
+        event,
+        agentId: McpOnboardingAgentId,
+        plainToken: string,
+        expectedHash: string | null
+      ) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-onboarding-apply')
+        }
+        try {
+          const data = await mcpOnboarding.apply(agentId, plainToken, expectedHash)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '写入配置失败'
+          }
+        }
+      }
+    )
+
+    // 从备份快照回滚目标客户端配置
+    ipcMain.handle(
+      'internal:mcp-onboarding-rollback',
+      async (event, agentId: McpOnboardingAgentId) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-onboarding-rollback')
+        }
+        try {
+          await mcpOnboarding.rollback(agentId)
+          return { success: true }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '回滚配置失败'
+          }
+        }
+      }
+    )
+
+    // 向本机 MCP 服务发起真实连通性探测
+    ipcMain.handle('internal:mcp-onboarding-probe', async (event, plainToken: string) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-onboarding-probe')
+      }
+      try {
+        const data = await mcpOnboarding.probe(plainToken)
+        return { success: true, data }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '连通性探测失败'
+        }
       }
     })
   }

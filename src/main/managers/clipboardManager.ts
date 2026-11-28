@@ -11,6 +11,9 @@ import { getClipboardPath } from '../core/appData/appDataPaths'
 import { hasClipboardFiles, readClipboardFiles, writeClipboardFiles } from '../utils/clipboardFiles'
 import { sleep } from '../utils/common'
 import api from '../api'
+import databaseAPI from '../api/shared/database'
+import { HOST_STORAGE_KEYS } from '../../shared/storageKeys'
+import { shouldMarkClipboardItemPrivate } from '../core/mcp/mcpDataGuard'
 import pluginManager from './pluginManager'
 import ClipboardMonitor, { WindowMonitor, WindowManager } from '../core/native'
 // 剪贴板类型
@@ -49,6 +52,7 @@ interface ClipboardItem {
   resolution?: string // image: 图片分辨率 "width * height"
   preview?: string // 预览文本
   favorite?: boolean
+  private?: boolean // 命中隐私应用黑名单时标记，对外部 MCP 隐藏
 }
 
 export interface ClipboardHistoryQuery {
@@ -352,6 +356,16 @@ class ClipboardManager {
         const item = await this.createHistoryItem(captured, timestamp, hash, !this.paused)
         item.appName = source?.app
         item.bundleId = source?.bundleId
+        // 采集阶段即对密码管理器等隐私应用来源打标，防止后续被外部 MCP 读取。
+        if (
+          shouldMarkClipboardItemPrivate(
+            item.appName,
+            item.bundleId,
+            databaseAPI.dbGet(HOST_STORAGE_KEYS.mcpDataGuard)
+          )
+        ) {
+          item.private = true
+        }
 
         // 暂停时旧插件仍能收到剪贴板变化，但不会生成历史文档或托管图片。
         if (this.paused) {
@@ -751,6 +765,22 @@ class ClipboardManager {
   public async search(keyword: string): Promise<ClipboardItem[]> {
     const result = await this.getHistory(1, 1000, keyword)
     return result.items
+  }
+
+  /**
+   * 按记录 ID 读取单条未过期的剪贴板历史条目。
+   * @param id 剪贴板历史记录 ID。
+   * @returns 匹配的记录条目，不存在或已过期时返回 null。
+   */
+  public async getItemById(id: string): Promise<ClipboardItem | null> {
+    if (!id) return null
+    const now = Date.now()
+    const items = await this.getAllItems()
+    const match = items.find((item) => item.id === id)
+    if (!match || isHistoryExpired(match, now)) {
+      return null
+    }
+    return match
   }
 
   /**

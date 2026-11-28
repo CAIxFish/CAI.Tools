@@ -1159,19 +1159,30 @@ declare global {
             enabled: boolean
             port: number
             apiKey: string
+            bindHost?: '127.0.0.1' | '0.0.0.0'
+            allowLan?: boolean
+            killSwitch?: boolean
+            allowLegacyApiKey?: boolean
           }
           error?: string
         }>
         mcpServerSaveConfig: (config: {
-          enabled: boolean
-          port: number
-          apiKey: string
+          enabled?: boolean
+          port?: number
+          apiKey?: string
+          allowLan?: boolean
+          killSwitch?: boolean
+          allowLegacyApiKey?: boolean
         }) => Promise<{
           success: boolean
           config?: {
             enabled: boolean
             port: number
             apiKey: string
+            bindHost?: '127.0.0.1' | '0.0.0.0'
+            allowLan?: boolean
+            killSwitch?: boolean
+            allowLegacyApiKey?: boolean
           }
           error?: string
         }>
@@ -1185,12 +1196,14 @@ declare global {
           running?: boolean
           error?: string
         }>
-        // 当前已安装插件中声明的 MCP 工具列表
+        // 当前内置与已安装插件中声明的 MCP 工具列表
         mcpServerTools: () => Promise<{
           success: boolean
           data?: Array<{
-            pluginName: string
-            pluginPath: string
+            source?: 'builtin' | 'plugin'
+            riskLevel?: 'R0' | 'R1' | 'R2' | 'R3'
+            pluginName?: string
+            pluginPath?: string
             pluginLogo?: string
             toolName: string
             mcpName: string
@@ -1199,6 +1212,227 @@ declare global {
             outputSchema?: Record<string, unknown>
             enabled: boolean
           }>
+          error?: string
+        }>
+        mcpSetKillSwitch: (enabled: boolean) => Promise<{
+          success: boolean
+          config?: {
+            enabled: boolean
+            port: number
+            apiKey: string
+            bindHost?: '127.0.0.1' | '0.0.0.0'
+            allowLan?: boolean
+            killSwitch?: boolean
+            allowLegacyApiKey?: boolean
+          }
+          error?: string
+        }>
+        mcpClientsList: () => Promise<{
+          success: boolean
+          data?: Array<{
+            clientId: string
+            displayName: string
+            tokenPrefix: string
+            preset: 'observer' | 'developer' | 'custom'
+            enabled: boolean
+            toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            pluginPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            domainAllowlist: string[]
+            createdAt: number
+            lastSeenAt?: number
+          }>
+          error?: string
+        }>
+        mcpClientCreate: (input: {
+          displayName: string
+          preset?: 'observer' | 'developer' | 'custom'
+        }) => Promise<{
+          success: boolean
+          data?: {
+            client: {
+              clientId: string
+              displayName: string
+              tokenPrefix: string
+              preset: 'observer' | 'developer' | 'custom'
+              enabled: boolean
+              toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+              pluginPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+              domainAllowlist: string[]
+              createdAt: number
+              lastSeenAt?: number
+            }
+            plainToken: string
+          }
+          error?: string
+        }>
+        mcpClientUpdate: (
+          clientId: string,
+          patch: {
+            displayName?: string
+            preset?: 'observer' | 'developer' | 'custom'
+            enabled?: boolean
+            toolPolicies?: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            pluginPolicies?: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            domainAllowlist?: string[]
+          }
+        ) => Promise<{
+          success: boolean
+          data?: {
+            clientId: string
+            displayName: string
+            tokenPrefix: string
+            preset: 'observer' | 'developer' | 'custom'
+            enabled: boolean
+            toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            pluginPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            domainAllowlist: string[]
+            createdAt: number
+            lastSeenAt?: number
+          }
+          error?: string
+        }>
+        mcpClientRotateToken: (clientId: string) => Promise<{
+          success: boolean
+          data?: {
+            client: {
+              clientId: string
+              displayName: string
+              tokenPrefix: string
+              preset: 'observer' | 'developer' | 'custom'
+              enabled: boolean
+              toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+              pluginPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+              domainAllowlist: string[]
+              createdAt: number
+              lastSeenAt?: number
+            }
+            plainToken: string
+          }
+          error?: string
+        }>
+        mcpClientDelete: (clientId: string) => Promise<{
+          success: boolean
+          error?: string
+        }>
+        mcpDataGuardGet: () => Promise<{
+          success: boolean
+          data?: {
+            redactSecrets: boolean
+            privacyAppBlacklist: string[]
+            allowFavoriteClipboardSearch: boolean
+            maxTextResponseBytes: number
+            rateLimitPerMinute: number
+            browserDomainAllowlist: string[]
+          }
+          error?: string
+        }>
+        mcpDataGuardSave: (patch: {
+          redactSecrets?: boolean
+          privacyAppBlacklist?: string[]
+          allowFavoriteClipboardSearch?: boolean
+          maxTextResponseBytes?: number
+          rateLimitPerMinute?: number
+          browserDomainAllowlist?: string[]
+        }) => Promise<{
+          success: boolean
+          data?: {
+            redactSecrets: boolean
+            privacyAppBlacklist: string[]
+            allowFavoriteClipboardSearch: boolean
+            maxTextResponseBytes: number
+            rateLimitPerMinute: number
+            browserDomainAllowlist: string[]
+          }
+          error?: string
+        }>
+        mcpAuditList: (options?: { limit?: number; clientId?: string }) => Promise<{
+          success: boolean
+          data?: Array<{
+            id: string
+            timestamp: number
+            clientId: string
+            clientDisplayName: string
+            toolName: string
+            riskLevel: 'R0' | 'R1' | 'R2' | 'R3'
+            decision:
+              | 'allow'
+              | 'approved_once'
+              | 'approved_session'
+              | 'denied'
+              | 'timeout'
+              | 'aborted'
+              | 'rate_limited'
+              | 'kill_switch'
+            redacted: boolean
+            durationMs: number
+            argSummary: string
+          }>
+          error?: string
+        }>
+        mcpAuditClear: () => Promise<{
+          success: boolean
+          error?: string
+        }>
+        mcpOnboardingDetect: () => Promise<{
+          success: boolean
+          data?: Array<{
+            agentId: 'antigravity' | 'codex' | 'trae' | 'qoder'
+            displayName: string
+            installed: boolean
+            configPath: string
+            configFormat: 'json' | 'toml'
+            configured: boolean
+            supportsAutoApply: boolean
+            hasBackup: boolean
+          }>
+          error?: string
+        }>
+        mcpOnboardingPreview: (
+          agentId: 'antigravity' | 'codex' | 'trae' | 'qoder',
+          plainToken?: string
+        ) => Promise<{
+          success: boolean
+          data?: {
+            agentId: 'antigravity' | 'codex' | 'trae' | 'qoder'
+            configPath: string
+            expectedHash: string | null
+            httpSnippet: string
+            stdioSnippet: string
+            mergedConfigPreview: string
+            supportsAutoApply: boolean
+          }
+          error?: string
+        }>
+        mcpOnboardingApply: (
+          agentId: 'antigravity' | 'codex' | 'trae' | 'qoder',
+          plainToken: string,
+          expectedHash: string | null
+        ) => Promise<{
+          success: boolean
+          data?: {
+            agentId: 'antigravity' | 'codex' | 'trae' | 'qoder'
+            configPath: string
+            expectedHash: string | null
+            httpSnippet: string
+            stdioSnippet: string
+            mergedConfigPreview: string
+            supportsAutoApply: boolean
+          }
+          error?: string
+        }>
+        mcpOnboardingRollback: (agentId: 'antigravity' | 'codex' | 'trae' | 'qoder') => Promise<{
+          success: boolean
+          error?: string
+        }>
+        mcpOnboardingProbe: (plainToken: string) => Promise<{
+          success: boolean
+          data?: {
+            ok: boolean
+            latencyMs: number
+            toolCount: number
+            protocolVersion?: string
+            error?: string
+          }
           error?: string
         }>
 

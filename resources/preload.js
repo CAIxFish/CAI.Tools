@@ -1945,8 +1945,55 @@ window.ztools = {
       await electron.ipcRenderer.invoke('internal:mcp-server-regenerate-key'),
     // 查询 MCP 服务运行状态
     mcpServerStatus: async () => await electron.ipcRenderer.invoke('internal:mcp-server-status'),
-    // 获取所有已安装插件中声明的 MCP 工具列表
+    // 获取所有已安装插件及内置桌面声明的 MCP 工具列表
     mcpServerTools: async () => await electron.ipcRenderer.invoke('internal:mcp-server-tools'),
+    // 切换全局紧急熔断开关
+    mcpSetKillSwitch: async (enabled) =>
+      await electron.ipcRenderer.invoke('internal:mcp-set-kill-switch', enabled),
+    // 列出 MCP 客户端档案
+    mcpClientsList: async () => await electron.ipcRenderer.invoke('internal:mcp-clients-list'),
+    // 创建 MCP 客户端并签发一次性 Token
+    mcpClientCreate: async (input) =>
+      await electron.ipcRenderer.invoke('internal:mcp-client-create', input),
+    // 更新 MCP 客户端配置
+    mcpClientUpdate: async (clientId, patch) =>
+      await electron.ipcRenderer.invoke('internal:mcp-client-update', clientId, patch),
+    // 轮换 MCP 客户端 Token
+    mcpClientRotateToken: async (clientId) =>
+      await electron.ipcRenderer.invoke('internal:mcp-client-rotate-token', clientId),
+    // 删除 MCP 客户端
+    mcpClientDelete: async (clientId) =>
+      await electron.ipcRenderer.invoke('internal:mcp-client-delete', clientId),
+    // 读取 Data Guard 数据守卫配置
+    mcpDataGuardGet: async () => await electron.ipcRenderer.invoke('internal:mcp-data-guard-get'),
+    // 保存 Data Guard 数据守卫配置
+    mcpDataGuardSave: async (patch) =>
+      await electron.ipcRenderer.invoke('internal:mcp-data-guard-save', patch),
+    // 查询 MCP 调用审计日志
+    mcpAuditList: async (options) =>
+      await electron.ipcRenderer.invoke('internal:mcp-audit-list', options),
+    // 清空 MCP 调用审计日志
+    mcpAuditClear: async () => await electron.ipcRenderer.invoke('internal:mcp-audit-clear'),
+    // 探测本机支持接入的 AI 客户端
+    mcpOnboardingDetect: async () =>
+      await electron.ipcRenderer.invoke('internal:mcp-onboarding-detect'),
+    // 生成指定客户端的 MCP 接入配置预览
+    mcpOnboardingPreview: async (agentId, plainToken) =>
+      await electron.ipcRenderer.invoke('internal:mcp-onboarding-preview', agentId, plainToken),
+    // 安全备份并写入目标客户端 MCP 配置
+    mcpOnboardingApply: async (agentId, plainToken, expectedHash) =>
+      await electron.ipcRenderer.invoke(
+        'internal:mcp-onboarding-apply',
+        agentId,
+        plainToken,
+        expectedHash
+      ),
+    // 从备份快照撤销写入目标客户端配置
+    mcpOnboardingRollback: async (agentId) =>
+      await electron.ipcRenderer.invoke('internal:mcp-onboarding-rollback', agentId),
+    // 探测本地 MCP 端点连通性
+    mcpOnboardingProbe: async (plainToken) =>
+      await electron.ipcRenderer.invoke('internal:mcp-onboarding-probe', plainToken),
 
     // ==================== 调试日志 API ====================
     logEnable: async () => await electron.ipcRenderer.invoke('internal:log-enable'),

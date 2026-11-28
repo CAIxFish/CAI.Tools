@@ -1,3 +1,12 @@
+# CAI.Tools 3.2.0-preview.10（开发中）
+
+- 桌面 MCP 枢纽（Desktop MCP Hub）：
+  - 安全底座加固：默认仅绑定本机回环 `127.0.0.1:36579`，移除通配跨域头并阻断恶意 `Origin` 与非回环 `Host`；引入多客户端独立 `cai_mcp_` Bearer Token（SHA-256 哈希存储）、全局紧急熔断、60 秒滑动限频、Data Guard 高熵密钥自动脱敏与本机 500 条审计日志，所有凭据与日志严格保留在设备库不入 Git Mirror。
+  - 18 个内置桌面工具：涵盖剪贴板只读/检索/写入（含采集态隐私应用自动打标）、活动窗口上下文与手动框选截图、`string-tools` 确定性处理流、Bergamot 离线翻译、多 Agent 版本与缓存额度态势、桌面通知、窗口激活、桌面确认框、带 SSRF/白名单防护的 ZBrowser 隔离浏览器抓取与结构化交互、插件指令启动及目标窗口校验粘贴。
+  - 独立非抢焦审批浮窗与一键接入向导：支持 FIFO 队列、`30s` `fail-closed` 超时、`R3` 强制单次授权与桌面伙伴自动唤醒联动；内置 `cai-mcp-bridge.mjs`（stdio 桥接），支持 Antigravity、Codex CLI、TRAE（含 Windows `Trae CN`）与 Qoder（`~/.qoder/settings.json`）配置预览、防并发哈希安全写入、快照撤销及连通性自检；设置页新增单客户端逐工具细粒度权限面板。
+
+---
+
 # CAI.Tools 3.2.0-preview.9
 
 - 新增 Antigravity 额度查询：通过官方 `agy` CLI `statusLine` 桥接与 Windows 隐藏 ConPTY 按需无感刷新，支持查看 Gemini / 第三方 5 小时与每周额度、重置倒计时与被动同步，并支持一键移除桥接恢复原配置。

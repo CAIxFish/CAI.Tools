@@ -324,6 +324,9 @@ class PluginToolsAPI {
 
   /**
    * 生成 MCP 对外暴露的工具名，格式为 plugin_tool。
+   * @param pluginName 插件名称。
+   * @param toolName plugin.json 中声明的工具名。
+   * @returns 隔离平台保留前缀后的 MCP 工具名。
    */
   private buildMcpToolName(pluginName: string, toolName: string): string {
     // 先按双下划线分段（开发插件 name 格式 xxx__dev），各段独立替换非法字符，再用 __ 拼回
@@ -334,7 +337,9 @@ class PluginToolsAPI {
         .map((part) => part.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''))
         .join('__')
         .replace(/^_+|_+$/g, '') || 'plugin'
-    return `${safePluginName}_${toolName}`
+    const candidate = `${safePluginName}_${toolName}`
+    // 保留 `cai_` 前缀专供内置桌面工具使用，插件不得抢占该命名空间。
+    return candidate.startsWith('cai_') ? `plugin_${candidate}` : candidate
   }
 }
 
