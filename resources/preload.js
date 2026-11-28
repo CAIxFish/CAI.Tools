@@ -1995,6 +1995,34 @@ window.ztools = {
     mcpOnboardingProbe: async (plainToken) =>
       await electron.ipcRenderer.invoke('internal:mcp-onboarding-probe', plainToken),
 
+    // ==================== 混合处理流 API ====================
+    /**
+     * 获取内置与用户自定义的混合处理流预设列表。
+     * @returns {Promise<{success: boolean, data?: object[], error?: string}>} 预设列表查询结果。
+     */
+    hybridFlowsList: async () => await electron.ipcRenderer.invoke('internal:hybrid-flows-list'),
+    /**
+     * 新增或更新一条自定义混合处理流预设。
+     * @param {object} input 预设名称、描述与步骤数组。
+     * @returns {Promise<{success: boolean, data?: object, error?: string}>} 保存结果。
+     */
+    hybridFlowSave: async (input) =>
+      await electron.ipcRenderer.invoke('internal:hybrid-flow-save', input),
+    /**
+     * 删除指定 ID 的自定义混合处理流预设。
+     * @param {string} id 预设唯一标识。
+     * @returns {Promise<{success: boolean, data?: {deleted: boolean}, error?: string}>} 删除结果。
+     */
+    hybridFlowDelete: async (id) =>
+      await electron.ipcRenderer.invoke('internal:hybrid-flow-delete', id),
+    /**
+     * 试运行指定预设或临时步骤链。
+     * @param {object} params 文本内容及 presetId 或 steps。
+     * @returns {Promise<{success: boolean, data?: object, error?: string}>} 运行结果。
+     */
+    hybridFlowRun: async (params) =>
+      await electron.ipcRenderer.invoke('internal:hybrid-flow-run', params),
+
     // ==================== 调试日志 API ====================
     logEnable: async () => await electron.ipcRenderer.invoke('internal:log-enable'),
     logDisable: async () => await electron.ipcRenderer.invoke('internal:log-disable'),

@@ -17,6 +17,7 @@ import pluginToolsAPI from '../api/plugin/tools'
 import databaseAPI from '../api/shared/database'
 import { manageAgentQuota } from './agentQuota/agentQuota'
 import agentUpdates from './agentUpdates/agentUpdatesMonitor'
+import { hybridFlowService } from './hybridFlow/hybridFlowService'
 import lmdbInstance from './lmdb/lmdbInstance'
 import { registerMvpBuiltinTools, registerV2BuiltinTools } from './mcp/builtinTools'
 import type { McpDesktopWindowInfo, McpRegionCaptureOutput } from './mcp/builtinTools/desktopTools'
@@ -348,7 +349,11 @@ registerMvpBuiltinTools(server, {
     getDataGuardConfig: () => server.getDataGuardConfig()
   },
   flow: {
-    readSavedFlowsDoc: () => lmdbInstance.get('PLUGIN/string-tools/string-flows-v1')
+    readSavedFlowsDoc: () => lmdbInstance.get('PLUGIN/string-tools/string-flows-v1'),
+    hybridFlow: {
+      listPresets: () => hybridFlowService.listPresets(),
+      runPreset: (params, signal) => hybridFlowService.run(params, signal)
+    }
   },
   hub: {
     getTranslationStatus: () => translationManager.getStatus(),

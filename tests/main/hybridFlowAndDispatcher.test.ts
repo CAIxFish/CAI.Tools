@@ -11,6 +11,7 @@ import {
   runHybridFlow,
   type HybridFlowAiCaller
 } from '../../src/main/core/hybridFlow/hybridFlowEngine'
+import { createFlowBuiltinTools } from '../../src/main/core/mcp/builtinTools/flowTools'
 import type { McpKeyValueStore } from '../../src/main/core/mcp/mcpStorageAdapter'
 import { getStorageScopeForKey, isAccountSyncDoc } from '../../src/main/core/storage/storageRouting'
 
@@ -256,5 +257,64 @@ describe('AgentContextDispatcher 与设备级存储路由', () => {
   it('ZTOOLS/hybrid-flows 必须路由到 device 本地库且禁止同步到账户镜像', () => {
     expect(getStorageScopeForKey('ZTOOLS/hybrid-flows')).toBe('device')
     expect(isAccountSyncDoc('ZTOOLS/hybrid-flows')).toBe(false)
+  })
+
+  it('内置 MCP 工具 cai_hybrid_flow_list (R0) 与 cai_hybrid_flow_run (R1) 应按预设安全暴露混合处理流', async () => {
+    const store = new HybridFlowStore(createMemoryStore(), () => 1700000000000)
+    const custom = store.savePreset({
+      name: 'MCP 去重脱敏',
+      description: '去重并脱敏密钥',
+      steps: [
+        { kind: 'deterministic', tool: 'lines', options: { trim: true, unique: true } },
+        { kind: 'redact' }
+      ]
+    })
+
+    const tools = createFlowBuiltinTools({
+      readSavedFlowsDoc: () => null,
+      hybridFlow: {
+        listPresets: () => store.listPresets(),
+        runPreset: async ({ text, presetId }, signal) => {
+          const preset = store.getPreset(presetId)
+          if (!preset) throw new Error('未找到预设')
+          return await runHybridFlow(
+            text,
+            preset.steps,
+            { aiCaller: vi.fn<HybridFlowAiCaller>() },
+            signal
+          )
+        }
+      }
+    })
+
+    const listTool = tools.find((tool) => tool.name === 'cai_hybrid_flow_list')
+    const runTool = tools.find((tool) => tool.name === 'cai_hybrid_flow_run')
+    expect(listTool?.riskLevel).toBe('R0')
+    expect(runTool?.riskLevel).toBe('R1')
+
+    const listed = (await listTool!.handler(
+      {},
+      { clientId: 'c1', clientDisplayName: 'Agent' }
+    )) as {
+      presets: Array<{ id: string; name: string }>
+    }
+    expect(listed.presets.some((item) => item.id === custom.id)).toBe(true)
+
+    const rawSecret = 'sk-proj-mcp1234567890abcdefghijklmnop'
+    const runOut = (await runTool!.handler(
+      { text: `dup\ndup\nkey=${rawSecret}`, presetId: custom.id },
+      { clientId: 'c1', clientDisplayName: 'Agent' }
+    )) as { output: string; redactedAny: boolean; presetName: string }
+
+    expect(runOut.presetName).toBe('MCP 去重脱敏')
+    expect(runOut.redactedAny).toBe(true)
+    expect(runOut.output).toBe('dup\nkey=[REDACTED_SECRET]')
+    expect(runOut.output).not.toContain(rawSecret)
+
+    const missingOut = (await runTool!.handler(
+      { text: 'hello', presetId: 'non-existent' },
+      { clientId: 'c1', clientDisplayName: 'Agent' }
+    )) as { isError?: boolean }
+    expect(missingOut.isError).toBe(true)
   })
 })

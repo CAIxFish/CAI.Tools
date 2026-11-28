@@ -12,6 +12,11 @@ import type { LocalEditionInfo, UpstreamNotice } from '@shared/localEdition'
 import type { AgentAppId, AgentUpdatesSnapshot } from '@shared/agentUpdates'
 import type { AgentQuotaAction, AgentQuotaId, AgentQuotaState } from '@shared/agentQuota'
 import type {
+  HybridFlowPreset,
+  HybridFlowRunResult,
+  HybridFlowStep
+} from '@shared/hybridFlow/hybridFlowTypes'
+import type {
   AiProviderInput,
   AiProviderMutationResult,
   AiProviderStore,
@@ -1433,6 +1438,37 @@ declare global {
             protocolVersion?: string
             error?: string
           }
+          error?: string
+        }>
+
+        // 混合处理流管理
+        hybridFlowsList: () => Promise<{
+          success: boolean
+          data?: HybridFlowPreset[]
+          error?: string
+        }>
+        hybridFlowSave: (input: {
+          id?: string
+          name: string
+          description?: string
+          steps: HybridFlowStep[]
+        }) => Promise<{
+          success: boolean
+          data?: HybridFlowPreset
+          error?: string
+        }>
+        hybridFlowDelete: (id: string) => Promise<{
+          success: boolean
+          data?: { deleted: boolean }
+          error?: string
+        }>
+        hybridFlowRun: (params: {
+          text: string
+          presetId?: string
+          steps?: HybridFlowStep[]
+        }) => Promise<{
+          success: boolean
+          data?: HybridFlowRunResult
           error?: string
         }>
 

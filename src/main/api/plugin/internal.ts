@@ -44,6 +44,8 @@ import type {
 } from '../../../shared/mcp/mcpTypes'
 import agentUpdates from '../../core/agentUpdates/agentUpdatesMonitor'
 import { manageAgentQuota } from '../../core/agentQuota/agentQuota'
+import { hybridFlowService } from '../../core/hybridFlow/hybridFlowService'
+import type { HybridFlowStep } from '../../../shared/hybridFlow/hybridFlowTypes'
 
 /**
  * 权限错误类
@@ -2276,6 +2278,90 @@ export class InternalPluginAPI {
         }
       }
     })
+
+    // 列出本机内置与用户自定义混合处理流预设
+    ipcMain.handle('internal:hybrid-flows-list', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:hybrid-flows-list')
+      }
+      try {
+        return { success: true, data: hybridFlowService.listPresets() }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '读取混合处理流列表失败'
+        }
+      }
+    })
+
+    // 新增或更新用户自定义混合处理流预设
+    ipcMain.handle(
+      'internal:hybrid-flow-save',
+      async (
+        event,
+        input: {
+          id?: string
+          name: string
+          description?: string
+          steps: HybridFlowStep[]
+        }
+      ) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:hybrid-flow-save')
+        }
+        try {
+          const data = hybridFlowService.savePreset(input)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '保存混合处理流失败'
+          }
+        }
+      }
+    )
+
+    // 删除用户自定义混合处理流预设
+    ipcMain.handle('internal:hybrid-flow-delete', async (event, id: string) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:hybrid-flow-delete')
+      }
+      try {
+        const deleted = hybridFlowService.deletePreset(id)
+        return { success: true, data: { deleted } }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '删除混合处理流失败'
+        }
+      }
+    })
+
+    // 在设置页试运行混合处理流（支持预设 ID 或草稿步骤链）
+    ipcMain.handle(
+      'internal:hybrid-flow-run',
+      async (
+        event,
+        params: {
+          text: string
+          presetId?: string
+          steps?: HybridFlowStep[]
+        }
+      ) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:hybrid-flow-run')
+        }
+        try {
+          const data = await hybridFlowService.run(params)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '试运行混合处理流失败'
+          }
+        }
+      }
+    )
   }
 }
 

@@ -108,6 +108,17 @@ const homeRoutes: MenuRouterItemType[] = [
     }
   },
   {
+    path: '/hybridFlows',
+    name: 'HybridFlows',
+    component: () => import('@/views/HybridFlowsSetting/HybridFlowsSetting.vue'),
+    meta: {
+      menu: {
+        label: '混合处理流',
+        icon: 'i-z-brain'
+      }
+    }
+  },
+  {
     path: '/data',
     name: 'Data',
     component: () => import('@/views/DataSetting/DataSetting.vue'),
