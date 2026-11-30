@@ -28,6 +28,20 @@ export interface BuiltinToolExecutionContext {
   signal?: AbortSignal
 }
 
+export interface PreparedBuiltinTool {
+  summary: string
+  sessionScope: string
+  validate: () => void
+  execute: (
+    signal: AbortSignal,
+    maxResponseBytes: number
+  ) => Promise<{
+    value: unknown
+    redacted: boolean
+    rowCount?: number
+  }>
+}
+
 /**
  * 内置 MCP 工具注册定义。
  */
@@ -39,7 +53,18 @@ export interface BuiltinMcpToolDefinition {
   annotations?: McpToolAnnotations
   riskLevel: McpRiskLevel
   enabled?: boolean
-  handler: (args: Record<string, unknown>, context: BuiltinToolExecutionContext) => Promise<unknown>
+  defaultDisabled?: boolean
+  disallowLegacyShared?: boolean
+  disallowRawSecretOnce?: boolean
+  handler?: (
+    args: Record<string, unknown>,
+    context: BuiltinToolExecutionContext
+  ) => Promise<unknown>
+  isVisible?: (clientId: string) => boolean
+  prepare?: (
+    args: Record<string, unknown>,
+    context: BuiltinToolExecutionContext
+  ) => PreparedBuiltinTool
 }
 
 const VALID_MCP_NAME_RE = /^[a-z0-9_]{1,64}$/
@@ -92,7 +117,10 @@ export class McpToolRegistry {
         outputSchema: builtin.outputSchema,
         annotations: builtin.annotations,
         riskLevel: builtin.riskLevel,
-        enabled: builtin.enabled ?? true
+        enabled: builtin.enabled ?? true,
+        ...(builtin.defaultDisabled ? { defaultDisabled: true } : {}),
+        ...(builtin.disallowLegacyShared ? { disallowLegacyShared: true } : {}),
+        ...(builtin.disallowRawSecretOnce ? { disallowRawSecretOnce: true } : {})
       })
     }
 

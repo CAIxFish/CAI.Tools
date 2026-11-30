@@ -34,6 +34,11 @@ export type AdapterInput = AiChatProtocolInput
 /** 流式增量回调携带的字段，缺省表示本轮该字段无增量。 */
 export type AdapterDelta = AiChatProtocolDelta
 
+interface AiAdapterTransportOptions {
+  fetch?: typeof fetch
+  logLevel?: 'off'
+}
+
 /** 三种接口格式的统一调用契约。 */
 export interface AiProtocolAdapter {
   /**
@@ -61,16 +66,23 @@ export interface AiProtocolAdapter {
  * 按供应商配置的接口格式选择对应适配器。
  * @param provider 已解析的供应商连接配置
  * @param timeout 请求超时毫秒数；缺省时使用 SDK 默认值
+ * @param transport 可选的受控请求实现及日志设置
  * @returns 该供应商的接口适配器
+ * @throws 供应商协议无效时抛出错误
  */
-export function createAdapter(provider: AiProvider, timeout?: number): AiProtocolAdapter {
+export function createAdapter(
+  provider: AiProvider,
+  timeout?: number,
+  transport?: AiAdapterTransportOptions
+): AiProtocolAdapter {
+  // 相同的传输约束必须覆盖三种供应商协议。
   switch (provider.apiFormat) {
     case 'openai-chat':
-      return new OpenAiChatAdapter(provider, createOpenAiClient(provider, timeout))
+      return new OpenAiChatAdapter(provider, createOpenAiClient(provider, timeout, transport))
     case 'openai-responses':
-      return new OpenAiResponsesAdapter(provider, createOpenAiClient(provider, timeout))
+      return new OpenAiResponsesAdapter(provider, createOpenAiClient(provider, timeout, transport))
     case 'anthropic-messages':
-      return new AnthropicMessagesAdapter(provider)
+      return new AnthropicMessagesAdapter(provider, transport?.fetch)
     default:
       // 理论上不会到达，防御未知格式以避免静默失败。
       throw new Error(`不支持的接口格式: ${String(provider.apiFormat)}`)
@@ -81,14 +93,20 @@ export function createAdapter(provider: AiProvider, timeout?: number): AiProtoco
  * 使用供应商凭据创建 OpenAI 兼容客户端，供 Chat 与 Responses 适配器复用。
  * @param provider 供应商连接配置
  * @param timeout 请求超时毫秒数；缺省时使用 SDK 默认值
+ * @param transport 可选的受控请求实现及日志设置
  * @returns OpenAI SDK 客户端
  */
-function createOpenAiClient(provider: AiProvider, timeout?: number): OpenAI {
+function createOpenAiClient(
+  provider: AiProvider,
+  timeout?: number,
+  transport?: AiAdapterTransportOptions
+): OpenAI {
   return new OpenAI({
     apiKey: provider.apiKey,
     baseURL: provider.apiUrl,
     maxRetries: 0,
-    ...(timeout === undefined ? {} : { timeout })
+    ...(timeout === undefined ? {} : { timeout }),
+    ...transport
   })
 }
 
@@ -712,7 +730,16 @@ class OpenAiResponsesAdapter implements AiProtocolAdapter {
  * Anthropic Messages API 适配器，使用原生 fetch 以避免新增依赖并兼容自定义中转地址。
  */
 class AnthropicMessagesAdapter implements AiProtocolAdapter {
-  constructor(private readonly provider: AiProvider) {}
+  /**
+   * 保存 Anthropic 请求所需的提供商配置及传输约束。
+   * @param provider 本机供应商配置
+   * @param fetchRequest 可选的受控请求实现
+   * @returns 无返回值
+   */
+  constructor(
+    private readonly provider: AiProvider,
+    private readonly fetchRequest?: typeof fetch
+  ) {}
 
   /**
    * 通过 Anthropic Messages 执行非流式单轮请求。
@@ -804,7 +831,8 @@ class AnthropicMessagesAdapter implements AiProtocolAdapter {
    */
   private async request(body: Record<string, unknown>, signal: AbortSignal): Promise<Response> {
     const endpoint = buildAnthropicEndpoint(this.provider.apiUrl)
-    const response = await fetch(endpoint, {
+    // 请求可以由宿主限制至用户确认的目的地。
+    const response = await (this.fetchRequest ?? fetch)(endpoint, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',

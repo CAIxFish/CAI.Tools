@@ -241,6 +241,7 @@ describe('local plugin AI capability boundary', () => {
       require: (specifier: string) => {
         if (specifier.includes('windowsContextMenu'))
           return { registerWindowsContextMenuIPC: registerContextMenus }
+        if (specifier === './mcpDatabaseSettings') return { registerMcpDatabaseSettings: vi.fn() }
         if (specifier === 'electron') return { ipcMain: mocks }
         if (specifier.includes('floatingBallManager'))
           return { default: { setSettingsAuthorizer: vi.fn() } }

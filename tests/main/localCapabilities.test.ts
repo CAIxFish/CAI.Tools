@@ -234,6 +234,16 @@ describe('local capability compatibility boundary', () => {
     const exports: Record<string, any> = {}
     const imported: string[] = []
     const registerContextMenus = vi.fn()
+    const registerMcpDatabaseSettings =
+      vi.fn<
+        (
+          service: unknown,
+          authorize: (event: {
+            sender: { name: string; trusted: boolean; mainFrame: object }
+            senderFrame: object
+          }) => void
+        ) => void
+      >()
     const manageAgentQuota = vi.fn(async () => ({ status: 'idle', reading: null }))
     // 对外围服务使用惰性替身，只执行实际 IPC 注册与权限逻辑。
     vm.runInNewContext(compiled, {
@@ -242,6 +252,7 @@ describe('local capability compatibility boundary', () => {
         imported.push(specifier)
         if (specifier.includes('windowsContextMenu'))
           return { registerWindowsContextMenuIPC: registerContextMenus }
+        if (specifier === './mcpDatabaseSettings') return { registerMcpDatabaseSettings }
         if (specifier === '../../core/agentQuota/agentQuota') return { manageAgentQuota }
         if (specifier === 'electron') return { ipcMain: ipc }
         if (specifier.includes('localEdition')) return { unavailableOfficialCapability }
@@ -263,6 +274,21 @@ describe('local capability compatibility boundary', () => {
     // 额度会话只能由设置页顶层读取或操作。
     const quota = handler('handle', 'internal:agent-quota')
     const setting = { name: 'setting', trusted: true, mainFrame: {} }
+    const authorizeDb = registerMcpDatabaseSettings.mock.calls[0][1]
+    expect(() => authorizeDb({ sender: setting, senderFrame: {} })).toThrow('internal:mcp-db')
+    expect(() =>
+      authorizeDb({
+        sender: { ...setting, name: 'system' },
+        senderFrame: setting.mainFrame
+      })
+    ).toThrow('internal:mcp-db')
+    expect(() =>
+      authorizeDb({
+        sender: { ...setting, trusted: false },
+        senderFrame: setting.mainFrame
+      })
+    ).toThrow('internal:mcp-db')
+    expect(() => authorizeDb({ sender: setting, senderFrame: setting.mainFrame })).not.toThrow()
     expect(() => quota({ sender: setting, senderFrame: {} }, 'qoder', 'inspect')).toThrow(
       'agent-quota'
     )
@@ -342,7 +368,7 @@ describe('local capability compatibility boundary', () => {
     )
   })
 
-  // 全图需要逐文件编译以过滤类型导入，Windows 实测约 6–8 秒；只为该扫描设置独立上限。
+  // 全图逐文件编译以过滤类型导入，Windows 并行构建验收实测约 30 秒。
   it('cannot instantiate heartbeat, sync, user/payment or original updater modules from startup imports', () => {
     const reachable = reachableModules('src/main/index.ts')
     for (const deletedLegacyFile of [
@@ -368,5 +394,6 @@ describe('local capability compatibility boundary', () => {
     // 本机 HTTP/MCP 继续沿用现有启停配置，不在本地版启动修改中移除。
     expect(reachable.has(path.resolve('src/main/core/httpServer.ts'))).toBe(true)
     expect(reachable.has(path.resolve('src/main/core/mcpServer.ts'))).toBe(true)
-  }, 20_000)
+    expect(reachable.has(path.resolve('src/main/api/plugin/mcpDatabaseSettings.ts'))).toBe(true)
+  }, 60_000)
 })

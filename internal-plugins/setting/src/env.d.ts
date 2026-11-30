@@ -2,6 +2,7 @@
 /// <reference types="@ztools-center/ztools-api-types" />
 
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
+import type { DbSettingsApi } from '@shared/mcp/mcpDbSettingsTypes'
 import type { DesktopPetConfig, PetSnapshot } from '@shared/desktopPetTypes'
 import type {
   CompanionConfigurationSnapshot,
@@ -1158,6 +1159,7 @@ declare global {
           error?: string
         }>
         // MCP 服务配置与状态管理
+        mcpDb: DbSettingsApi
         mcpServerGetConfig: () => Promise<{
           success: boolean
           config?: {
@@ -1368,9 +1370,11 @@ declare global {
               | 'aborted'
               | 'rate_limited'
               | 'kill_switch'
+              | 'failed'
             redacted: boolean
             durationMs: number
             argSummary: string
+            rowCount?: number
           }>
           error?: string
         }>

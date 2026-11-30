@@ -73,6 +73,12 @@ export function buildToolHumanSummary(
   }
 
   switch (tool.mcpName) {
+    case 'cai_db_list_sources':
+      return { humanSummary: `${clientDisplayName} 请求列出已授权的数据库`, warnings }
+    case 'cai_db_describe_schema':
+      return { humanSummary: `${clientDisplayName} 请求查看已授权的数据库结构`, warnings }
+    case 'cai_db_query':
+      return { humanSummary: `${clientDisplayName} 请求执行只读数据库查询`, warnings }
     case 'cai_clipboard_get_latest': {
       const includeImage = args.includeImageData === true ? '（含图片数据）' : ''
       return {
@@ -218,6 +224,7 @@ export class McpApprovalCoordinator {
     tool: McpToolDescriptor
     args: Record<string, unknown>
     signal: AbortSignal
+    safePreview?: string
   }): Promise<{ outcome: McpApprovalOutcome; allowRawSecretOnce?: boolean }> {
     const { client, tool, args, signal } = params
     if (signal.aborted) {
@@ -233,7 +240,8 @@ export class McpApprovalCoordinator {
       toolName: tool.mcpName,
       riskLevel: tool.riskLevel,
       humanSummary,
-      sanitizedArgsPreview: summarizeArgs(args),
+      sanitizedArgsPreview: params.safePreview ?? summarizeArgs(args),
+      ...(tool.disallowRawSecretOnce ? { disallowRawSecretOnce: true } : {}),
       warnings,
       // R3 高危操作严禁在审批卡片提供“15 分钟内允许”选项。
       allowSessionGrant: tool.riskLevel !== 'R3',
@@ -289,7 +297,8 @@ export class McpApprovalCoordinator {
 
     this.finishActiveEntry(entry, {
       outcome: finalOutcome,
-      allowRawSecretOnce: resolution.allowRawSecretOnce === true
+      allowRawSecretOnce:
+        !entry.request.disallowRawSecretOnce && resolution.allowRawSecretOnce === true
     })
     return true
   }

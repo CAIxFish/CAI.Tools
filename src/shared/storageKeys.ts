@@ -33,6 +33,9 @@ export const HOST_STORAGE_KEYS = {
   mcpClients: 'mcp-clients',
   mcpDataGuard: 'mcp-data-guard',
   mcpAuditLog: 'mcp-audit-log',
+  mcpDbSources: 'mcp-db-sources',
+  mcpDbCredentials: 'mcp-db-credentials',
+  mcpDbRecentBlocks: 'mcp-db-recent-blocks',
   hybridFlows: 'hybrid-flows'
 } as const
 

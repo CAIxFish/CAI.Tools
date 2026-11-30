@@ -78,10 +78,12 @@ export class McpPolicyEngine {
     client: McpClientProfile,
     tool: McpToolDescriptor
   ): McpPermissionDecision {
+    if (tool.disallowLegacyShared && client.clientId === 'legacy-shared') return 'deny'
     const toolOverride = client.toolPolicies?.[tool.mcpName]
     if (toolOverride) {
       return coerceDecisionForRisk(tool.riskLevel, toolOverride)
     }
+    if (tool.defaultDisabled) return 'deny'
 
     if (tool.source === 'plugin') {
       const pluginKey = tool.pluginPath || tool.pluginName
@@ -115,6 +117,7 @@ export class McpPolicyEngine {
     killSwitch: boolean
     client: McpClientProfile
     tool: McpToolDescriptor
+    sessionToolName?: string
   }): McpPolicyEvaluation {
     const { killSwitch, client, tool } = params
     if (killSwitch) {
@@ -131,7 +134,10 @@ export class McpPolicyEngine {
     if (decision === 'allow') {
       return { verdict: 'allow', decision, viaSessionGrant: false }
     }
-    if (decision === 'ask_once' && this.hasValidSessionGrant(client.clientId, tool.mcpName)) {
+    if (
+      decision === 'ask_once' &&
+      this.hasValidSessionGrant(client.clientId, params.sessionToolName ?? tool.mcpName)
+    ) {
       return { verdict: 'allow', decision, viaSessionGrant: true }
     }
 
@@ -148,6 +154,9 @@ export class McpPolicyEngine {
   public grantSession(clientId: string, toolName: string, riskLevel: McpRiskLevel): boolean {
     // 防御式校验：即使调用方误传 R3，也绝不缓存会话级放行。
     if (riskLevel === 'R3') return false
+    for (const [key, expiresAt] of this.sessionGrants) {
+      if (expiresAt <= this.now()) this.sessionGrants.delete(key)
+    }
     this.sessionGrants.set(
       this.buildGrantKey(clientId, toolName),
       this.now() + SESSION_GRANT_TTL_MS

@@ -117,6 +117,7 @@ export type McpAuditDecision =
   | 'aborted'
   | 'rate_limited'
   | 'kill_switch'
+  | 'failed'
 
 /**
  * MCP 调用审计日志记录（仅保存脱敏后的摘要）。
@@ -132,6 +133,7 @@ export interface McpAuditRecord {
   redacted: boolean
   durationMs: number
   argSummary: string
+  rowCount?: number
 }
 
 /**
@@ -150,6 +152,9 @@ export interface McpToolDescriptor {
   annotations?: McpToolAnnotations
   riskLevel: McpRiskLevel
   enabled: boolean
+  defaultDisabled?: boolean
+  disallowLegacyShared?: boolean
+  disallowRawSecretOnce?: boolean
 }
 
 /**
@@ -175,6 +180,7 @@ export interface McpApprovalRequest {
   sanitizedArgsPreview: string
   warnings: string[]
   allowSessionGrant: boolean
+  disallowRawSecretOnce?: boolean
   createdAt: number
   expiresAt: number
 }

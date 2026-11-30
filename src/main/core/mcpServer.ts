@@ -19,7 +19,15 @@ import { manageAgentQuota } from './agentQuota/agentQuota'
 import agentUpdates from './agentUpdates/agentUpdatesMonitor'
 import { hybridFlowService } from './hybridFlow/hybridFlowService'
 import lmdbInstance from './lmdb/lmdbInstance'
-import { registerMvpBuiltinTools, registerV2BuiltinTools } from './mcp/builtinTools'
+import {
+  registerDatabaseBuiltinTools,
+  registerMvpBuiltinTools,
+  registerV2BuiltinTools
+} from './mcp/builtinTools'
+import { DbCredentialStore } from './mcp/db/dbCredentialStore'
+import { DbSourceStore } from './mcp/db/dbSourceStore'
+import { DbQueryExecutor } from './mcp/db/dbQueryExecutor'
+import { DbSettingsService } from './mcp/db/dbSettingsService'
 import type { McpDesktopWindowInfo, McpRegionCaptureOutput } from './mcp/builtinTools/desktopTools'
 import { McpAgentOnboarding } from './mcp/mcpAgentOnboarding'
 import { McpApprovalCoordinator } from './mcp/mcpApprovalCoordinator'
@@ -63,12 +71,49 @@ const defaultDatabaseStore: McpKeyValueStore = {
 
 export { McpHttpServer as McpServer, type McpServerDependencies }
 
+const dbStore: McpKeyValueStore = {
+  get: defaultDatabaseStore.get,
+  /**
+   * 持久化数据库设置，写入失败交由调用方回滚。
+   * @param key 设备存储键。
+   * @param value 要保存的数据。
+   * @returns 无返回值。
+   * @throws 存储拒绝或写入失败时抛错。
+   */
+  put(key, value) {
+    if (!databaseAPI.dbPut(key, value)?.ok) throw new Error('数据库设置写入失败')
+  }
+}
+const dbCredentials = new DbCredentialStore(dbStore)
+const dbSources = new DbSourceStore(dbStore, dbCredentials)
+const dbExecutor = new DbQueryExecutor(dbSources, dbCredentials)
 const server = new McpHttpServer({
   store: defaultDatabaseStore,
   pluginTools: pluginToolsAPI,
   getAppVersion: () => app.getVersion(),
-  powerMonitor
+  powerMonitor,
+  /**
+   * 停服和熔断时先撤销查询，再异步回收连接。
+   * @returns 无返回值。
+   */
+  onStopProtectedTools: () => {
+    void dbExecutor.close()
+  },
+  /**
+   * 全局禁用或删除客户端时移除其数据库授权。
+   * @param clientId 被吊销的客户端。
+   * @returns 无返回值。
+   */
+  onClientRevoked: (clientId) => dbSources.revokeClientAcrossAllSources(clientId)
 })
+registerDatabaseBuiltinTools(server, dbSources, dbExecutor)
+export const mcpDatabaseSettings = new DbSettingsService(
+  dbSources,
+  dbCredentials,
+  dbExecutor,
+  () => server.listClients(),
+  () => server.getDataGuardConfig().maxTextResponseBytes
+)
 
 let approvalWindow: McpApprovalWindow | null = null
 const approvalCoordinator = new McpApprovalCoordinator({
@@ -113,6 +158,7 @@ server.setApprovalHandler(
 )
 
 app.once('will-quit', () => {
+  void dbExecutor.close()
   approvalCoordinator.destroy()
 })
 

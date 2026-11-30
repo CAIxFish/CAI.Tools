@@ -38,7 +38,8 @@ export class McpAuditLogger {
       decision: entry.decision,
       redacted: entry.redacted,
       durationMs: Math.max(0, Math.round(entry.durationMs)),
-      argSummary: entry.argSummary
+      argSummary: entry.argSummary,
+      ...(entry.rowCount !== undefined ? { rowCount: entry.rowCount } : {})
     }
 
     const existing = this.readAll()

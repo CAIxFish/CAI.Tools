@@ -8,7 +8,8 @@ import clipboardManager from '../../managers/clipboardManager.js'
 import detachedWindowManager from '../../core/detachedWindowManager.js'
 import floatingBallManager from '../../core/floatingBallManager.js'
 import httpServer from '../../core/httpServer.js'
-import mcpServer, { mcpOnboarding } from '../../core/mcpServer.js'
+import mcpServer, { mcpDatabaseSettings, mcpOnboarding } from '../../core/mcpServer.js'
+import { registerMcpDatabaseSettings } from './mcpDatabaseSettings'
 import superPanelManager from '../../core/superPanelManager.js'
 import translationManager from '../../core/translationManager.js'
 import { localNeuralVoiceManager } from '../../core/voice/voiceProviderRegistry'
@@ -1961,6 +1962,27 @@ export class InternalPluginAPI {
       }
       return { success: true, running: httpServer.isRunning() }
     })
+
+    // 数据库凭据和权限配置固定在设置插件顶层。
+    registerMcpDatabaseSettings(
+      mcpDatabaseSettings,
+      /**
+       * 核验数据库设置来可信 setting 顶层页面。
+       * @param event 当前 IPC 调用。
+       * @returns 无返回值。
+       * @throws 未通过身份或 frame 检查时拒绝。
+       */
+      (event) => {
+        const plugin = this.pluginManager?.getPluginInfoByWebContents(event.sender)
+        if (
+          plugin?.name !== 'setting' ||
+          !plugin.canUseInternalApi ||
+          event.senderFrame !== event.sender.mainFrame
+        ) {
+          throw new PermissionDeniedError('internal:mcp-db')
+        }
+      }
+    )
 
     // ==================== MCP 服务 API ====================
     ipcMain.handle('internal:mcp-server-get-config', async (event) => {

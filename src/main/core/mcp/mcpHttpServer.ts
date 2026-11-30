@@ -14,6 +14,7 @@ import type {
 } from '../../../shared/mcp/mcpTypes'
 import { McpAuditLogger } from './mcpAuditLogger'
 import { constantTimeEqual, McpClientStore } from './mcpClientStore'
+import { DbSqlGuardError } from './db/dbSqlGuard'
 import { McpDataGuardStore, sanitizeToolOutput, summarizeArgs } from './mcpDataGuard'
 import { McpPolicyEngine, McpRateLimiter } from './mcpPolicyEngine'
 import { generateLegacyMcpApiKey, McpServerConfigStore } from './mcpServerConfigStore'
@@ -78,6 +79,7 @@ export type McpApprovalHandler = (params: {
   tool: McpToolDescriptor
   args: Record<string, unknown>
   signal: AbortSignal
+  safePreview?: string
 }) => Promise<{
   outcome: 'approved_once' | 'approved_session' | 'denied' | 'timeout' | 'aborted'
   allowRawSecretOnce?: boolean
@@ -113,6 +115,8 @@ export interface McpServerDependencies {
   powerMonitor?: McpPowerMonitorLike | null
   now?: () => number
   approvalHandler?: McpApprovalHandler | null
+  onStopProtectedTools?: () => void
+  onClientRevoked?: (clientId: string) => void
 }
 
 /**
@@ -134,6 +138,7 @@ class McpProtocolError extends Error {
  */
 export class McpHttpServer {
   private server: Server | null = null
+  private readonly protectedCalls = new Map<AbortController, string>()
   private config: McpServerConfig
   private readonly configStore: McpServerConfigStore
   private readonly clientStore: McpClientStore
@@ -161,7 +166,7 @@ export class McpHttpServer {
    * 构造 Desktop MCP Hub 服务实例。
    * @param deps 注入的存储、插件工具桥接及系统监听依赖。
    */
-  constructor(deps: McpServerDependencies) {
+  constructor(private readonly deps: McpServerDependencies) {
     this.now = deps.now ?? (() => Date.now())
     this.configStore = new McpServerConfigStore(deps.store)
     this.clientStore = new McpClientStore(deps.store, this.now)
@@ -211,6 +216,8 @@ export class McpHttpServer {
     this.config = this.configStore.save(config, this.clientStore.hasAnyClient())
     if (!this.config.enabled || this.config.killSwitch) {
       this.policyEngine.clearAllSessionGrants()
+      this.approvalCancelHandler?.()
+      this.cancelProtectedCalls()
     }
     return { ...this.config }
   }
@@ -245,6 +252,7 @@ export class McpHttpServer {
   public setKillSwitch(enabled: boolean): McpServerConfig {
     this.config = this.configStore.save({ killSwitch: enabled }, this.clientStore.hasAnyClient())
     if (enabled) {
+      this.cancelProtectedCalls()
       this.policyEngine.clearAllSessionGrants()
       this.approvalCancelHandler?.()
     }
@@ -284,7 +292,9 @@ export class McpHttpServer {
       (!updated.enabled || patch.preset !== undefined || patch.toolPolicies !== undefined)
     ) {
       this.policyEngine.clearClientSessionGrants(clientId)
+      this.cancelProtectedCalls(clientId)
     }
+    if (updated && !updated.enabled) this.deps.onClientRevoked?.(clientId)
     return updated
   }
 
@@ -297,6 +307,7 @@ export class McpHttpServer {
     const rotated = this.clientStore.rotateToken(clientId)
     if (rotated) {
       this.policyEngine.clearClientSessionGrants(clientId)
+      this.cancelProtectedCalls(clientId)
     }
     return rotated
   }
@@ -310,6 +321,8 @@ export class McpHttpServer {
     const deleted = this.clientStore.deleteClient(clientId)
     if (deleted) {
       this.policyEngine.clearClientSessionGrants(clientId)
+      this.cancelProtectedCalls(clientId)
+      this.deps.onClientRevoked?.(clientId)
     }
     return deleted
   }
@@ -492,6 +505,7 @@ export class McpHttpServer {
    * @returns 无返回值。
    */
   public stop(): void {
+    this.cancelProtectedCalls()
     this.policyEngine.clearAllSessionGrants()
     this.approvalCancelHandler?.()
     this.rateLimiter.reset()
@@ -828,8 +842,10 @@ export class McpHttpServer {
         if (this.config.killSwitch) {
           throw new McpProtocolError(-32003, 'MCP 服务已启用紧急熔断')
         }
-        const visibleTools = this.listAllTools().filter((tool) =>
-          this.policyEngine.isToolVisible(client, tool)
+        const visibleTools = this.listAllTools().filter(
+          (tool) =>
+            this.policyEngine.isToolVisible(client, tool) &&
+            (this.toolRegistry.getBuiltinTool(tool.mcpName)?.isVisible?.(client.clientId) ?? true)
         )
         return {
           tools: visibleTools.map((tool) => ({
@@ -874,38 +890,41 @@ export class McpHttpServer {
       params?.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
         ? (params.arguments as Record<string, unknown>)
         : {}
-    const argSummary = summarizeArgs(args)
-
     const pluginEntries = this.pluginTools.getAllDeclaredToolEntries({ includeDisabled: false })
     const tool = this.toolRegistry.findTool(toolName, pluginEntries)
-
-    if (this.config.killSwitch) {
+    const prepare = this.toolRegistry.getBuiltinTool(toolName)?.prepare
+    // 受保护工具在预检成功前使用固定摘要，连限流或熔断也不扫描原参数。
+    let argSummary = prepare ? '数据库工具调用' : summarizeArgs(args)
+    /**
+     * 记录本次调用的最终结论及实际交付信息。
+     * @param decision 审计结论。
+     * @param redacted 是否发生脱敏。
+     * @param rowCount 实际交付查询行数。
+     * @returns 无返回值。
+     */
+    const audit = (decision: McpAuditDecision, redacted = false, rowCount?: number): void => {
       this.auditLogger.record({
         clientId: client.clientId,
         clientDisplayName: client.displayName,
         toolName,
         riskLevel: tool?.riskLevel ?? 'R2',
-        decision: 'kill_switch',
-        redacted: false,
-        durationMs: this.now() - startTime,
-        argSummary
+        decision,
+        argSummary,
+        redacted,
+        rowCount,
+        durationMs: this.now() - startTime
       })
+    }
+
+    if (this.config.killSwitch) {
+      audit('kill_switch')
       throw new McpProtocolError(-32003, 'MCP 服务已启用紧急熔断')
     }
 
     const dataGuardConfig = this.dataGuardStore.load()
     const rate = this.rateLimiter.consume(client.clientId, dataGuardConfig.rateLimitPerMinute)
     if (!rate.allowed) {
-      this.auditLogger.record({
-        clientId: client.clientId,
-        clientDisplayName: client.displayName,
-        toolName,
-        riskLevel: tool?.riskLevel ?? 'R2',
-        decision: 'rate_limited',
-        redacted: false,
-        durationMs: this.now() - startTime,
-        argSummary
-      })
+      audit('rate_limited')
       throw new McpProtocolError(-32004, '请求频率超出限制', { retryAfterMs: rate.retryAfterMs })
     }
 
@@ -913,93 +932,135 @@ export class McpHttpServer {
       throw new McpProtocolError(-32602, `未找到工具: ${toolName}`)
     }
 
-    const evaluation = this.policyEngine.evaluateCall({
-      killSwitch: this.config.killSwitch,
-      client,
-      tool
-    })
+    if (!this.policyEngine.isToolVisible(client, tool)) {
+      audit('denied')
+      return this.buildToolErrorResult(`Permission denied for tool "${toolName}"`)
+    }
 
-    if (evaluation.verdict === 'deny') {
-      this.auditLogger.record({
+    const controller = prepare ? new AbortController() : undefined
+    if (controller) this.protectedCalls.set(controller, client.clientId)
+    const callSignal = controller ? AbortSignal.any([controller.signal, signal]) : signal
+
+    try {
+      // 预检先于审批，审批阶段只接收由工具从已授权对象生成的摘要。
+      const prepared = prepare?.(args, {
         clientId: client.clientId,
         clientDisplayName: client.displayName,
-        toolName: tool.mcpName,
-        riskLevel: tool.riskLevel,
-        decision: 'denied',
-        redacted: false,
-        durationMs: this.now() - startTime,
-        argSummary
+        signal: callSignal
       })
-      return this.buildToolErrorResult(`Permission denied for tool "${tool.mcpName}"`)
-    }
+      if (prepared) argSummary = prepared.summary
+      const sessionToolName = prepared ? `${toolName}:${prepared.sessionScope}` : toolName
+      const decision = this.policyEngine.resolveEffectiveDecision(client, tool)
+      const evaluation = this.policyEngine.evaluateCall({
+        killSwitch: this.config.killSwitch,
+        client,
+        tool,
+        sessionToolName
+      })
+      let auditDecision: McpAuditDecision = evaluation.viaSessionGrant
+        ? 'approved_session'
+        : 'allow'
+      let allowRawSecretOnce = false
+      let grantSession = false
 
-    let auditDecision: McpAuditDecision = evaluation.viaSessionGrant ? 'approved_session' : 'allow'
-    let allowRawSecretOnce = false
+      if (evaluation.verdict === 'ask') {
+        if (!this.approvalHandler) {
+          audit('denied')
+          return this.buildToolErrorResult(
+            `Tool "${toolName}" requires interactive approval (denied fail-closed)`
+          )
+        }
 
-    if (evaluation.verdict === 'ask') {
-      if (!this.approvalHandler) {
-        // M1 阶段未挂载交互审批浮窗时，严格执行 fail-closed 拒绝。
-        this.auditLogger.record({
-          clientId: client.clientId,
-          clientDisplayName: client.displayName,
-          toolName: tool.mcpName,
-          riskLevel: tool.riskLevel,
-          decision: 'denied',
-          redacted: false,
-          durationMs: this.now() - startTime,
-          argSummary
+        const resolution = await this.approvalHandler({
+          client,
+          tool,
+          args: prepared ? {} : args,
+          signal: callSignal,
+          safePreview: prepared?.summary
         })
-        return this.buildToolErrorResult(
-          `Tool "${tool.mcpName}" requires interactive approval (denied fail-closed)`
-        )
+        if (
+          resolution.outcome === 'denied' ||
+          resolution.outcome === 'timeout' ||
+          resolution.outcome === 'aborted'
+        ) {
+          audit(resolution.outcome)
+          return this.buildToolErrorResult(
+            `Tool "${toolName}" execution blocked (${resolution.outcome})`
+          )
+        }
+
+        auditDecision = resolution.outcome
+        allowRawSecretOnce = !tool.disallowRawSecretOnce && resolution.allowRawSecretOnce === true
+        grantSession = resolution.outcome === 'approved_session'
       }
 
-      const resolution = await this.approvalHandler({ client, tool, args, signal })
-      if (
-        resolution.outcome === 'denied' ||
-        resolution.outcome === 'timeout' ||
-        resolution.outcome === 'aborted'
-      ) {
-        this.auditLogger.record({
-          clientId: client.clientId,
-          clientDisplayName: client.displayName,
-          toolName: tool.mcpName,
-          riskLevel: tool.riskLevel,
-          decision: resolution.outcome,
-          redacted: false,
-          durationMs: this.now() - startTime,
-          argSummary
-        })
-        return this.buildToolErrorResult(
-          `Tool "${tool.mcpName}" execution blocked (${resolution.outcome})`
-        )
+      if (prepared) {
+        /**
+         * 复核全局客户端权限及数据源规则，防止审批期间或执行期间的吊销。
+         * @returns 无返回值。
+         * @throws 客户端、服务或数据源权限过期时抛出异常。
+         */
+        const validate = (): void => {
+          const current = this.clientStore.getClientById(client.clientId)
+          if (
+            callSignal.aborted ||
+            this.config.killSwitch ||
+            !current?.enabled ||
+            current.tokenHash !== client.tokenHash ||
+            this.policyEngine.resolveEffectiveDecision(current, tool) !== decision
+          ) {
+            throw new Error('Protected tool access expired')
+          }
+          prepared.validate()
+        }
+        validate()
+        const result = await prepared.execute(callSignal, dataGuardConfig.maxTextResponseBytes)
+        validate()
+        if (grantSession)
+          this.policyEngine.grantSession(client.clientId, sessionToolName, tool.riskLevel)
+        // 数据库工具已经按最终响应结构脱敏和控制预算。
+        const response = this.formatToolSuccessResult(result.value)
+        audit('isError' in response ? 'failed' : auditDecision, result.redacted, result.rowCount)
+        return response
       }
 
-      auditDecision = resolution.outcome
-      allowRawSecretOnce = resolution.allowRawSecretOnce === true
-      if (resolution.outcome === 'approved_session') {
-        this.policyEngine.grantSession(client.clientId, tool.mcpName, tool.riskLevel)
-      }
+      if (grantSession) this.policyEngine.grantSession(client.clientId, toolName, tool.riskLevel)
+      const rawResult = await this.executeTool(tool, args, client, signal)
+      const effectiveGuardConfig = allowRawSecretOnce
+        ? { ...dataGuardConfig, redactSecrets: false }
+        : dataGuardConfig
+      const sanitized = sanitizeToolOutput(rawResult, effectiveGuardConfig)
+      const response = this.formatToolSuccessResult(sanitized.value)
+      const failed =
+        rawResult &&
+        typeof rawResult === 'object' &&
+        'isError' in rawResult &&
+        rawResult.isError === true
+      audit(failed ? 'failed' : auditDecision, sanitized.redacted)
+      return response
+    } catch (error) {
+      // 在工具边界收敛异常，避免进入外层 HTTP 请求的原始异常日志。
+      audit(callSignal.aborted ? 'aborted' : 'failed')
+      const message =
+        prepare && error instanceof DbSqlGuardError
+          ? `${error.errorCode}: ${error.safeReason}`
+          : 'Tool execution failed'
+      return this.buildToolErrorResult(message)
+    } finally {
+      if (controller) this.protectedCalls.delete(controller)
     }
+  }
 
-    const rawResult = await this.executeTool(tool, args, client, signal)
-    const effectiveGuardConfig = allowRawSecretOnce
-      ? { ...dataGuardConfig, redactSecrets: false }
-      : dataGuardConfig
-    const sanitized = sanitizeToolOutput(rawResult, effectiveGuardConfig)
-
-    this.auditLogger.record({
-      clientId: client.clientId,
-      clientDisplayName: client.displayName,
-      toolName: tool.mcpName,
-      riskLevel: tool.riskLevel,
-      decision: auditDecision,
-      redacted: sanitized.redacted,
-      durationMs: this.now() - startTime,
-      argSummary
-    })
-
-    return this.formatToolSuccessResult(sanitized.value)
+  /**
+   * 取消客户端或整个服务当前的受保护调用。
+   * @param clientId 可选的客户端 ID。
+   * @returns 无返回值。
+   */
+  private cancelProtectedCalls(clientId?: string): void {
+    for (const [controller, owner] of this.protectedCalls) {
+      if (clientId === undefined || clientId === owner) controller.abort()
+    }
+    if (clientId === undefined) this.deps.onStopProtectedTools?.()
   }
 
   /**
@@ -1019,7 +1080,7 @@ export class McpHttpServer {
   ): Promise<unknown> {
     if (tool.source === 'builtin') {
       const builtin = this.toolRegistry.getBuiltinTool(tool.mcpName)
-      if (!builtin) {
+      if (!builtin?.handler) {
         throw new McpProtocolError(-32602, `内置工具未注册: ${tool.mcpName}`)
       }
       return await builtin.handler(args, {

@@ -1934,6 +1934,32 @@ window.ztools = {
     httpServerStatus: async () => await electron.ipcRenderer.invoke('internal:http-server-status'),
 
     // ==================== MCP 服务 API ====================
+    mcpDb: Object.fromEntries(
+      Object.entries({
+        list: 'list',
+        save: 'save',
+        testConnection: 'test-connection',
+        rotatePassword: 'rotate-password',
+        deleteSource: 'delete-source',
+        refresh: 'refresh',
+        parseDdl: 'parse-ddl',
+        saveRules: 'save-rules',
+        setGrant: 'set-grant',
+        trial: 'trial',
+        recentBlocks: 'recent-blocks',
+        aiModels: 'ai-models',
+        aiPreview: 'ai-preview',
+        aiSuggest: 'ai-suggest'
+      }).map(([method, channel]) => [
+        method,
+        /**
+         * 调用固定映射的数据库设置 IPC 通道。
+         * @param {unknown} input 可选的设置表单。
+         * @returns {Promise<unknown>} 主进程返回的受控结果。
+         */
+        (input) => electron.ipcRenderer.invoke(`internal:mcp-db-${channel}`, input)
+      ])
+    ),
     // 获取 MCP 服务配置（端口、密钥、启用状态）
     mcpServerGetConfig: async () =>
       await electron.ipcRenderer.invoke('internal:mcp-server-get-config'),

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useToast, DetailPanel } from '@/components'
+import McpDatabaseTab from './McpDatabaseTab.vue'
 
-const { success, error } = useToast()
+const { success, error, confirm } = useToast()
 
 const MCP_PORT = 36579
 const MCP_DISABLED_PLUGINS_KEY = 'settings-mcp-disabled-plugins'
@@ -21,6 +22,7 @@ interface McpToolEntry {
   inputSchema: Record<string, unknown>
   outputSchema?: Record<string, unknown>
   enabled: boolean
+  defaultDisabled?: boolean
 }
 
 interface McpPluginGroup {
@@ -102,6 +104,8 @@ const allowLan = ref(false)
 const killSwitch = ref(false)
 const allowLegacyApiKey = ref(false)
 const running = ref(false)
+const activeSection = ref<'service' | 'database'>('service')
+const dirtyDatabaseRules = ref(false)
 
 const mcpTools = ref<McpToolEntry[]>([])
 const clients = ref<McpClientItem[]>([])
@@ -705,6 +709,24 @@ function closeToolDetail(): void {
   selectedTool.value = null
 }
 
+/**
+ * 返回服务概览前确认是否放弃未保存的数据库规则。
+ * @returns 切换完成后结束的 Promise。
+ */
+async function openServiceOverview(): Promise<void> {
+  if (
+    dirtyDatabaseRules.value &&
+    !(await confirm({
+      title: '返回服务概览',
+      message: '放弃当前未保存的数据库字段规则？',
+      type: 'warning'
+    }))
+  )
+    return
+  dirtyDatabaseRules.value = false
+  activeSection.value = 'service'
+}
+
 onMounted(() => {
   loadConfig()
 })
@@ -715,12 +737,36 @@ onMounted(() => {
     <Transition name="list-slide">
       <div v-show="!selectedTool" class="scrollable-content">
         <h2 class="section-title">桌面 MCP 枢纽</h2>
-        <p class="section-desc">
+        <nav class="mcp-sections" aria-label="MCP 服务设置">
+          <button
+            class="btn btn-sm"
+            data-testid="mcp-service-tab"
+            :class="{ 'btn-primary': activeSection === 'service' }"
+            :aria-pressed="activeSection === 'service'"
+            @click="openServiceOverview"
+          >
+            服务概览
+          </button>
+          <button
+            class="btn btn-sm"
+            data-testid="mcp-database-tab"
+            :class="{ 'btn-primary': activeSection === 'database' }"
+            :aria-pressed="activeSection === 'database'"
+            @click="activeSection = 'database'"
+          >
+            数据库
+          </button>
+        </nav>
+        <McpDatabaseTab
+          v-if="activeSection === 'database'"
+          @dirty-change="dirtyDatabaseRules = $event"
+        />
+        <p v-show="activeSection === 'service'" class="section-desc">
           默认仅监听本机回环端口 {{ MCP_PORT }}，通过独立客户端 Bearer
           Token、权限策略与脱敏守卫暴露桌面与插件工具。
         </p>
 
-        <div class="setting-item">
+        <div v-show="activeSection === 'service'" class="setting-item">
           <div class="setting-label">
             <span>启用 MCP 服务</span>
             <span class="setting-desc">开启后本机 AI 客户端可通过 Bearer Token 连接此枢纽</span>
@@ -736,7 +782,7 @@ onMounted(() => {
           </label>
         </div>
 
-        <div v-if="enabled" class="service-config">
+        <div v-if="enabled" v-show="activeSection === 'service'" class="service-config">
           <div class="status-bar" :class="{ paused: killSwitch }">
             <span
               class="status-dot"
@@ -946,7 +992,7 @@ onMounted(() => {
                       :value="client.toolPolicies?.[tool.mcpName] || ''"
                       @change="handleClientToolPolicyChange(client, tool.mcpName, $event)"
                     >
-                      <option value="">跟随预设</option>
+                      <option value="">{{ tool.defaultDisabled ? '默认隐藏' : '跟随预设' }}</option>
                       <option v-if="tool.riskLevel !== 'R3'" value="allow">自动允许</option>
                       <option v-if="tool.riskLevel !== 'R3'" value="ask_once">15 分钟免审</option>
                       <option value="ask">每次审批</option>
@@ -1326,6 +1372,12 @@ onMounted(() => {
   font-weight: 600;
   color: var(--text-color);
   margin: 0 0 8px 0;
+}
+
+.mcp-sections {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 20px;
 }
 
 .section-desc {
