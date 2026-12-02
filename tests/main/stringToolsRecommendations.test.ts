@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { matchesRegexText, type RegexCmdLike } from '../../src/shared/commandContextShared'
+import { isValidStringToolInput } from '../../src/shared/stringToolsRecommendations'
 
 const manifest = JSON.parse(
   readFileSync('internal-plugins/string-tools/public/plugin.json', 'utf8')
@@ -13,12 +14,13 @@ const manifest = JSON.parse(
  */
 function matchedTools(text: string): string[] {
   return manifest.features
-    .filter((feature: { cmds: Array<string | RegexCmdLike> }) =>
+    .filter((feature: { code: string; cmds: Array<string | RegexCmdLike> }) =>
       feature.cmds.some(
         (cmd) =>
           typeof cmd !== 'string' &&
           cmd.type === 'regex' &&
-          matchesRegexText(text, cmd, { preserveFlags: true })
+          matchesRegexText(text, cmd, { preserveFlags: true }) &&
+          isValidStringToolInput(text, { pluginName: manifest.name, featureCode: feature.code })
       )
     )
     .map((feature: { code: string }) => feature.code)
@@ -65,6 +67,31 @@ describe('字符串工具按文本推荐', () => {
       expect(matchedTools(text)).not.toContain('case')
     }
   )
+
+  it.each([
+    '%E4%B8%AD%E6%96%87%20%F0%9F%98%80',
+    'https://example.com/?q=hello%20world&src=%e4%b8%ad',
+    'hello%2Bworld',
+    '%25',
+    '%2520'
+  ])('包含有效百分号转义时提供 URL 解码：%j', (text) => {
+    expect(matchedTools(text)).toContain('url')
+  })
+
+  it.each([
+    '折扣 50%',
+    'hello+world',
+    'https://example.com/?q=hello',
+    '%u4E2D',
+    '%2G',
+    'hello%20world%ZZ',
+    'hello%20world%',
+    '%E4%B8',
+    '%FF',
+    '%20\ud800'
+  ])('普通百分号或无法解码的文本不推荐 URL 解码：%j', (text) => {
+    expect(matchedTools(text)).not.toContain('url')
+  })
 
   it.each([
     String.raw`\u4e2d\u6587`,

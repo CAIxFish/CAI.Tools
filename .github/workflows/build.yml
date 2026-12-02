@@ -143,6 +143,10 @@ jobs:
             Remove-Item -LiteralPath $manifestBackup
           }
 
+      - name: Prepare version summary for Release and updater
+        if: inputs.publish_release
+        run: node scripts/prepare-windows-release-notes.mjs ${{ steps.policy.outputs.channel }}
+
       - name: Verify updater metadata and packaged identity
         run: node scripts/verify-windows-update.mjs dist
 
@@ -209,17 +213,7 @@ jobs:
           draft: true
           make_latest: ${{ steps.policy.outputs.latest }}
           fail_on_unmatched_files: true
-          body: |
-            CAI Windows x64 构建，发布通道：${{ steps.policy.outputs.channel }}。
-
-            已知验证边界：尚未验收本版真实安装升级及多显示器/DPI、不同硬件环境。
-
-            请使用有权访问私有仓库的 GitHub 账号，在发布页手动下载 *-setup.exe 并安装。
-            ZIP 为便携分发；已有安装请使用完整安装程序原位更新。
-            更新保留本地设置、插件和数据库。更新元数据 ${{ steps.policy.outputs.channel }}.yml、差分 blockmap 与 SHA256SUMS.txt 随本版本发布。
-            旧版本同样需要登录私有发布页，手动下载完整安装程序后更新。
-
-            本流水线校验更新制品的版本、来源和摘要；实际安装升级验证结果请查阅对应版本的验收记录。
+          body_path: dist/release-notes.md
           files: |
             dist/*-setup.exe
             dist/*.zip

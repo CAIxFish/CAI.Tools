@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+// 复用 Electron 构建时的资源路径语义，避免在主进程测试中加载 preload。
+vi.mock('../../resources/preload.js?asset', () => ({ default: 'fixture-preload.js' }))
+
 const clipboardState = {
   imageEmpty: true,
   text: '',

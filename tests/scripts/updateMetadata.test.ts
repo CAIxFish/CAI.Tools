@@ -4,6 +4,7 @@ import {
   selectMacUpdateZip,
   withReleaseNotes
 } from '../../scripts/update-metadata.mjs'
+import { getVersionReleaseNotes } from '../../scripts/prepare-windows-release-notes.mjs'
 
 const x64Metadata = {
   version: '3.0.0-beta.9',
@@ -63,6 +64,35 @@ describe('macOS update metadata', () => {
 })
 
 describe('Windows update metadata', () => {
+  it('selects only the requested version and preserves Markdown inside the section', () => {
+    const changelog = [
+      '# CAI.Tools 3.2.0-preview.10（开发中）',
+      '- Preview changes',
+      '---',
+      '# CAI.Tools 3.2.0-preview.1',
+      '## 修复',
+      '- Requested changes',
+      '---',
+      '# CAI.Tools 3.1.0',
+      '- Stable changes'
+    ].join('\r\n')
+
+    expect(getVersionReleaseNotes(changelog, '3.2.0-preview.1')).toBe(
+      '## 修复\r\n- Requested changes'
+    )
+    expect(getVersionReleaseNotes(changelog, '3.2.0-preview.10')).toBe('- Preview changes')
+    expect(getVersionReleaseNotes(changelog, '3.1.0')).toBe('- Stable changes')
+  })
+
+  it('rejects missing, duplicate and empty sections', () => {
+    const heading = '# CAI.Tools 3.1.0\n'
+    expect(() => getVersionReleaseNotes(heading + '- A', '3.2.0')).toThrow('3.2.0')
+    expect(() => getVersionReleaseNotes(heading + '- A\n' + heading + '- B', '3.1.0')).toThrow(
+      '唯一'
+    )
+    expect(() => getVersionReleaseNotes(heading + '\n---\n', '3.1.0')).toThrow('缺少版本摘要')
+  })
+
   it('adds release notes without rewriting electron-builder metadata', () => {
     const normalized = withReleaseNotes(
       {

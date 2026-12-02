@@ -826,6 +826,51 @@ test('提取匹配支持示例、计数、错误和去重后拼接 SQL', async (
   }
 })
 
+/**
+ * 通过超级面板使用的真实 IPC 获取指定文本的字符串工具候选。
+ * @param app 隔离的 Electron 实例。
+ * @param text 模拟超级面板捕获的原文。
+ * @returns 保持宿主排序的候选名称。
+ */
+async function getSuperPanelTextMatches(app: ElectronApplication, text: string): Promise<string[]> {
+  return app.evaluate(async ({ BrowserWindow, ipcMain }, text) => {
+    const win = BrowserWindow.getAllWindows().find((item) =>
+      item.webContents.getURL().includes('/out/renderer/')
+    )
+    if (!win) throw new Error('未找到宿主窗口')
+    return new Promise<string[]>((resolve, reject) => {
+      // 超时后撤销监听，避免影响同实例后续的上下文请求。
+      const timer = setTimeout(() => {
+        ipcMain.removeListener('super-panel-search-result', receive)
+        reject(new Error('超级面板搜索未返回结果'))
+      }, 10_000)
+      /**
+       * 收取主渲染进程返回的真实搜索结果，仅提取本插件的文本匹配项。
+       * @param _event IPC 事件。
+       * @param data 命令与输入上下文。
+       * @returns 无返回值。
+       */
+      function receive(
+        _event: unknown,
+        data: { results: Array<{ pluginName?: string; cmdType?: string; name: string }> }
+      ): void {
+        clearTimeout(timer)
+        ipcMain.removeListener('super-panel-search-result', receive)
+        resolve(
+          data.results
+            .filter(
+              (item) =>
+                item.pluginName === 'string-tools' && ['regex', 'over'].includes(item.cmdType ?? '')
+            )
+            .map((item) => item.name)
+        )
+      }
+      ipcMain.on('super-panel-search-result', receive)
+      win.webContents.send('super-panel-search', { text, clipboardContent: { type: 'text', text } })
+    })
+  }, text)
+}
+
 test('字符串上下文推荐保留原文并明确切回 Unicode 解码', async ({}, info) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-context-'))
   let app: ElectronApplication | null = null
@@ -865,46 +910,62 @@ test('字符串上下文推荐保留原文并明确切回 Unicode 解码', async
     ).toBe('true')
     await capture(app, info, 'string-tools-context')
     // 直接走超级面板使用的真实 IPC 事件，验证匹配、排序与同 feature 去重后的输出。
-    const panelMatches = await app.evaluate(async ({ BrowserWindow, ipcMain }, text) => {
+    expect(await getSuperPanelTextMatches(app, text)).toEqual([
+      'Unicode 解码',
+      'SQL IN 拼接',
+      '行整理'
+    ])
+  } finally {
+    await closeApp(app)
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+})
+
+test('打开启动器时自动推荐 URL 解码并预填复制原文', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-url-context-'))
+  let app: ElectronApplication | null = null
+  try {
+    app = await launch(root)
+    const host = await app.firstWindow()
+    const search = host.locator('.search-input')
+    await expect(search).toBeVisible()
+    const text = '  https%3A%2F%2Fexample.com%2F%3Fq%3D%E4%B8%AD%E6%96%87+%F0%9F%98%80  '
+    // 搜索框会先渲染，等指令索引就绪后再发送聚焦事件。
+    await search.fill('URL解码')
+    await expect(
+      host.locator('.app-item, .list-item').filter({ hasText: 'URL解码' }).first()
+    ).toBeVisible()
+    // 通过窗口打开时使用的 IPC 触发自动粘贴，只模拟最近复制的内容。
+    await app.evaluate(({ BrowserWindow, ipcMain }, value) => {
       const win = BrowserWindow.getAllWindows().find((item) =>
         item.webContents.getURL().includes('/out/renderer/')
       )
       if (!win) throw new Error('未找到宿主窗口')
-      return new Promise<string[]>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          ipcMain.removeListener('super-panel-search-result', receive)
-          reject(new Error('超级面板搜索未返回结果'))
-        }, 10_000)
-        /**
-         * 收取主渲染进程返回的真实搜索结果，仅提取本插件的文本匹配项。
-         * @param _event IPC 事件。
-         * @param data 命令与输入上下文。
-         * @returns 无返回值。
-         */
-        function receive(
-          _event: unknown,
-          data: { results: Array<{ pluginName?: string; cmdType?: string; name: string }> }
-        ): void {
-          clearTimeout(timer)
-          ipcMain.removeListener('super-panel-search-result', receive)
-          resolve(
-            data.results
-              .filter(
-                (item) =>
-                  item.pluginName === 'string-tools' &&
-                  ['regex', 'over'].includes(item.cmdType ?? '')
-              )
-              .map((item) => item.name)
-          )
-        }
-        ipcMain.on('super-panel-search-result', receive)
-        win.webContents.send('super-panel-search', {
-          text,
-          clipboardContent: { type: 'text', text }
-        })
-      })
+      ipcMain.removeHandler('get-last-copied-content')
+      ipcMain.handle('get-last-copied-content', () => ({ type: 'text', data: value }))
+      win.webContents.send('focus-search', null)
     }, text)
-    expect(panelMatches).toEqual(['Unicode 解码', 'SQL IN 拼接', '行整理'])
+
+    await expect(host.locator('.pasted-text')).toBeVisible()
+    await expect(search).toHaveValue('')
+    const tools = ['URL 解码', '大小写与命名']
+    await expect
+      .poll(async () =>
+        (await host.locator('.app-name, .item-title').allTextContents()).filter((name) =>
+          tools.includes(name)
+        )
+      )
+      .toEqual(tools)
+    expect((await getSuperPanelTextMatches(app, text))[0]).toBe('URL 解码')
+    expect(await getSuperPanelTextMatches(app, 'hello%20world%FF')).not.toContain('URL 解码')
+
+    await host
+      .locator('.app-item, .list-item')
+      .filter({ has: host.getByText('URL 解码', { exact: true }) })
+      .first()
+      .click()
+    await outputIs(app, '  https://example.com/?q=中文+😀  ')
+    expect(await inPlugin(app, 'document.querySelector("#source").value')).toBe(text)
   } finally {
     await closeApp(app)
     await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

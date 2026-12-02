@@ -4,6 +4,9 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { DbDoc } from '../../src/main/core/lmdb/types'
 
+// electron-vite 将 preload 资源解析为路径，主进程测试不执行该脚本。
+vi.mock('../../resources/preload.js?asset', () => ({ default: 'fixture-preload.js' }))
+
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => Promise<any>>(),
   docs: new Map<string, DbDoc>(),

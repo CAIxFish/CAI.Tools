@@ -100,7 +100,17 @@
     {
       "code": "url",
       "explain": "字符串处理 · URL 解码",
-      "cmds": ["URL解码", "URL转换", "网址解码"]
+      "cmds": [
+        "URL解码",
+        "URL转换",
+        "网址解码",
+        {
+          "type": "regex",
+          "label": "URL 解码",
+          "match": "/%[0-9A-Fa-f]{2}/",
+          "minLength": 3
+        }
+      ]
     },
     {
       "code": "url-encode",

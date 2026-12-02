@@ -25,7 +25,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('字符串推荐与使用次数接入', () => {
   it('异步加载使用次数及二次筛选后，仍优先解码且保留通用入口', async () => {
     const path = '/plugins/string-tools'
-    state.matches = ['case', 'lines', 'sql', 'unicode'].map((featureCode) => ({
+    state.matches = ['case', 'lines', 'sql', 'unicode', 'url'].map((featureCode) => ({
       type: 'plugin',
       pluginName: 'string-tools',
       path,
@@ -52,13 +52,13 @@ describe('字符串推荐与使用次数接入', () => {
       }
     })
     const scope = effectScope()
-    const props = reactive({ searchQuery: '', pastedText: String.raw`\u4e2d` })
+    const props = reactive({ searchQuery: '', pastedText: String.raw`\u4e2d %20` })
     try {
       const result = scope.run(() => useSearchResults(props))!
       await nextTick()
       expect(
         result.bestMatches.value.map((item: { featureCode: string }) => item.featureCode)
-      ).toEqual(['unicode', 'sql', 'lines', 'case'])
+      ).toEqual(['url', 'unicode', 'sql', 'lines', 'case'])
       expect(result.recommendations.value.map((item: { name: string }) => item.name)).toEqual([
         '字符串处理'
       ])
@@ -66,7 +66,7 @@ describe('字符串推荐与使用次数接入', () => {
       await nextTick()
       expect(
         result.allListModeResults.value.map((item: { featureCode: string }) => item.featureCode)
-      ).toEqual(['unicode', 'sql', 'lines', 'case'])
+      ).toEqual(['url', 'unicode', 'sql', 'lines', 'case'])
     } finally {
       scope.stop()
     }
