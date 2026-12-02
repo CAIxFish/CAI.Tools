@@ -1,0 +1,232 @@
+import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+
+const projectRoot = path.resolve(__dirname, '../..')
+const pluginEntry = '/password-vault/public/index.html'
+
+/**
+ * 在密码箱插件 WebContentsView 中执行脚本。
+ * @param app 隔离 Electron 实例。
+ * @param script 页面脚本。
+ * @returns 脚本返回值，视图未就绪时返回 null。
+ */
+async function inVault<T>(app: ElectronApplication, script: string): Promise<T | null> {
+  return app.evaluate(
+    async ({ webContents }, { entry, script }) => {
+      const view = webContents.getAllWebContents().find((item) => item.getURL().includes(entry))
+      if (!view || view.isLoading()) return null
+      return view.executeJavaScript(script)
+    },
+    { entry: pluginEntry, script }
+  )
+}
+
+/**
+ * 在密码箱插件视图中向指定输入控件填充文本并派发输入事件。
+ * @param app 隔离 Electron 实例。
+ * @param selector 输入框选择器。
+ * @param value 输入值。
+ * @returns 写入完成的 Promise。
+ */
+async function fillVaultInput(
+  app: ElectronApplication,
+  selector: string,
+  value: string
+): Promise<void> {
+  await expect
+    .poll(() =>
+      inVault(
+        app,
+        `(() => {
+          const el = document.querySelector(${JSON.stringify(selector)});
+          if (!el || el.offsetParent === null) return false;
+          el.value = ${JSON.stringify(value)};
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          return true;
+        })()`
+      )
+    )
+    .toBe(true)
+}
+
+/**
+ * 点击密码箱插件视图中可见且可用的按钮。
+ * @param app 隔离 Electron 实例。
+ * @param selector 按钮选择器。
+ * @returns 点击完成的 Promise。
+ */
+async function clickVault(app: ElectronApplication, selector: string): Promise<void> {
+  await expect
+    .poll(() =>
+      inVault(
+        app,
+        `(() => {
+          const btn = document.querySelector(${JSON.stringify(selector)});
+          if (!btn || btn.offsetParent === null || btn.disabled) return false;
+          btn.click();
+          return true;
+        })()`
+      )
+    )
+    .toBe(true)
+}
+
+/**
+ * 截取密码箱插件 WebContentsView 当前可见区域截图到 test-results/playwright。
+ * @param app 隔离 Electron 实例。
+ * @param filePath 输出图片路径。
+ * @returns 截图写入完成后的 Promise。
+ */
+async function captureVaultView(app: ElectronApplication, filePath: string): Promise<void> {
+  await fs.mkdir(path.dirname(filePath), { recursive: true })
+  // 失去前台时 Chromium 会暂停插件视图绘制；先聚焦宿主窗口并等待两帧渲染。
+  await app.evaluate(({ BrowserWindow }, entry) => {
+    const owner = BrowserWindow.getAllWindows().find((win) =>
+      win.contentView.children.some((child) => {
+        const candidate = child as typeof child & { webContents?: { getURL: () => string } }
+        return candidate.webContents?.getURL().includes(entry)
+      })
+    )
+    if (!owner) throw new Error('密码箱视图已离开测试窗口')
+    owner.show()
+    owner.focus()
+  }, pluginEntry)
+  await expect.poll(() => inVault(app, 'document.visibilityState')).toBe('visible')
+  await inVault(
+    app,
+    'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
+  )
+  const base64 = await app.evaluate(async ({ webContents }, entry) => {
+    const view = webContents.getAllWebContents().find((item) => item.getURL().includes(entry))
+    if (!view) throw new Error('密码箱视图未挂载')
+    const image = await view.capturePage()
+    return image.toPNG().toString('base64')
+  }, pluginEntry)
+  await fs.writeFile(filePath, Buffer.from(base64, 'base64'))
+}
+
+test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授权调用', async () => {
+  const info = test.info()
+  const root = info.outputPath('isolated-data')
+  await Promise.all([
+    fs.mkdir(root, { recursive: true }),
+    fs.mkdir(path.join(root, 'legacy'), { recursive: true })
+  ])
+
+  const app = await electron.launch({
+    args: [projectRoot],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      ZTOOLS_DATA_ROOT: root,
+      ZTOOLS_LEGACY_USER_DATA_PATH: path.join(root, 'legacy'),
+      ZTOOLS_E2E: '1',
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177',
+      ZTOOLS_PASSWORD_VAULT_TEST_WINDOWS_AUTH: 'available-verify'
+    }
+  })
+
+  try {
+    const host = await app.firstWindow()
+    const search = host.locator('.search-input')
+    await expect(search).toBeVisible()
+
+    // 未授权的渲染进程禁止访问密码箱 IPC 通道。
+    const denied = await app.evaluate(async ({ BrowserWindow }) => {
+      const unauthorized = new BrowserWindow({
+        show: false,
+        webPreferences: { nodeIntegration: true, contextIsolation: false, sandbox: false }
+      })
+      try {
+        await unauthorized.loadURL('about:blank')
+        return await unauthorized.webContents.executeJavaScript(
+          'require("electron").ipcRenderer.invoke("password-vault:invoke", "status", {}).catch(() => ({ success: false }))'
+        )
+      } finally {
+        unauthorized.destroy()
+      }
+    })
+    expect(denied).toMatchObject({ success: false })
+
+    // 从主搜索栏打开密码箱内置插件。
+    await search.fill('密码箱')
+    const result = host.locator('.app-item, .list-item').filter({ hasText: '密码箱' }).first()
+    await expect(result).toBeVisible()
+    await result.click()
+
+    // 等待首次初始化界面稳定渲染。
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('创建你的密码箱')
+
+    await fillVaultInput(app, '#setup-password', 'MasterPass#2026')
+    await fillVaultInput(app, '#setup-confirm', 'MasterPass#2026')
+    await clickVault(app, '#setup-submit')
+
+    // 进入已解锁工作台并新建一条密码记录。
+    await expect
+      .poll(() => inVault(app, 'document.body.innerText'))
+      .toContain('AES-256-GCM 本机加密')
+    await clickVault(app, '#new-item-btn')
+    await fillVaultInput(app, '#item-title', 'GitHub 测试账号')
+    await fillVaultInput(app, '#item-username', 'vault-tester@example.com')
+    await fillVaultInput(app, '#item-password', 'GitHubSecret!888')
+    await clickVault(app, '#item-submit-btn')
+
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
+    await expect
+      .poll(() => inVault(app, 'document.body.innerText'))
+      .toContain('vault-tester@example.com')
+
+    // 验证密码默认遮罩，点击显示后才展露明文。
+    expect(
+      await inVault(app, 'document.querySelector("#detail-password")?.textContent')
+    ).not.toContain('GitHubSecret!888')
+    await clickVault(app, '#detail-reveal-btn')
+    expect(await inVault(app, 'document.querySelector("#detail-password")?.textContent')).toBe(
+      'GitHubSecret!888'
+    )
+
+    // 截取已解锁工作台视图（等待正文稳定后只截插件视图）。
+    await captureVaultView(
+      app,
+      path.join(projectRoot, 'test-results/playwright/password-vault-unlocked.png')
+    )
+
+    // 锁定密码箱，先校验错误主密码被拦截，再校验正确主密码解锁。
+    await clickVault(app, '#lock-now-btn')
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
+    await expect
+      .poll(() => inVault(app, 'document.body.innerText'))
+      .toContain('使用 Windows Hello 解锁')
+
+    // 截取锁屏门禁视图。
+    await captureVaultView(
+      app,
+      path.join(projectRoot, 'test-results/playwright/password-vault-locked.png')
+    )
+
+    await fillVaultInput(app, '#unlock-password', 'WrongPass!111')
+    await clickVault(app, '#unlock-submit')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#unlock-error")?.textContent'))
+      .toContain('主密码错误')
+
+    await fillVaultInput(app, '#unlock-password', 'MasterPass#2026')
+    await clickVault(app, '#unlock-submit')
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
+
+    // 再次锁定并直接点击 Windows 认证按钮解锁。
+    await clickVault(app, '#lock-now-btn')
+    await expect
+      .poll(() => inVault(app, 'document.body.innerText'))
+      .toContain('使用 Windows Hello 解锁')
+    await clickVault(app, '#unlock-windows-btn')
+
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
+    await expect
+      .poll(() => inVault(app, 'document.body.innerText'))
+      .toContain('vault-tester@example.com')
+  } finally {
+    await app.close()
+  }
+})

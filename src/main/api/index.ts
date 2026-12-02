@@ -56,6 +56,7 @@ import zbrowserAPI from './plugin/zbrowser'
 import pluginFFmpegAPI from './plugin/ffmpeg'
 
 import { registerClipboardHistoryIPC } from '../core/clipboardHistory/ipc'
+import { cleanupPasswordVault, registerPasswordVaultIPC } from '../core/passwordVault/ipc'
 import httpServer from '../core/httpServer'
 import mcpServer from '../core/mcpServer'
 import providerManager from '../core/provider/providerManager'
@@ -111,6 +112,7 @@ class APIManager {
     runStartupDataMigrations()
     clipboardAPI.init()
     registerClipboardHistoryIPC(pluginManager)
+    registerPasswordVaultIPC(pluginManager)
     setupImageAnalysisAPI()
 
     // 初始化主程序API
@@ -269,6 +271,7 @@ class APIManager {
   public cleanup(): void {
     settingsAPI.cleanup()
     cleanupVoiceProviders()
+    cleanupPasswordVault()
   }
 
   /**

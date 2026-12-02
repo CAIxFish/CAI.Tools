@@ -36,7 +36,9 @@ export const HOST_STORAGE_KEYS = {
   mcpDbSources: 'mcp-db-sources',
   mcpDbCredentials: 'mcp-db-credentials',
   mcpDbRecentBlocks: 'mcp-db-recent-blocks',
-  hybridFlows: 'hybrid-flows'
+  hybridFlows: 'hybrid-flows',
+  passwordVaultConfig: 'password-vault-config',
+  passwordVaultItems: 'password-vault-items'
 } as const
 
 export const LEGACY_CAMEL_CASE_STORAGE_KEYS = {

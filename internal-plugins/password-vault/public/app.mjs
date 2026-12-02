@@ -1,0 +1,1142 @@
+const CATEGORY_LABELS = {
+  login: '网站登录',
+  'api-key': '密钥 / Token',
+  card: '银行卡',
+  note: '安全笔记',
+  other: '其他'
+}
+
+const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23'
+})
+
+/**
+ * 查询固定页面元素。
+ * @param {string} selector CSS 选择器。
+ * @returns {HTMLElement} 匹配的 DOM 元素。
+ */
+function $(selector) {
+  return document.querySelector(selector)
+}
+
+const setupScreen = $('#setup-screen')
+const lockScreen = $('#lock-screen')
+const vaultScreen = $('#vault-screen')
+
+const setupForm = $('#setup-form')
+const setupPassword = $('#setup-password')
+const setupConfirm = $('#setup-confirm')
+const setupStrengthBar = $('#setup-strength-bar')
+const setupStrengthText = $('#setup-strength-text')
+const setupWindowsOption = $('#setup-windows-option')
+const setupEnableWindows = $('#setup-enable-windows')
+const setupWindowsNote = $('#setup-windows-note')
+const setupError = $('#setup-error')
+const setupSubmit = $('#setup-submit')
+
+const windowsUnlockBox = $('#windows-unlock-box')
+const unlockWindowsBtn = $('#unlock-windows-btn')
+const unlockWindowsLabel = $('#unlock-windows-label')
+const windowsUnlockHint = $('#windows-unlock-hint')
+const unlockForm = $('#unlock-form')
+const unlockPassword = $('#unlock-password')
+const unlockError = $('#unlock-error')
+const unlockSubmit = $('#unlock-submit')
+const forgotResetBtn = $('#forgot-reset-btn')
+
+const vaultCountBadge = $('#vault-count-badge')
+const vaultSearch = $('#vault-search')
+const clearSearchBtn = $('#clear-search-btn')
+const newItemBtn = $('#new-item-btn')
+const openSettingsBtn = $('#open-settings-btn')
+const lockNowBtn = $('#lock-now-btn')
+const itemList = $('#item-list')
+const listEmpty = $('#list-empty')
+const detailEmpty = $('#detail-empty')
+const detailContent = $('#detail-content')
+const detailCategoryBadge = $('#detail-category-badge')
+const detailTitle = $('#detail-title')
+const detailFavoriteBtn = $('#detail-favorite-btn')
+const detailEditBtn = $('#detail-edit-btn')
+const detailDeleteBtn = $('#detail-delete-btn')
+const detailUsernameRow = $('#detail-username-row')
+const detailUsername = $('#detail-username')
+const detailPasswordRow = $('#detail-password-row')
+const detailPassword = $('#detail-password')
+const detailRevealBtn = $('#detail-reveal-btn')
+const detailTotpRow = $('#detail-totp-row')
+const detailTotpCode = $('#detail-totp-code')
+const detailTotpTimer = $('#detail-totp-timer')
+const detailUrlRow = $('#detail-url-row')
+const detailUrl = $('#detail-url')
+const detailTagsRow = $('#detail-tags-row')
+const detailTags = $('#detail-tags')
+const detailNotesRow = $('#detail-notes-row')
+const detailNotes = $('#detail-notes')
+const detailTimestamps = $('#detail-timestamps')
+const footerWindowsStatus = $('#footer-windows-status')
+const toastStatus = $('#toast-status')
+
+const itemDialog = $('#item-dialog')
+const itemDialogTitle = $('#item-dialog-title')
+const itemForm = $('#item-form')
+const itemTitle = $('#item-title')
+const itemCategory = $('#item-category')
+const itemUsername = $('#item-username')
+const itemPassword = $('#item-password')
+const itemUrl = $('#item-url')
+const itemTotp = $('#item-totp')
+const itemTags = $('#item-tags')
+const itemNotes = $('#item-notes')
+const itemFavorite = $('#item-favorite')
+const itemFormError = $('#item-form-error')
+const itemSubmitBtn = $('#item-submit-btn')
+const toggleGeneratorBtn = $('#toggle-generator-btn')
+const generatorPanel = $('#generator-panel')
+const genLength = $('#gen-length')
+const genLengthVal = $('#gen-length-val')
+const genUpper = $('#gen-upper')
+const genLower = $('#gen-lower')
+const genNum = $('#gen-num')
+const genSym = $('#gen-sym')
+const genAmbig = $('#gen-ambig')
+const genApplyBtn = $('#gen-apply-btn')
+
+const settingsDialog = $('#settings-dialog')
+const settingsForm = $('#settings-form')
+const settingWindowsEnabled = $('#setting-windows-enabled')
+const settingWindowsReason = $('#setting-windows-reason')
+const settingWindowsAutoprompt = $('#setting-windows-autoprompt')
+const settingLockOnHide = $('#setting-lock-on-hide')
+const settingAutolock = $('#setting-autolock')
+const settingClipboardClear = $('#setting-clipboard-clear')
+const settingsError = $('#settings-error')
+const changePasswordForm = $('#change-password-form')
+const cpCurrent = $('#cp-current')
+const cpNew = $('#cp-new')
+const cpConfirm = $('#cp-confirm')
+const cpError = $('#cp-error')
+const cpSuccess = $('#cp-success')
+const settingsResetBtn = $('#settings-reset-btn')
+
+const confirmDialog = $('#confirm-dialog')
+const confirmDialogTitle = $('#confirm-dialog-title')
+const confirmForm = $('#confirm-form')
+const confirmMessage = $('#confirm-message')
+const confirmInputWrap = $('#confirm-input-wrap')
+const confirmTextInput = $('#confirm-text-input')
+const confirmError = $('#confirm-error')
+const confirmOkBtn = $('#confirm-ok-btn')
+
+let currentStatus = null
+let items = []
+let activeId = null
+let activeSecret = null
+let passwordRevealed = false
+let activeCategory = 'all'
+let searchQuery = ''
+let editingItemId = null
+let confirmMode = null
+let toastTimer = null
+let totpTimer = null
+let searchTimer = null
+let autoPromptSuppressedOnce = false
+let windowsUnlockInFlight = false
+
+/**
+ * 调用主进程密码箱安全通道。
+ * @param {string} operation 操作名称。
+ * @param {object} payload 操作参数。
+ * @returns {Promise<object>} 主进程响应对象。
+ */
+async function invokeVault(operation, payload = {}) {
+  return window.passwordVault.invoke(operation, payload)
+}
+
+/**
+ * 转义动态文本，防止注入 HTML 结构。
+ * @param {unknown} value 原始字符串。
+ * @returns {string} 转义后的安全文本。
+ */
+function escapeHtml(value) {
+  const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => map[ch])
+}
+
+/**
+ * 计算输入密码的本地视觉强度提示（仅用于创建主密码表单展示）。
+ * @param {string} password 密码文本。
+ * @returns {{score: number, label: string}} 强度等级与文本。
+ */
+function measurePasswordStrength(password) {
+  if (!password) return { score: 0, label: '极弱' }
+  let variety = 0
+  if (/[a-z]/.test(password)) variety++
+  if (/[A-Z]/.test(password)) variety++
+  if (/\d/.test(password)) variety++
+  if (/[^a-zA-Z0-9]/.test(password)) variety++
+  let points = 0
+  if (password.length >= 6) points++
+  if (password.length >= 10) points++
+  if (password.length >= 14) points++
+  if (variety >= 2) points++
+  if (variety >= 3) points++
+  if (variety >= 4 && password.length >= 12) points++
+  if (password.length < 6 || points <= 1) return { score: 0, label: '极弱' }
+  if (points === 2) return { score: 1, label: '较弱' }
+  if (points === 3) return { score: 2, label: '一般' }
+  if (points <= 5) return { score: 3, label: '较强' }
+  return { score: 4, label: '强' }
+}
+
+/**
+ * 在底部状态栏显示短暂反馈消息。
+ * @param {string} message 提示文字。
+ * @returns {void} 无返回值。
+ */
+function showToast(message) {
+  if (!toastStatus) return
+  toastStatus.textContent = message
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => {
+    toastStatus.textContent = ''
+  }, 3200)
+}
+
+/**
+ * 统一隐藏或展示表单错误提示。
+ * @param {HTMLElement} element 错误文本元素。
+ * @param {string} message 错误内容；传空字符串时隐藏。
+ * @returns {void} 无返回值。
+ */
+function setFormError(element, message) {
+  if (!element) return
+  if (!message) {
+    element.textContent = ''
+    element.hidden = true
+    return
+  }
+  element.textContent = message
+  element.hidden = false
+}
+
+/**
+ * 停止 TOTP 定时刷新。
+ * @returns {void} 无返回值。
+ */
+function stopTotpTimer() {
+  if (totpTimer) {
+    clearInterval(totpTimer)
+    totpTimer = null
+  }
+}
+
+/**
+ * 彻底清理前端持有的明文条目、密钥与敏感输入框，防止锁定后内存残留。
+ * @returns {void} 无返回值。
+ */
+function wipeClientSecrets() {
+  stopTotpTimer()
+  items = []
+  activeId = null
+  activeSecret = null
+  passwordRevealed = false
+  editingItemId = null
+
+  setupPassword.value = ''
+  setupConfirm.value = ''
+  unlockPassword.value = ''
+  cpCurrent.value = ''
+  cpNew.value = ''
+  cpConfirm.value = ''
+  itemPassword.value = ''
+  itemTotp.value = ''
+  itemNotes.value = ''
+
+  itemList.innerHTML = ''
+  detailUsername.textContent = ''
+  detailPassword.textContent = '••••••••••••'
+  detailTotpCode.textContent = '------'
+  detailNotes.textContent = ''
+  detailContent.hidden = true
+  detailEmpty.hidden = false
+
+  if (itemDialog.open) itemDialog.close()
+  if (settingsDialog.open) settingsDialog.close()
+  if (confirmDialog.open && confirmMode !== 'reset-vault') confirmDialog.close()
+}
+
+/**
+ * 根据密码箱当前状态切换到初始化、解锁门禁或工作台视图。
+ * @param {object} status 从主进程读取的状态快照。
+ * @returns {Promise<void>} 视图切换及数据加载完成后的 Promise。
+ */
+async function renderByStatus(status) {
+  currentStatus = status
+
+  if (!status.initialized) {
+    wipeClientSecrets()
+    setupScreen.hidden = false
+    lockScreen.hidden = true
+    vaultScreen.hidden = true
+    configureSetupWindowsOption(status.windowsAuth)
+    setFormError(setupError, '')
+    setupPassword.focus()
+    return
+  }
+
+  if (!status.unlocked) {
+    wipeClientSecrets()
+    setupScreen.hidden = true
+    lockScreen.hidden = false
+    vaultScreen.hidden = true
+    configureLockScreen(status)
+    return
+  }
+
+  setupScreen.hidden = true
+  lockScreen.hidden = true
+  vaultScreen.hidden = false
+  updateFooterWindowsBadge(status.windowsAuth)
+  await loadItems()
+}
+
+/**
+ * 配置初始化页中的 Windows 认证复选框可用性。
+ * @param {object} windowsAuth Windows 认证状态。
+ * @returns {void} 无返回值。
+ */
+function configureSetupWindowsOption(windowsAuth) {
+  if (windowsAuth?.available) {
+    setupWindowsOption.hidden = false
+    setupEnableWindows.disabled = false
+    setupEnableWindows.checked = true
+    setupWindowsNote.hidden = !windowsAuth.reason
+    setupWindowsNote.textContent = windowsAuth.reason || ''
+    return
+  }
+
+  setupEnableWindows.checked = false
+  setupEnableWindows.disabled = true
+  setupWindowsOption.hidden = true
+  setupWindowsNote.hidden = false
+  setupWindowsNote.textContent = windowsAuth?.reason || '当前设备暂不支持 Windows 认证解锁'
+}
+
+/**
+ * 渲染锁定门禁界面的 Windows 认证按钮与提示文案，并在开启自动唤起时触发一次验证。
+ * @param {object} status 当前状态快照。
+ * @returns {void} 无返回值。
+ */
+function configureLockScreen(status) {
+  setFormError(unlockError, '')
+  const win = status.windowsAuth
+  if (win?.enabled && win?.available) {
+    windowsUnlockBox.hidden = false
+    unlockWindowsLabel.textContent =
+      win.method === 'windows-hello' ? '使用 Windows Hello 解锁' : '使用 Windows 账户认证解锁'
+    windowsUnlockHint.textContent = win.reason || '验证系统身份后将自动解密密码箱'
+  } else {
+    windowsUnlockBox.hidden = true
+    windowsUnlockHint.textContent = ''
+  }
+
+  if (status.lockout?.remainingSeconds) {
+    setFormError(unlockError, `密码尝试次数过多，请 ${status.lockout.remainingSeconds} 秒后再试`)
+  }
+
+  if (win?.enabled && win?.available && win?.autoPrompt && !autoPromptSuppressedOnce) {
+    autoPromptSuppressedOnce = true
+    void triggerWindowsUnlock()
+  } else {
+    autoPromptSuppressedOnce = false
+    unlockPassword.focus()
+  }
+}
+
+/**
+ * 更新工作台底部的 Windows 认证状态标签。
+ * @param {object} windowsAuth Windows 认证状态。
+ * @returns {void} 无返回值。
+ */
+function updateFooterWindowsBadge(windowsAuth) {
+  if (!windowsAuth?.supported) {
+    footerWindowsStatus.textContent = '仅支持主密码解锁'
+    return
+  }
+  if (windowsAuth.enabled && windowsAuth.available) {
+    footerWindowsStatus.textContent = 'Windows 认证解锁已启用'
+    return
+  }
+  footerWindowsStatus.textContent = 'Windows 认证解锁未启用'
+}
+
+/**
+ * 拉取最新条目列表并刷新列表与当前选中详情。
+ * @returns {Promise<void>} 列表渲染完成后结束的 Promise。
+ */
+async function loadItems() {
+  const res = await invokeVault('list', { query: searchQuery, category: activeCategory })
+  if (!res.success) {
+    if (res.code === 'VAULT_LOCKED') {
+      await refreshStatus()
+      return
+    }
+    showToast(res.reason || '读取条目失败')
+    return
+  }
+
+  items = res.items || []
+  vaultCountBadge.textContent = String(res.total ?? items.length)
+  for (const [key, count] of Object.entries(res.counts || {})) {
+    const badge = document.querySelector(`[data-count="${key}"]`)
+    if (badge) badge.textContent = String(count)
+  }
+
+  renderItemList()
+
+  if (items.length === 0) {
+    activeId = null
+    activeSecret = null
+    stopTotpTimer()
+    detailContent.hidden = true
+    detailEmpty.hidden = false
+    return
+  }
+
+  const stillExists = items.some((item) => item.id === activeId)
+  const targetId = stillExists ? activeId : items[0].id
+  await selectItem(targetId)
+}
+
+/**
+ * 渲染左侧密码条目列表。
+ * @returns {void} 无返回值。
+ */
+function renderItemList() {
+  if (items.length === 0) {
+    itemList.innerHTML = ''
+    listEmpty.hidden = false
+    listEmpty.textContent = searchQuery
+      ? '没有匹配当前搜索条件的记录'
+      : '当前分类下暂无记录，点击“+ 新建”添加'
+    return
+  }
+
+  listEmpty.hidden = true
+  itemList.innerHTML = items
+    .map((item) => {
+      const selected = item.id === activeId ? 'true' : 'false'
+      const subtitle = item.username || item.url || CATEGORY_LABELS[item.category] || ''
+      return `
+        <button
+          type="button"
+          class="vault-row"
+          role="option"
+          data-item-id="${escapeHtml(item.id)}"
+          aria-selected="${selected}"
+        >
+          <span class="vault-row-top">
+            <span class="vault-row-title">${escapeHtml(item.title)}</span>
+            ${item.favorite ? '<span class="star-mark" aria-label="已收藏">★</span>' : ''}
+          </span>
+          <span class="vault-row-sub">${escapeHtml(subtitle)}</span>
+        </button>
+      `
+    })
+    .join('')
+}
+
+/**
+ * 选中条目并按需从主进程获取其加密详情与动态验证码。
+ * @param {string} id 条目 ID。
+ * @returns {Promise<void>} 详情渲染完成后结束的 Promise。
+ */
+async function selectItem(id) {
+  const summary = items.find((item) => item.id === id)
+  if (!summary) return
+
+  activeId = id
+  passwordRevealed = false
+  stopTotpTimer()
+
+  for (const row of itemList.querySelectorAll('.vault-row')) {
+    row.setAttribute('aria-selected', row.dataset.itemId === id ? 'true' : 'false')
+  }
+
+  const secretRes = await invokeVault('getSecret', { id })
+  if (!secretRes.success) {
+    if (secretRes.code === 'VAULT_LOCKED') {
+      await refreshStatus()
+      return
+    }
+    showToast(secretRes.reason || '读取条目详情失败')
+    return
+  }
+
+  activeSecret = secretRes.secret
+  renderDetail(summary, activeSecret)
+}
+
+/**
+ * 将条目摘要与按需解密得到的敏感信息渲染到右侧详情区。
+ * @param {object} summary 条目摘要。
+ * @param {object} secret 条目敏感字段。
+ * @returns {void} 无返回值。
+ */
+function renderDetail(summary, secret) {
+  detailEmpty.hidden = true
+  detailContent.hidden = false
+
+  detailCategoryBadge.textContent = CATEGORY_LABELS[summary.category] || '其他'
+  detailTitle.textContent = summary.title
+  detailFavoriteBtn.setAttribute('aria-pressed', summary.favorite ? 'true' : 'false')
+  detailFavoriteBtn.textContent = summary.favorite ? '已收藏 ★' : '收藏'
+
+  if (summary.username) {
+    detailUsernameRow.hidden = false
+    detailUsername.textContent = summary.username
+  } else {
+    detailUsernameRow.hidden = true
+  }
+
+  if (secret.password) {
+    detailPasswordRow.hidden = false
+    updatePasswordMaskDisplay()
+  } else {
+    detailPasswordRow.hidden = true
+  }
+
+  if (secret.totp) {
+    detailTotpRow.hidden = false
+    detailTotpCode.textContent = `${secret.totp.code.slice(0, 3)} ${secret.totp.code.slice(3)}`
+    detailTotpTimer.textContent = `${secret.totp.remainingSeconds}s`
+    startTotpRefresh(summary.id)
+  } else {
+    detailTotpRow.hidden = true
+  }
+
+  if (summary.url) {
+    detailUrlRow.hidden = false
+    detailUrl.textContent = summary.url
+  } else {
+    detailUrlRow.hidden = true
+  }
+
+  if (Array.isArray(summary.tags) && summary.tags.length > 0) {
+    detailTagsRow.hidden = false
+    detailTags.innerHTML = summary.tags
+      .map((tag) => `<span class="tag-chip">${escapeHtml(tag)}</span>`)
+      .join('')
+  } else {
+    detailTagsRow.hidden = true
+    detailTags.innerHTML = ''
+  }
+
+  if (secret.notes) {
+    detailNotesRow.hidden = false
+    detailNotes.textContent = secret.notes
+  } else {
+    detailNotesRow.hidden = true
+    detailNotes.textContent = ''
+  }
+
+  detailTimestamps.textContent = `创建于 ${dateFormatter.format(summary.createdAt)} · 更新于 ${dateFormatter.format(summary.updatedAt)}`
+}
+
+/**
+ * 根据显隐切换状态刷新详情区的密码文本显示。
+ * @returns {void} 无返回值。
+ */
+function updatePasswordMaskDisplay() {
+  if (!activeSecret) return
+  if (passwordRevealed) {
+    detailPassword.textContent = activeSecret.password
+    detailPassword.classList.remove('secret-mask')
+    detailRevealBtn.textContent = '隐藏'
+    detailRevealBtn.setAttribute('aria-pressed', 'true')
+    return
+  }
+  detailPassword.textContent = '•'.repeat(Math.min(Math.max(activeSecret.password.length, 8), 16))
+  detailPassword.classList.add('secret-mask')
+  detailRevealBtn.textContent = '显示'
+  detailRevealBtn.setAttribute('aria-pressed', 'false')
+}
+
+/**
+ * 启动每秒刷新的 TOTP 倒计时与周期刷新。
+ * @param {string} id 当前选中的条目 ID。
+ * @returns {void} 无返回值。
+ */
+function startTotpRefresh(id) {
+  stopTotpTimer()
+  let lastBucket = Math.floor(Date.now() / 30000)
+
+  totpTimer = setInterval(async () => {
+    if (activeId !== id || !activeSecret?.totp) {
+      stopTotpTimer()
+      return
+    }
+    const nowMs = Date.now()
+    const bucket = Math.floor(nowMs / 30000)
+    const remaining = 30 - (Math.floor(nowMs / 1000) % 30)
+    detailTotpTimer.textContent = `${remaining}s`
+
+    if (bucket !== lastBucket) {
+      lastBucket = bucket
+      const res = await invokeVault('getSecret', { id })
+      if (res.success && res.secret?.totp && activeId === id) {
+        activeSecret = res.secret
+        detailTotpCode.textContent = `${res.secret.totp.code.slice(0, 3)} ${res.secret.totp.code.slice(3)}`
+      }
+    }
+  }, 1000)
+}
+
+/**
+ * 触发 Windows 认证解锁流程。
+ * @returns {Promise<void>} 认证完成后结束的 Promise。
+ */
+async function triggerWindowsUnlock() {
+  if (windowsUnlockInFlight) return
+  windowsUnlockInFlight = true
+  unlockWindowsBtn.disabled = true
+  setFormError(unlockError, '')
+
+  try {
+    const res = await invokeVault('unlockWindows')
+    if (!res.success) {
+      setFormError(unlockError, res.reason || 'Windows 认证未通过')
+      unlockPassword.focus()
+      return
+    }
+    await renderByStatus(res.status)
+    showToast(
+      res.method === 'windows-hello' ? '已通过 Windows Hello 解锁' : '已通过 Windows 账户验证解锁'
+    )
+  } finally {
+    windowsUnlockInFlight = false
+    unlockWindowsBtn.disabled = false
+  }
+}
+
+/**
+ * 重新向主进程查询密码箱状态并刷新界面。
+ * @returns {Promise<void>} 状态同步完成后结束的 Promise。
+ */
+async function refreshStatus() {
+  const res = await invokeVault('status')
+  if (res.success && res.status) {
+    await renderByStatus(res.status)
+  }
+}
+
+/**
+ * 打开新建或编辑条目的原生模态对话框。
+ * @param {object|null} item 编辑模式下传入现有摘要，新建模式下传入 null。
+ * @returns {void} 无返回值。
+ */
+function openItemModal(item = null) {
+  editingItemId = item ? item.id : null
+  itemDialogTitle.textContent = item ? '编辑密码条目' : '新建密码条目'
+  itemSubmitBtn.textContent = item ? '保存修改' : '保存条目'
+  setFormError(itemFormError, '')
+
+  itemTitle.value = item ? item.title : ''
+  itemCategory.value = item ? item.category : 'login'
+  itemUsername.value = item ? item.username : ''
+  itemUrl.value = item ? item.url : ''
+  itemTags.value = item ? (item.tags || []).join(', ') : ''
+  itemFavorite.checked = item ? !!item.favorite : false
+
+  if (item && activeSecret && activeSecret.id === item.id) {
+    itemPassword.value = activeSecret.password || ''
+    itemTotp.value = activeSecret.totpSecret || ''
+    itemNotes.value = activeSecret.notes || ''
+  } else {
+    itemPassword.value = ''
+    itemTotp.value = ''
+    itemNotes.value = ''
+  }
+
+  itemPassword.type = 'password'
+  const revealBtn = itemForm.querySelector('[data-toggle-password="item-password"]')
+  if (revealBtn) {
+    revealBtn.setAttribute('aria-pressed', 'false')
+    revealBtn.textContent = '显示'
+  }
+  generatorPanel.hidden = true
+  toggleGeneratorBtn.setAttribute('aria-expanded', 'false')
+
+  itemDialog.showModal()
+}
+
+/**
+ * 打开安全设置对话框并回填最新策略。
+ * @returns {void} 无返回值。
+ */
+function openSettingsModal() {
+  if (!currentStatus) return
+  setFormError(settingsError, '')
+  setFormError(cpError, '')
+  cpSuccess.hidden = true
+  cpCurrent.value = ''
+  cpNew.value = ''
+  cpConfirm.value = ''
+
+  const win = currentStatus.windowsAuth
+  settingWindowsEnabled.checked = !!win.enabled
+  settingWindowsEnabled.disabled = !win.available
+  settingWindowsReason.textContent = win.available
+    ? '启用后可直接通过 Windows Hello 或当前账户密码解封本地密码箱。'
+    : win.reason || '当前设备不可用 Windows 认证解锁'
+
+  settingWindowsAutoprompt.checked = !!win.autoPrompt
+  settingWindowsAutoprompt.disabled = !settingWindowsEnabled.checked
+
+  settingLockOnHide.checked = currentStatus.settings.lockOnHide
+  settingAutolock.value = String(currentStatus.settings.autoLockMinutes)
+  settingClipboardClear.value = String(currentStatus.settings.clipboardClearSeconds)
+
+  settingsDialog.showModal()
+}
+
+/**
+ * 打开危险操作确认对话框（支持普通删除确认及“重置密码箱”文本二次确认）。
+ * @param {'delete-item'|'reset-vault'} mode 确认类型。
+ * @returns {void} 无返回值。
+ */
+function openConfirmModal(mode) {
+  confirmMode = mode
+  setFormError(confirmError, '')
+  confirmTextInput.value = ''
+
+  if (mode === 'delete-item') {
+    const current = items.find((item) => item.id === activeId)
+    if (!current) return
+    confirmDialogTitle.textContent = '删除密码条目'
+    confirmMessage.textContent = `确定删除“${current.title}”吗？删除后无法撤销。`
+    confirmInputWrap.hidden = true
+    confirmTextInput.required = false
+    confirmOkBtn.textContent = '确认删除'
+  } else {
+    confirmDialogTitle.textContent = '重置密码箱'
+    confirmMessage.textContent = '此操作将永久删除本机所有密码箱条目、主密码与 Windows 解锁绑定。'
+    confirmInputWrap.hidden = false
+    confirmTextInput.required = true
+    confirmOkBtn.textContent = '确认清空重置'
+  }
+
+  confirmDialog.showModal()
+}
+
+// 注册所有密码显隐切换按钮。
+for (const toggleBtn of document.querySelectorAll('[data-toggle-password]')) {
+  toggleBtn.addEventListener('click', () => {
+    const targetId = toggleBtn.dataset.togglePassword
+    const input = document.getElementById(targetId)
+    if (!input) return
+    const nextShown = input.type === 'password'
+    input.type = nextShown ? 'text' : 'password'
+    toggleBtn.setAttribute('aria-pressed', nextShown ? 'true' : 'false')
+    toggleBtn.textContent = nextShown ? '隐藏' : '显示'
+  })
+}
+
+// 注册原生对话框的关闭按钮与 returnValue 清理。
+for (const closeBtn of document.querySelectorAll('[data-close-dialog]')) {
+  closeBtn.addEventListener('click', () => {
+    const dialog = document.getElementById(closeBtn.dataset.closeDialog)
+    if (dialog?.open) dialog.close('cancel')
+  })
+}
+
+for (const dialog of [itemDialog, settingsDialog, confirmDialog]) {
+  dialog.addEventListener('close', () => {
+    dialog.returnValue = ''
+  })
+}
+
+setupPassword.addEventListener('input', () => {
+  setFormError(setupError, '')
+  const { score, label } = measurePasswordStrength(setupPassword.value)
+  setupStrengthBar.dataset.score = String(score)
+  setupStrengthText.textContent = `强度：${label}`
+})
+
+setupConfirm.addEventListener('input', () => setFormError(setupError, ''))
+
+setupForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  setFormError(setupError, '')
+
+  const masterPassword = setupPassword.value
+  const confirmPassword = setupConfirm.value
+  if (masterPassword.length < 6) {
+    setFormError(setupError, '主密码至少需要 6 个字符')
+    setupPassword.focus()
+    return
+  }
+  if (masterPassword !== confirmPassword) {
+    setFormError(setupError, '两次输入的主密码不一致')
+    setupConfirm.focus()
+    return
+  }
+
+  setupSubmit.disabled = true
+  try {
+    const res = await invokeVault('initialize', {
+      masterPassword,
+      confirmPassword,
+      enableWindowsAuth: !setupEnableWindows.disabled && setupEnableWindows.checked
+    })
+    if (!res.success) {
+      setFormError(setupError, res.reason || '初始化密码箱失败')
+      return
+    }
+    await renderByStatus(res.status)
+    showToast('密码箱已初始化并加密保存')
+  } finally {
+    setupSubmit.disabled = false
+  }
+})
+
+unlockWindowsBtn.addEventListener('click', () => {
+  void triggerWindowsUnlock()
+})
+
+unlockPassword.addEventListener('input', () => setFormError(unlockError, ''))
+
+unlockForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  setFormError(unlockError, '')
+  const masterPassword = unlockPassword.value
+  if (!masterPassword) {
+    setFormError(unlockError, '请输入主密码')
+    unlockPassword.focus()
+    return
+  }
+
+  unlockSubmit.disabled = true
+  try {
+    const res = await invokeVault('unlockPassword', { masterPassword })
+    if (!res.success) {
+      setFormError(unlockError, res.reason || '主密码错误')
+      unlockPassword.select()
+      unlockPassword.focus()
+      return
+    }
+    unlockPassword.value = ''
+    await renderByStatus(res.status)
+  } finally {
+    unlockSubmit.disabled = false
+  }
+})
+
+forgotResetBtn.addEventListener('click', () => openConfirmModal('reset-vault'))
+settingsResetBtn.addEventListener('click', () => {
+  if (settingsDialog.open) settingsDialog.close()
+  openConfirmModal('reset-vault')
+})
+
+lockNowBtn.addEventListener('click', async () => {
+  autoPromptSuppressedOnce = true
+  const res = await invokeVault('lock')
+  if (res.success && res.status) {
+    await renderByStatus(res.status)
+  }
+})
+
+newItemBtn.addEventListener('click', () => openItemModal(null))
+openSettingsBtn.addEventListener('click', () => openSettingsModal())
+
+vaultSearch.addEventListener('input', () => {
+  searchQuery = vaultSearch.value
+  clearSearchBtn.hidden = !searchQuery
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    void loadItems()
+  }, 120)
+})
+
+clearSearchBtn.addEventListener('click', () => {
+  searchQuery = ''
+  vaultSearch.value = ''
+  clearSearchBtn.hidden = true
+  vaultSearch.focus()
+  void loadItems()
+})
+
+for (const catBtn of document.querySelectorAll('.cat-btn')) {
+  catBtn.addEventListener('click', () => {
+    activeCategory = catBtn.dataset.category || 'all'
+    for (const btn of document.querySelectorAll('.cat-btn')) {
+      btn.setAttribute('aria-pressed', btn === catBtn ? 'true' : 'false')
+    }
+    void loadItems()
+  })
+}
+
+itemList.addEventListener('click', (event) => {
+  const row = event.target.closest('.vault-row')
+  if (!row) return
+  void selectItem(row.dataset.itemId)
+})
+
+itemList.addEventListener('keydown', (event) => {
+  if (items.length === 0) return
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  event.preventDefault()
+  const idx = items.findIndex((item) => item.id === activeId)
+  const nextIdx =
+    event.key === 'ArrowDown'
+      ? Math.min(items.length - 1, idx + 1)
+      : Math.max(0, idx <= 0 ? 0 : idx - 1)
+  if (items[nextIdx]) {
+    void selectItem(items[nextIdx].id)
+  }
+})
+
+detailRevealBtn.addEventListener('click', () => {
+  passwordRevealed = !passwordRevealed
+  updatePasswordMaskDisplay()
+})
+
+detailFavoriteBtn.addEventListener('click', async () => {
+  if (!activeId) return
+  const res = await invokeVault('toggleFavorite', { id: activeId })
+  if (!res.success) {
+    showToast(res.reason || '操作失败')
+    return
+  }
+  await loadItems()
+})
+
+detailEditBtn.addEventListener('click', () => {
+  const current = items.find((item) => item.id === activeId)
+  if (current) openItemModal(current)
+})
+
+detailDeleteBtn.addEventListener('click', () => openConfirmModal('delete-item'))
+
+for (const copyBtn of document.querySelectorAll('[data-copy-field]')) {
+  copyBtn.addEventListener('click', async () => {
+    if (!activeId) return
+    const field = copyBtn.dataset.copyField
+    const res = await invokeVault('copyField', { id: activeId, field })
+    if (!res.success) {
+      if (res.code === 'VAULT_LOCKED') {
+        await refreshStatus()
+        return
+      }
+      showToast(res.reason || '复制失败')
+      return
+    }
+    if (res.autoClearSeconds > 0) {
+      showToast(`已安全复制，${res.autoClearSeconds} 秒后自动清空剪贴板`)
+    } else {
+      showToast('已复制到剪贴板')
+    }
+  })
+}
+
+toggleGeneratorBtn.addEventListener('click', () => {
+  const nextOpen = generatorPanel.hidden
+  generatorPanel.hidden = !nextOpen
+  toggleGeneratorBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false')
+})
+
+genLength.addEventListener('input', () => {
+  genLengthVal.textContent = genLength.value
+})
+
+genApplyBtn.addEventListener('click', async () => {
+  setFormError(itemFormError, '')
+  const res = await invokeVault('generatePassword', {
+    length: Number(genLength.value),
+    uppercase: genUpper.checked,
+    lowercase: genLower.checked,
+    numbers: genNum.checked,
+    symbols: genSym.checked,
+    excludeAmbiguous: genAmbig.checked
+  })
+  if (!res.success) {
+    setFormError(itemFormError, res.reason || '生成密码失败')
+    return
+  }
+  itemPassword.value = res.password
+  itemPassword.type = 'text'
+  const revealBtn = itemForm.querySelector('[data-toggle-password="item-password"]')
+  if (revealBtn) {
+    revealBtn.setAttribute('aria-pressed', 'true')
+    revealBtn.textContent = '隐藏'
+  }
+})
+
+itemForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  setFormError(itemFormError, '')
+  const title = itemTitle.value.trim()
+  if (!title) {
+    setFormError(itemFormError, '请输入条目名称')
+    itemTitle.focus()
+    return
+  }
+
+  const tags = itemTags.value
+    .split(/[,，]/)
+    .map((tag) => tag.trim())
+    .filter(Boolean)
+
+  const payload = {
+    title,
+    category: itemCategory.value,
+    username: itemUsername.value.trim(),
+    password: itemPassword.value,
+    url: itemUrl.value.trim(),
+    totpSecret: itemTotp.value.trim(),
+    tags,
+    notes: itemNotes.value,
+    favorite: itemFavorite.checked
+  }
+
+  itemSubmitBtn.disabled = true
+  try {
+    const res = editingItemId
+      ? await invokeVault('update', { id: editingItemId, ...payload })
+      : await invokeVault('create', payload)
+    if (!res.success) {
+      setFormError(itemFormError, res.reason || '保存条目失败')
+      return
+    }
+    const savedId = res.item?.id
+    itemDialog.close('saved')
+    if (savedId) activeId = savedId
+    await loadItems()
+    showToast(editingItemId ? '条目已更新' : '条目已加密保存')
+  } finally {
+    itemSubmitBtn.disabled = false
+  }
+})
+
+settingWindowsEnabled.addEventListener('change', () => {
+  settingWindowsAutoprompt.disabled = !settingWindowsEnabled.checked
+  if (!settingWindowsEnabled.checked) {
+    settingWindowsAutoprompt.checked = false
+  }
+})
+
+settingsForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  setFormError(settingsError, '')
+  const res = await invokeVault('updateSettings', {
+    windowsUnlockEnabled: settingWindowsEnabled.checked,
+    autoPromptWindowsUnlock: settingWindowsAutoprompt.checked,
+    lockOnHide: settingLockOnHide.checked,
+    autoLockMinutes: Number(settingAutolock.value),
+    clipboardClearSeconds: Number(settingClipboardClear.value)
+  })
+  if (!res.success) {
+    setFormError(settingsError, res.reason || '保存设置失败')
+    return
+  }
+  currentStatus = res.status
+  updateFooterWindowsBadge(res.status.windowsAuth)
+  settingsDialog.close('saved')
+  showToast('安全策略已更新')
+})
+
+changePasswordForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  setFormError(cpError, '')
+  cpSuccess.hidden = true
+
+  const res = await invokeVault('changeMasterPassword', {
+    currentPassword: cpCurrent.value,
+    newPassword: cpNew.value,
+    confirmPassword: cpConfirm.value
+  })
+  if (!res.success) {
+    setFormError(cpError, res.reason || '修改主密码失败')
+    return
+  }
+  cpCurrent.value = ''
+  cpNew.value = ''
+  cpConfirm.value = ''
+  cpSuccess.textContent = '主密码已更新'
+  cpSuccess.hidden = false
+})
+
+confirmForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  setFormError(confirmError, '')
+
+  if (confirmMode === 'delete-item') {
+    if (!activeId) return
+    const res = await invokeVault('delete', { id: activeId })
+    if (!res.success) {
+      setFormError(confirmError, res.reason || '删除失败')
+      return
+    }
+    confirmDialog.close('confirmed')
+    activeId = null
+    activeSecret = null
+    await loadItems()
+    showToast('条目已删除')
+    return
+  }
+
+  if (confirmMode === 'reset-vault') {
+    const res = await invokeVault('resetVault', { confirmText: confirmTextInput.value.trim() })
+    if (!res.success) {
+      setFormError(confirmError, res.reason || '重置密码箱失败')
+      confirmTextInput.focus()
+      return
+    }
+    confirmDialog.close('confirmed')
+    await renderByStatus(res.status)
+  }
+})
+
+// 快捷键支持，且遵循 IME 组合输入保护规则。
+document.addEventListener('keydown', (event) => {
+  if (event.isComposing) return
+  const mod = event.ctrlKey || event.metaKey
+  if (!mod) return
+
+  if (!vaultScreen.hidden) {
+    if (event.key.toLowerCase() === 'k') {
+      event.preventDefault()
+      vaultSearch.focus()
+      vaultSearch.select()
+    } else if (event.key.toLowerCase() === 'n') {
+      event.preventDefault()
+      openItemModal(null)
+    } else if (event.key.toLowerCase() === 'l') {
+      event.preventDefault()
+      lockNowBtn.click()
+    }
+  } else if (!lockScreen.hidden && event.key.toLowerCase() === 'w' && !windowsUnlockBox.hidden) {
+    event.preventDefault()
+    void triggerWindowsUnlock()
+  }
+})
+
+// 监听宿主广播的锁定事件（空闲超时、隐藏自动锁、系统锁屏）并同步清理前端内存。
+window.passwordVault.onLocked(() => {
+  wipeClientSecrets()
+  void refreshStatus()
+})
+
+if (window.ztools?.onPluginEnter) {
+  window.ztools.onPluginEnter(() => {
+    void refreshStatus()
+  })
+}
+
+void refreshStatus()

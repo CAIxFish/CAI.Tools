@@ -43,6 +43,8 @@ const DEVICE_EXACT_KEYS = new Set([
   toHostDocId(HOST_STORAGE_KEYS.mcpDbCredentials),
   toHostDocId(HOST_STORAGE_KEYS.mcpDbRecentBlocks),
   toHostDocId(HOST_STORAGE_KEYS.hybridFlows),
+  toHostDocId(HOST_STORAGE_KEYS.passwordVaultConfig),
+  toHostDocId(HOST_STORAGE_KEYS.passwordVaultItems),
   'ZTOOLS/plugin-market-cache',
   'ZTOOLS/development-projects',
   'SYNC/accounts',

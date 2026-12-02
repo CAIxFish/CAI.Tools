@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+    />
+    <title>CAI.Tools 密码箱</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.mjs"></script>
+  </head>
+  <body>
+    <main class="app-shell" aria-label="CAI.Tools 密码箱">
+      <!-- 首次初始化密码箱界面 -->
+      <section id="setup-screen" class="gate-screen" aria-labelledby="setup-title" hidden>
+        <div class="gate-card">
+          <div class="gate-header">
+            <img src="logo.svg" alt="" class="gate-logo" width="44" height="44" />
+            <div>
+              <p class="eyebrow">CAI.Tools · 本机加密</p>
+              <h1 id="setup-title">创建你的密码箱</h1>
+            </div>
+          </div>
+          <p class="gate-desc">
+            所有账号与密码均在本地通过 AES-256-GCM 加密保存，仅支持主密码或本机 Windows
+            身份认证解锁。
+          </p>
+          <form id="setup-form" class="gate-form" novalidate>
+            <div class="field-group">
+              <label for="setup-password"
+                >主密码 <span class="required-mark" aria-hidden="true">*</span></label
+              >
+              <div class="password-input-row">
+                <input
+                  id="setup-password"
+                  name="masterPassword"
+                  type="password"
+                  autocomplete="new-password"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  minlength="6"
+                  maxlength="256"
+                  required
+                  aria-describedby="setup-strength-text setup-password-hint"
+                />
+                <button
+                  type="button"
+                  class="icon-toggle"
+                  data-toggle-password="setup-password"
+                  aria-pressed="false"
+                  aria-label="显示主密码"
+                >
+                  显示
+                </button>
+              </div>
+              <div class="strength-meter" aria-hidden="true">
+                <span id="setup-strength-bar" class="strength-bar" data-score="0"></span>
+              </div>
+              <div class="field-meta">
+                <span id="setup-password-hint" class="hint"
+                  >至少 6 位字符，建议包含字母、数字与符号</span
+                >
+                <span id="setup-strength-text" class="strength-label">强度：极弱</span>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label for="setup-confirm"
+                >确认主密码 <span class="required-mark" aria-hidden="true">*</span></label
+              >
+              <div class="password-input-row">
+                <input
+                  id="setup-confirm"
+                  name="confirmPassword"
+                  type="password"
+                  autocomplete="new-password"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  minlength="6"
+                  maxlength="256"
+                  required
+                />
+                <button
+                  type="button"
+                  class="icon-toggle"
+                  data-toggle-password="setup-confirm"
+                  aria-pressed="false"
+                  aria-label="显示确认密码"
+                >
+                  显示
+                </button>
+              </div>
+            </div>
+
+            <div id="setup-windows-option" class="checkbox-row">
+              <input id="setup-enable-windows" name="enableWindowsAuth" type="checkbox" checked />
+              <label for="setup-enable-windows">
+                启用 Windows 认证直接解锁（Windows Hello / 系统账户验证）
+              </label>
+            </div>
+            <p id="setup-windows-note" class="hint" hidden></p>
+            <p id="setup-error" class="form-error" role="alert" hidden></p>
+
+            <button id="setup-submit" type="submit" class="primary-btn full-width">
+              初始化并进入密码箱
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 锁定 / 解锁门禁界面 -->
+      <section id="lock-screen" class="gate-screen" aria-labelledby="lock-title" hidden>
+        <div class="gate-card">
+          <div class="gate-header">
+            <img src="logo.svg" alt="" class="gate-logo" width="44" height="44" />
+            <div>
+              <p class="eyebrow">CAI.Tools · 密码箱已锁定</p>
+              <h1 id="lock-title">验证身份以解锁</h1>
+            </div>
+          </div>
+          <p id="lock-subtitle" class="gate-desc">
+            输入主密码，或使用本机 Windows 身份认证快速解锁。
+          </p>
+
+          <div id="windows-unlock-box" class="windows-unlock-box" hidden>
+            <button id="unlock-windows-btn" type="button" class="windows-btn full-width">
+              <span class="windows-badge" aria-hidden="true">⊞</span>
+              <span id="unlock-windows-label">使用 Windows 认证解锁</span>
+            </button>
+            <p id="windows-unlock-hint" class="hint"></p>
+            <div class="divider"><span>或使用主密码解锁</span></div>
+          </div>
+
+          <form id="unlock-form" class="gate-form" novalidate>
+            <div class="field-group">
+              <label for="unlock-password">主密码</label>
+              <div class="password-input-row">
+                <input
+                  id="unlock-password"
+                  name="masterPassword"
+                  type="password"
+                  autocomplete="current-password"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  required
+                />
+                <button
+                  type="button"
+                  class="icon-toggle"
+                  data-toggle-password="unlock-password"
+                  aria-pressed="false"
+                  aria-label="显示主密码"
+                >
+                  显示
+                </button>
+              </div>
+            </div>
+
+            <p id="unlock-error" class="form-error" role="alert" hidden></p>
+
+            <button id="unlock-submit" type="submit" class="primary-btn full-width">
+              解锁密码箱
+            </button>
+          </form>
+
+          <div class="gate-footer-actions">
+            <button id="forgot-reset-btn" type="button" class="text-danger-btn">
+              忘记主密码？重置密码箱
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 已解锁密码箱工作台 -->
+      <section id="vault-screen" class="vault-screen" aria-label="密码箱工作台" hidden>
+        <header class="vault-header">
+          <div class="brand">
+            <img src="logo.svg" alt="" width="24" height="24" />
+            <span class="brand-title">密码箱</span>
+            <span id="vault-count-badge" class="count-badge">0</span>
+          </div>
+          <search class="search-wrap">
+            <input
+              id="vault-search"
+              type="search"
+              aria-label="搜索条目名称、账号、网址、标签或备注"
+              placeholder="搜索标题、账号、网址或标签… (Ctrl K)"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+            />
+            <button
+              id="clear-search-btn"
+              type="button"
+              class="subtle-btn compact"
+              aria-label="清除搜索"
+              hidden
+            >
+              清除
+            </button>
+          </search>
+          <div class="header-actions">
+            <button id="new-item-btn" type="button" class="primary-btn">+ 新建</button>
+            <button id="open-settings-btn" type="button" class="subtle-btn">设置</button>
+            <button id="lock-now-btn" type="button" class="subtle-btn">锁定</button>
+          </div>
+        </header>
+
+        <nav class="category-bar" aria-label="密码分类筛选">
+          <button type="button" class="cat-btn" data-category="all" aria-pressed="true">
+            全部 <span data-count="all">0</span>
+          </button>
+          <button type="button" class="cat-btn" data-category="favorites" aria-pressed="false">
+            收藏 <span data-count="favorites">0</span>
+          </button>
+          <button type="button" class="cat-btn" data-category="login" aria-pressed="false">
+            网站登录 <span data-count="login">0</span>
+          </button>
+          <button type="button" class="cat-btn" data-category="api-key" aria-pressed="false">
+            密钥/Token <span data-count="api-key">0</span>
+          </button>
+          <button type="button" class="cat-btn" data-category="card" aria-pressed="false">
+            银行卡 <span data-count="card">0</span>
+          </button>
+          <button type="button" class="cat-btn" data-category="note" aria-pressed="false">
+            安全笔记 <span data-count="note">0</span>
+          </button>
+          <button type="button" class="cat-btn" data-category="other" aria-pressed="false">
+            其他 <span data-count="other">0</span>
+          </button>
+        </nav>
+
+        <div class="workspace-body">
+          <section class="list-pane" aria-label="密码条目列表">
+            <div
+              id="item-list"
+              class="item-list"
+              role="listbox"
+              aria-label="密码条目"
+              tabindex="0"
+            ></div>
+            <div id="list-empty" class="empty-state" hidden></div>
+          </section>
+
+          <section class="detail-pane" aria-label="条目详情">
+            <div id="detail-empty" class="detail-empty">
+              <p>选择左侧条目查看详情，或点击右上角“+ 新建”添加第一条记录。</p>
+            </div>
+            <div id="detail-content" class="detail-content" hidden>
+              <div class="detail-head">
+                <div class="detail-title-wrap">
+                  <span id="detail-category-badge" class="pill"></span>
+                  <h2 id="detail-title"></h2>
+                </div>
+                <div class="detail-head-actions">
+                  <button
+                    id="detail-favorite-btn"
+                    type="button"
+                    class="subtle-btn"
+                    aria-pressed="false"
+                  >
+                    收藏
+                  </button>
+                  <button id="detail-edit-btn" type="button" class="subtle-btn">编辑</button>
+                  <button id="detail-delete-btn" type="button" class="danger-outline-btn">
+                    删除
+                  </button>
+                </div>
+              </div>
+
+              <div class="detail-fields">
+                <div class="detail-card" id="detail-username-row">
+                  <span class="detail-label">账号 / 用户名</span>
+                  <div class="detail-value-row">
+                    <code id="detail-username" class="detail-value"></code>
+                    <button type="button" class="subtle-btn compact" data-copy-field="username">
+                      复制
+                    </button>
+                  </div>
+                </div>
+
+                <div class="detail-card" id="detail-password-row">
+                  <span class="detail-label">密码 / 密钥</span>
+                  <div class="detail-value-row">
+                    <code id="detail-password" class="detail-value secret-mask">••••••••••••</code>
+                    <div class="inline-actions">
+                      <button
+                        id="detail-reveal-btn"
+                        type="button"
+                        class="subtle-btn compact"
+                        aria-pressed="false"
+                      >
+                        显示
+                      </button>
+                      <button type="button" class="primary-btn compact" data-copy-field="password">
+                        复制密码
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="detail-card" id="detail-totp-row" hidden>
+                  <span class="detail-label">双重验证 (TOTP)</span>
+                  <div class="detail-value-row">
+                    <div class="totp-display">
+                      <code id="detail-totp-code" class="totp-code">------</code>
+                      <span id="detail-totp-timer" class="totp-timer">30s</span>
+                    </div>
+                    <button type="button" class="subtle-btn compact" data-copy-field="totp">
+                      复制验证码
+                    </button>
+                  </div>
+                </div>
+
+                <div class="detail-card" id="detail-url-row" hidden>
+                  <span class="detail-label">网址 / 入口</span>
+                  <div class="detail-value-row">
+                    <code id="detail-url" class="detail-value wrap"></code>
+                    <button type="button" class="subtle-btn compact" data-copy-field="url">
+                      复制
+                    </button>
+                  </div>
+                </div>
+
+                <div class="detail-card" id="detail-tags-row" hidden>
+                  <span class="detail-label">标签</span>
+                  <div id="detail-tags" class="tag-list"></div>
+                </div>
+
+                <div class="detail-card" id="detail-notes-row" hidden>
+                  <span class="detail-label">备注</span>
+                  <pre id="detail-notes" class="detail-notes"></pre>
+                </div>
+              </div>
+
+              <p id="detail-timestamps" class="detail-timestamps"></p>
+            </div>
+          </section>
+        </div>
+
+        <footer class="vault-footer">
+          <div class="footer-status">
+            <span class="security-dot" aria-hidden="true"></span>
+            <span>AES-256-GCM 本机加密</span>
+            <span id="footer-windows-status" class="footer-chip"></span>
+          </div>
+          <div class="footer-right">
+            <span id="toast-status" class="toast-status" role="status" aria-live="polite"></span>
+            <span class="key-help"
+              ><kbd>Ctrl K</kbd> 搜索 <kbd>Ctrl N</kbd> 新建 <kbd>Ctrl L</kbd> 锁定</span
+            >
+          </div>
+        </footer>
+      </section>
+    </main>
+
+    <!-- 新建 / 编辑条目对话框 -->
+    <dialog id="item-dialog" aria-labelledby="item-dialog-title">
+      <form id="item-form" class="modal-form" novalidate>
+        <header class="modal-header">
+          <h1 id="item-dialog-title">新建密码条目</h1>
+          <button
+            type="button"
+            class="close-btn"
+            data-close-dialog="item-dialog"
+            aria-label="关闭窗口"
+          >
+            ×
+          </button>
+        </header>
+
+        <div class="modal-body">
+          <div class="form-row-2">
+            <div class="field-group">
+              <label for="item-title"
+                >名称 <span class="required-mark" aria-hidden="true">*</span></label
+              >
+              <input
+                id="item-title"
+                name="title"
+                type="text"
+                maxlength="120"
+                required
+                autofocus
+                placeholder="例如：GitHub、公司内网"
+              />
+            </div>
+            <div class="field-group">
+              <label for="item-category">分类</label>
+              <select id="item-category" name="category">
+                <option value="login">网站登录</option>
+                <option value="api-key">密钥 / Token</option>
+                <option value="card">银行卡</option>
+                <option value="note">安全笔记</option>
+                <option value="other">其他</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="item-username">账号 / 用户名 / Key ID</label>
+            <input
+              id="item-username"
+              name="username"
+              type="text"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              maxlength="320"
+              placeholder="邮箱、用户名或标识"
+            />
+          </div>
+
+          <div class="field-group">
+            <div class="label-with-action">
+              <label for="item-password">密码 / Secret</label>
+              <button
+                id="toggle-generator-btn"
+                type="button"
+                class="text-link-btn"
+                aria-expanded="false"
+                aria-controls="generator-panel"
+              >
+                随机生成强密码
+              </button>
+            </div>
+            <div class="password-input-row">
+              <input
+                id="item-password"
+                name="password"
+                type="password"
+                autocomplete="new-password"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                maxlength="2048"
+              />
+              <button
+                type="button"
+                class="icon-toggle"
+                data-toggle-password="item-password"
+                aria-pressed="false"
+                aria-label="显示条目密码"
+              >
+                显示
+              </button>
+            </div>
+            <div id="generator-panel" class="generator-panel" hidden>
+              <div class="generator-row">
+                <label for="gen-length">长度：<strong id="gen-length-val">16</strong></label>
+                <input id="gen-length" type="range" min="8" max="48" value="16" />
+                <button id="gen-apply-btn" type="button" class="primary-btn compact">
+                  生成并填入
+                </button>
+              </div>
+              <div class="generator-options">
+                <label class="inline-check"
+                  ><input id="gen-upper" type="checkbox" checked /> 大写 A-Z</label
+                >
+                <label class="inline-check"
+                  ><input id="gen-lower" type="checkbox" checked /> 小写 a-z</label
+                >
+                <label class="inline-check"
+                  ><input id="gen-num" type="checkbox" checked /> 数字 0-9</label
+                >
+                <label class="inline-check"
+                  ><input id="gen-sym" type="checkbox" checked /> 符号 !@#</label
+                >
+                <label class="inline-check"
+                  ><input id="gen-ambig" type="checkbox" /> 排除易混淆字符</label
+                >
+              </div>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="field-group">
+              <label for="item-url">网址 / 地址</label>
+              <input
+                id="item-url"
+                name="url"
+                type="text"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                maxlength="1024"
+                placeholder="https://example.com"
+              />
+            </div>
+            <div class="field-group">
+              <label for="item-totp">TOTP 密钥（可选）</label>
+              <input
+                id="item-totp"
+                name="totpSecret"
+                type="text"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                maxlength="256"
+                placeholder="Base32 密钥，如 JBSWY3DPEHPK3PXP"
+              />
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="item-tags">标签（逗号分隔）</label>
+            <input
+              id="item-tags"
+              name="tags"
+              type="text"
+              autocomplete="off"
+              placeholder="工作, 常用"
+            />
+          </div>
+
+          <div class="field-group">
+            <label for="item-notes">备注</label>
+            <textarea id="item-notes" name="notes" rows="3" maxlength="8192"></textarea>
+          </div>
+
+          <div class="checkbox-row">
+            <input id="item-favorite" name="favorite" type="checkbox" />
+            <label for="item-favorite">标记为收藏（在列表顶部优先展示）</label>
+          </div>
+
+          <p id="item-form-error" class="form-error" role="alert" hidden></p>
+        </div>
+
+        <footer class="modal-footer">
+          <button type="button" class="subtle-btn" data-close-dialog="item-dialog">取消</button>
+          <button id="item-submit-btn" type="submit" class="primary-btn">保存条目</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <!-- 密码箱安全设置对话框 -->
+    <dialog id="settings-dialog" aria-labelledby="settings-dialog-title">
+      <div class="modal-form">
+        <header class="modal-header">
+          <h1 id="settings-dialog-title">密码箱安全设置</h1>
+          <button
+            type="button"
+            class="close-btn"
+            data-close-dialog="settings-dialog"
+            aria-label="关闭设置"
+          >
+            ×
+          </button>
+        </header>
+
+        <div class="modal-body settings-sections">
+          <form id="settings-form" class="settings-block" novalidate>
+            <h2>解锁与安全策略</h2>
+            <div class="checkbox-row">
+              <input id="setting-windows-enabled" type="checkbox" autofocus />
+              <label for="setting-windows-enabled">允许使用 Windows 认证直接解锁</label>
+            </div>
+            <p id="setting-windows-reason" class="hint"></p>
+
+            <div class="checkbox-row">
+              <input id="setting-windows-autoprompt" type="checkbox" />
+              <label for="setting-windows-autoprompt"
+                >打开已锁定的密码箱时自动唤起 Windows 认证</label
+              >
+            </div>
+
+            <div class="checkbox-row">
+              <input id="setting-lock-on-hide" type="checkbox" />
+              <label for="setting-lock-on-hide">离开或隐藏密码箱视图时立即锁定</label>
+            </div>
+
+            <div class="form-row-2">
+              <div class="field-group">
+                <label for="setting-autolock">空闲自动锁定</label>
+                <select id="setting-autolock">
+                  <option value="1">1 分钟</option>
+                  <option value="5">5 分钟</option>
+                  <option value="15">15 分钟</option>
+                  <option value="30">30 分钟</option>
+                  <option value="0">不自动锁定</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="setting-clipboard-clear">复制敏感内容后清理剪贴板</label>
+                <select id="setting-clipboard-clear">
+                  <option value="15">15 秒后清理</option>
+                  <option value="30">30 秒后清理</option>
+                  <option value="60">60 秒后清理</option>
+                  <option value="0">不自动清理</option>
+                </select>
+              </div>
+            </div>
+
+            <p id="settings-error" class="form-error" role="alert" hidden></p>
+            <div class="inline-right">
+              <button type="submit" class="primary-btn">保存安全策略</button>
+            </div>
+          </form>
+
+          <form id="change-password-form" class="settings-block" novalidate>
+            <h2>修改主密码</h2>
+            <div class="field-group">
+              <label for="cp-current">当前主密码</label>
+              <input
+                id="cp-current"
+                type="password"
+                autocomplete="current-password"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                required
+              />
+            </div>
+            <div class="form-row-2">
+              <div class="field-group">
+                <label for="cp-new">新主密码</label>
+                <input
+                  id="cp-new"
+                  type="password"
+                  autocomplete="new-password"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  minlength="6"
+                  maxlength="256"
+                  required
+                />
+              </div>
+              <div class="field-group">
+                <label for="cp-confirm">确认新主密码</label>
+                <input
+                  id="cp-confirm"
+                  type="password"
+                  autocomplete="new-password"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  minlength="6"
+                  maxlength="256"
+                  required
+                />
+              </div>
+            </div>
+            <p id="cp-error" class="form-error" role="alert" hidden></p>
+            <p id="cp-success" class="form-success" role="status" hidden></p>
+            <div class="inline-right">
+              <button type="submit" class="subtle-btn">更新主密码</button>
+            </div>
+          </form>
+
+          <div class="settings-block danger-zone">
+            <h2>危险操作</h2>
+            <p class="hint">重置将彻底清除所有已保存密码与密钥，无法恢复。</p>
+            <button id="settings-reset-btn" type="button" class="danger-outline-btn">
+              清空并重置密码箱
+            </button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- 危险确认对话框（删除条目 / 重置密码箱） -->
+    <dialog id="confirm-dialog" aria-labelledby="confirm-dialog-title">
+      <form id="confirm-form" class="modal-form compact-modal" novalidate>
+        <header class="modal-header">
+          <h1 id="confirm-dialog-title">确认操作</h1>
+          <button
+            type="button"
+            class="close-btn"
+            data-close-dialog="confirm-dialog"
+            aria-label="取消"
+          >
+            ×
+          </button>
+        </header>
+        <div class="modal-body">
+          <p id="confirm-message" class="confirm-message"></p>
+          <div id="confirm-input-wrap" class="field-group" hidden>
+            <label for="confirm-text-input">请输入“重置密码箱”以确认</label>
+            <input
+              id="confirm-text-input"
+              type="text"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              placeholder="重置密码箱"
+            />
+          </div>
+          <p id="confirm-error" class="form-error" role="alert" hidden></p>
+        </div>
+        <footer class="modal-footer">
+          <button
+            id="confirm-cancel-btn"
+            type="button"
+            class="subtle-btn"
+            data-close-dialog="confirm-dialog"
+            autofocus
+          >
+            取消
+          </button>
+          <button id="confirm-ok-btn" type="submit" class="danger-btn">确认</button>
+        </footer>
+      </form>
+    </dialog>
+  </body>
+</html>

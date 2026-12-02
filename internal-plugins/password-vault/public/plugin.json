@@ -1,0 +1,17 @@
+{
+  "name": "password-vault",
+  "title": "密码箱",
+  "version": "1.0.0",
+  "description": "本地加密密码箱，支持主密码与 Windows 认证直接解锁",
+  "author": "CAI",
+  "main": "index.html",
+  "preload": "preload.js",
+  "logo": "logo.svg",
+  "features": [
+    {
+      "code": "vault",
+      "explain": "打开本地密码箱管理账号与密码",
+      "cmds": ["密码箱", "密码本", "密码管理", "Password Vault", "Vault"]
+    }
+  ]
+}

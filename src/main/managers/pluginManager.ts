@@ -25,6 +25,7 @@ import { registerIconProtocolForSession } from '../core/iconProtocol'
 import lmdbInstance from '../core/lmdb/lmdbInstance'
 import databaseAPI from '../api/shared/database'
 import proxyManager from './proxyManager'
+import { passwordVaultService } from '../core/passwordVault/service'
 import {
   EnterPayload,
   PluginAssemblyCoordinator,
@@ -906,6 +907,9 @@ export class PluginManager {
       // 获取插件名称
       const cached = this.pluginViews.find((v) => v.path === currentPath)
       const pluginName = cached?.name
+      if (pluginName === 'password-vault') {
+        passwordVaultService.handlePluginHidden()
+      }
 
       // 仅移除视图以达到隐藏效果，但保留实例以便复用
       this.mainWindow.contentView.removeChildView(pluginView)

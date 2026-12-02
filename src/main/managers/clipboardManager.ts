@@ -1125,6 +1125,62 @@ class ClipboardManager {
   }
 
   /**
+   * 写入敏感文本到系统剪贴板，并在短窗口内抑制剪贴板历史采集。
+   * @param text 待写入的敏感明文文本。
+   * @returns 成功写入返回 true，否则返回 false。
+   */
+  public writeSensitiveText(text: string): boolean {
+    // 拒绝非字符串输入，避免隐式类型转换写入异常内容。
+    if (typeof text !== 'string') {
+      return false
+    }
+
+    // 预先记录匹配指纹，防止本次写入触发剪贴板历史落盘。
+    const hash = this.getContentHash('text', text)
+    this.historyWrite = { type: 'text', hash, expiresAt: Date.now() + HISTORY_WRITE_MATCH_MS }
+
+    try {
+      clipboard.writeText(text)
+      return true
+    } catch (error) {
+      // 写入失败时清除抑制状态，避免影响后续正常剪贴板监听。
+      this.historyWrite = null
+      console.error('[Clipboard] 写入敏感文本失败:', error)
+      return false
+    }
+  }
+
+  /**
+   * 当剪贴板当前文本的 SHA-256 摘要与预期一致时清空系统剪贴板。
+   * @param expectedSha256 预期文本的十六进制 SHA-256 摘要。
+   * @returns 摘要匹配并已清空返回 true，否则返回 false。
+   */
+  public clearTextIfSha256Matches(expectedSha256: string): boolean {
+    if (typeof expectedSha256 !== 'string' || !expectedSha256) {
+      return false
+    }
+
+    try {
+      const current = clipboard.readText()
+      if (!current) {
+        return false
+      }
+
+      // 仅在剪贴板未被其他内容覆盖时清理，防止误清用户新复制的数据。
+      const currentHash = createHash('sha256').update(current, 'utf8').digest('hex')
+      if (currentHash !== expectedSha256) {
+        return false
+      }
+
+      clipboard.clear()
+      return true
+    } catch (error) {
+      console.error('[Clipboard] 清理敏感剪贴板内容失败:', error)
+      return false
+    }
+  }
+
+  /**
    * 将文本、图片或文件路径直接写入系统剪贴板。
    *
    * @param data 待写入的剪贴板内容，文件类型支持单路径或路径数组

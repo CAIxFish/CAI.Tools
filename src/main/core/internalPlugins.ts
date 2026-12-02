@@ -11,7 +11,8 @@ export const BUNDLED_INTERNAL_PLUGIN_NAMES = [
   'string-tools',
   'clipboard-history',
   'companion',
-  'windows-context-menu'
+  'windows-context-menu',
+  'password-vault'
 ] as const
 
 /**

@@ -27,6 +27,11 @@ describe('internal plugin privilege split', () => {
     expect(canPluginUseInternalApi('clipboard-history')).toBe(false)
   })
 
+  it('随包内置密码箱并使用专用接口且不授予内部管理 API 权限', () => {
+    expect(isBundledInternalPlugin('password-vault')).toBe(true)
+    expect(canPluginUseInternalApi('password-vault')).toBe(false)
+  })
+
   it('应归一化用户自定义内部 API 授权插件名称', () => {
     expect(
       normalizeCustomInternalApiPluginNames([

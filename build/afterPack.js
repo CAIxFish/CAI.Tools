@@ -277,7 +277,8 @@ module.exports = async function (context) {
     'string-tools',
     'clipboard-history',
     'windows-context-menu',
-    'companion'
+    'companion',
+    'password-vault'
   ]
 
   try {
