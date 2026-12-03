@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { IpcMainInvokeEvent } from 'electron'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -7,10 +8,11 @@ const mocks = vi.hoisted(() => ({
   powerListeners: new Map<string, Set<() => void>>(),
   pluginInfo: vi.fn(),
   withBlurHideSuppressed: vi.fn(async (fn: () => Promise<any>) => fn()),
-  getMainWindow: vi.fn(() => null)
+  getAllWindows: vi.fn((): unknown[] => [])
 }))
 
 vi.mock('electron', () => ({
+  BrowserWindow: { getAllWindows: mocks.getAllWindows },
   app: {
     on: vi.fn(),
     once: vi.fn()
@@ -60,8 +62,7 @@ vi.mock('../../src/main/managers/clipboardManager', () => ({
 
 vi.mock('../../src/main/managers/windowManager', () => ({
   default: {
-    withBlurHideSuppressed: mocks.withBlurHideSuppressed,
-    getMainWindow: mocks.getMainWindow
+    withBlurHideSuppressed: mocks.withBlurHideSuppressed
   }
 }))
 
@@ -74,7 +75,12 @@ import { PasswordVaultService } from '../../src/main/core/passwordVault/service'
 const pluginPath = path.join('/app/internal-plugins/password-vault', 'public')
 const entryUrl = pathToFileURL(path.join(pluginPath, 'index.html')).href
 
-function createAuthorizedEvent() {
+/**
+ * 构建来自密码箱入口页面的 IPC 事件替身。
+ * @param topFrame 是否由主 frame 发起调用。
+ * @returns 包含发送者和发起 frame 的事件。
+ */
+function createAuthorizedEvent(topFrame = true): IpcMainInvokeEvent {
   const mainFrame = { url: entryUrl }
   return {
     sender: {
@@ -84,8 +90,8 @@ function createAuthorizedEvent() {
       send: vi.fn(),
       focus: vi.fn()
     },
-    senderFrame: mainFrame
-  }
+    senderFrame: topFrame ? mainFrame : { url: entryUrl }
+  } as unknown as IpcMainInvokeEvent
 }
 
 describe('passwordVault IPC authorization and lifecycle', () => {
@@ -94,6 +100,7 @@ describe('passwordVault IPC authorization and lifecycle', () => {
     mocks.handlers.clear()
     mocks.powerListeners.clear()
     mocks.pluginInfo.mockReset()
+    mocks.getAllWindows.mockReturnValue([])
     mocks.withBlurHideSuppressed.mockClear()
   })
 
@@ -105,7 +112,7 @@ describe('passwordVault IPC authorization and lifecycle', () => {
         status: { initialized: true, unlocked: true },
         method: 'windows-hello'
       })),
-      lock: vi.fn(async () => ({ initialized: true, unlocked: false })),
+      lockSession: vi.fn(),
       cleanup: vi.fn()
     } as unknown as PasswordVaultService
 
@@ -128,8 +135,7 @@ describe('passwordVault IPC authorization and lifecycle', () => {
     expect(deniedOtherPlugin).toEqual({ success: false, reason: '此页面无权访问密码箱' })
 
     // 密码箱子框架（iframe）调用也必须拒绝。
-    const subframeEvent = createAuthorizedEvent()
-    subframeEvent.senderFrame = { url: entryUrl } as any
+    const subframeEvent = createAuthorizedEvent(false)
     mocks.pluginInfo.mockReturnValueOnce({
       isBundledInternal: true,
       name: 'password-vault',
@@ -150,9 +156,22 @@ describe('passwordVault IPC authorization and lifecycle', () => {
       status: { initialized: false, unlocked: false }
     })
 
-    const winUnlock = await handler!(createAuthorizedEvent(), 'unlockWindows', {})
+    const vaultEvent = createAuthorizedEvent()
+    const owner = {
+      isVisible: () => true,
+      isMinimized: () => false,
+      isDestroyed: () => false,
+      focus: vi.fn(),
+      contentView: { children: [{ webContents: vaultEvent.sender }] }
+    }
+    const hiddenUnlock = await handler!(vaultEvent, 'unlockWindows', {})
+    expect(hiddenUnlock).toMatchObject({ success: false, code: 'VAULT_VIEW_HIDDEN' })
+    expect(fakeService.unlockWithWindowsAuth).not.toHaveBeenCalled()
+    mocks.getAllWindows.mockReturnValue([owner])
+    const winUnlock = await handler!(vaultEvent, 'unlockWindows', {})
     expect(winUnlock.success).toBe(true)
     expect(mocks.withBlurHideSuppressed).toHaveBeenCalledTimes(1)
+    expect(owner.focus).toHaveBeenCalledOnce()
 
     // 系统锁屏事件到达时应触发密码箱锁定。
     const lockListeners = mocks.powerListeners.get('lock-screen')
@@ -160,6 +179,6 @@ describe('passwordVault IPC authorization and lifecycle', () => {
     for (const listener of lockListeners!) {
       listener()
     }
-    expect(fakeService.lock).toHaveBeenCalledTimes(1)
+    expect(fakeService.lockSession).toHaveBeenCalledTimes(1)
   })
 })

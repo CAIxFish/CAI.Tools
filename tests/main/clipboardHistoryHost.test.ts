@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nativeImage } from 'electron'
+import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { DbDoc } from '../../src/main/core/lmdb/types'
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   files: new Map<string, Buffer>(),
   fileSizes: new Map<string, number>(),
   text: '',
+  protectedFormatPresent: false,
   image: null as Buffer | null,
   settings: {} as Record<string, unknown>,
   onClipboardChange: null as (() => void) | null,
@@ -24,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   dbPut: vi.fn(),
   writeText: vi.fn(),
+  updateWindowsSensitiveClipboard: vi.fn(),
   writeImage: vi.fn(),
   writeFiles: vi.fn(),
   getActiveWindow: vi.fn(),
@@ -61,6 +64,7 @@ vi.mock('electron', () => ({
       mocks.handlers.set(channel, handler)
   },
   clipboard: {
+    has: () => mocks.protectedFormatPresent,
     readText: () => mocks.text,
     readImage: () => image(mocks.image),
     writeText: mocks.writeText,
@@ -90,6 +94,11 @@ vi.mock('../../src/main/utils/clipboardFiles', () => ({
   hasClipboardFiles: () => false,
   readClipboardFiles: () => [],
   writeClipboardFiles: mocks.writeFiles
+}))
+
+vi.mock('../../src/main/utils/windowsSensitiveClipboard', () => ({
+  WINDOWS_CLIPBOARD_EXCLUDE_FORMAT: 'ExcludeClipboardContentFromMonitorProcessing',
+  updateWindowsSensitiveClipboard: mocks.updateWindowsSensitiveClipboard
 }))
 
 vi.mock('../../src/main/core/lmdb/lmdbInstance', () => ({
@@ -219,6 +228,7 @@ describe('clipboard history host', () => {
     mocks.files.clear()
     mocks.fileSizes.clear()
     mocks.text = ''
+    mocks.protectedFormatPresent = false
     mocks.image = null
     mocks.settings = { existingGeneralSetting: true }
     mocks.readStrict.mockImplementation(() => [...mocks.docs.values()])
@@ -252,6 +262,37 @@ describe('clipboard history host', () => {
     await clipboardManager.updateHistorySettings({ paused: false })
     registerClipboardHistoryIPC({ getPluginInfoByWebContents: mocks.pluginInfo })
   })
+
+  it.skipIf(process.platform !== 'win32')(
+    'uses protected Windows writes and excludes them from capture',
+    async () => {
+      const text = 'fixture-secret'
+      const sha256 = createHash('sha256').update(text, 'utf8').digest('hex')
+      const savedSequence = clipboardManager.getLastCopiedSequence()
+
+      mocks.updateWindowsSensitiveClipboard.mockReturnValueOnce(false)
+      expect(clipboardManager.writeSensitiveText(text)).toBe(false)
+      expect(mocks.writeText).not.toHaveBeenCalled()
+
+      mocks.updateWindowsSensitiveClipboard.mockReturnValueOnce(true)
+      expect(clipboardManager.writeSensitiveText(text)).toBe(true)
+      const [marker] = mocks.updateWindowsSensitiveClipboard.mock.calls[1]
+      expect(marker).toHaveLength(16)
+      expect(mocks.updateWindowsSensitiveClipboard).toHaveBeenLastCalledWith(marker, text)
+      expect(mocks.writeText).not.toHaveBeenCalled()
+
+      mocks.text = text
+      mocks.protectedFormatPresent = true
+      mocks.onClipboardChange!()
+      expect(clipboardManager.getLastCopiedSequence()).toBe(savedSequence)
+      await expect(invoke('list', listQuery)).resolves.toMatchObject({ total: 0 })
+      expect(mocks.put).not.toHaveBeenCalled()
+
+      mocks.updateWindowsSensitiveClipboard.mockReturnValueOnce(true)
+      expect(clipboardManager.clearTextIfSha256Matches(sha256)).toBe(true)
+      expect(mocks.updateWindowsSensitiveClipboard).toHaveBeenLastCalledWith(marker)
+    }
+  )
 
   it('requires the bundled plugin identity, directory and exact top-level entry', async () => {
     await expect(invoke('list', listQuery)).resolves.toMatchObject({ success: true })

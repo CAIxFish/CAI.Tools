@@ -117,6 +117,7 @@ export class PasswordVaultService {
   private pendingClipboardSha256: string | null = null
   private failedAttempts = 0
   private lockedUntil = 0
+  private stateRevision = 0
   private readonly lockedListeners = new Set<() => void>()
 
   /**
@@ -166,9 +167,9 @@ export class PasswordVaultService {
    * @returns 密码箱初始化、锁定及 Windows 认证状态快照。
    */
   public async getStatus(): Promise<VaultStatus> {
+    const availability = await this.windowsAuth.checkAvailability()
     const config = this.getStore().getConfig()
     const itemsDoc = this.getStore().getItems()
-    const availability = await this.windowsAuth.checkAvailability()
     const secureStorageReady = isSafeStorageSecure(this.safeStorage)
     const windowsAvailable = availability.available && secureStorageReady
     const settings = this.normalizeSettings(config?.settings)
@@ -182,7 +183,7 @@ export class PasswordVaultService {
         supported: availability.supported,
         available: windowsAvailable,
         method: windowsAvailable ? availability.method : 'none',
-        enabled: !!(config?.windowsUnlockEnabled && config.windowsSlot && windowsAvailable),
+        enabled: !!(config?.windowsUnlockEnabled && config.windowsSlot),
         autoPrompt: settings.autoPromptWindowsUnlock,
         ...(availability.reason
           ? { reason: availability.reason }
@@ -220,6 +221,7 @@ export class PasswordVaultService {
       throw new PasswordVaultError('两次输入的主密码不一致')
     }
 
+    const revision = this.stateRevision
     const nowMs = this.now()
     const vaultKey = generateVaultKey()
     let keptInMemory = false
@@ -230,7 +232,7 @@ export class PasswordVaultService {
 
       let windowsSlot: string | undefined
       let windowsUnlockEnabled = false
-      if (input.enableWindowsAuth !== false) {
+      if (input.enableWindowsAuth === true) {
         const availability = await this.windowsAuth.checkAvailability()
         if (availability.available && isSafeStorageSecure(this.safeStorage)) {
           windowsSlot = this.safeStorage
@@ -255,6 +257,8 @@ export class PasswordVaultService {
         items: []
       }
 
+      // 锁定或另一份初始化结果生效后，禁止旧请求发布密钥槽。
+      this.requireCurrentState(revision)
       if (!store.putConfig(config) || !store.putItems(emptyItems)) {
         throw new PasswordVaultError('保存密码箱配置失败，请重试')
       }
@@ -278,6 +282,7 @@ export class PasswordVaultService {
    */
   public async unlockWithPassword(masterPassword: string): Promise<VaultStatus> {
     const config = this.requireConfig()
+    const revision = this.stateRevision
     const nowMs = this.now()
     if (this.lockedUntil > nowMs) {
       const waitSeconds = Math.ceil((this.lockedUntil - nowMs) / 1000)
@@ -292,17 +297,18 @@ export class PasswordVaultService {
     try {
       vaultKey = await unwrapVaultKeyWithPassword(config.passwordSlot, masterPassword)
     } catch (error) {
+      this.requireCurrentState(revision)
       this.recordFailedPasswordAttempt()
       throw error
     }
 
-    if (!verifyKeyCheck(vaultKey, config.keyCheck)) {
-      vaultKey.fill(0)
-      this.recordFailedPasswordAttempt()
-      throw new PasswordVaultError('主密码错误', 'WRONG_PASSWORD')
-    }
-
     try {
+      // 主密码派生结束时确认会话仍允许解锁，再接管临时密钥。
+      this.requireCurrentState(revision)
+      if (!verifyKeyCheck(vaultKey, config.keyCheck)) {
+        this.recordFailedPasswordAttempt()
+        throw new PasswordVaultError('主密码错误', 'WRONG_PASSWORD')
+      }
       const items = this.decryptStoredItems(vaultKey)
       this.failedAttempts = 0
       this.lockedUntil = 0
@@ -324,6 +330,7 @@ export class PasswordVaultService {
     method: 'windows-hello' | 'windows-credential'
   }> {
     const config = this.requireConfig()
+    const revision = this.stateRevision
     if (!config.windowsUnlockEnabled || !config.windowsSlot) {
       throw new PasswordVaultError(
         '尚未启用 Windows 认证解锁，请使用主密码解锁',
@@ -339,6 +346,7 @@ export class PasswordVaultService {
     }
 
     const availability = await this.windowsAuth.checkAvailability()
+    this.requireCurrentState(revision)
     if (!availability.available) {
       throw new PasswordVaultError(
         availability.reason || '当前设备不可用 Windows 认证，请使用主密码解锁',
@@ -350,6 +358,7 @@ export class PasswordVaultService {
     const verification = await this.windowsAuth.requestVerification(
       '验证你的 Windows 身份以解锁 CAI 密码箱'
     )
+    this.requireCurrentState(revision)
     if (verification.status === 'canceled') {
       throw new PasswordVaultError(verification.message, 'WINDOWS_AUTH_CANCELED')
     }
@@ -383,12 +392,11 @@ export class PasswordVaultService {
       this.failedAttempts = 0
       this.lockedUntil = 0
       this.activateUnlockedSession(vaultKey, items)
-      const status = await this.getStatus()
-      return { status, method: verification.method }
     } catch (error) {
       vaultKey.fill(0)
       throw error
     }
+    return { status: await this.getStatus(), method: verification.method }
   }
 
   /**
@@ -396,6 +404,17 @@ export class PasswordVaultService {
    * @returns 锁定后的状态快照。
    */
   public async lock(): Promise<VaultStatus> {
+    this.lockSession()
+    return this.getStatus()
+  }
+
+  /**
+   * 同步撤销会话及尚未提交的解锁、改密和设置操作。
+   * @returns 无返回值。
+   */
+  public lockSession(): void {
+    // 即使尚未解锁，迟到的认证也必须失效。
+    this.stateRevision++
     this.clearAutoLockTimer()
     if (this.vaultKey) {
       this.vaultKey.fill(0)
@@ -412,7 +431,6 @@ export class PasswordVaultService {
         // 忽略单个视图通知失败，保证锁定流程完整执行。
       }
     }
-    return this.getStatus()
   }
 
   /**
@@ -492,6 +510,17 @@ export class PasswordVaultService {
       totpSecret: item.totpSecret,
       totp: generateTotpCode(item.totpSecret, this.now())
     }
+  }
+
+  /**
+   * 为页面自动刷新验证码，保留原有的空闲锁定期限。
+   * @param id 条目唯一标识。
+   * @returns 当前验证码及其有效期，不含密码和种子。
+   * @throws 密码箱已锁定或条目不存在时抛错。
+   */
+  public getItemTotp(id: string): VaultItemSecret['totp'] {
+    const item = this.requireItem(this.requireUnlockedCache(), id)
+    return generateTotpCode(item.totpSecret, this.now())
   }
 
   /**
@@ -655,17 +684,50 @@ export class PasswordVaultService {
       throw new PasswordVaultError('该字段为空，无需复制')
     }
 
+    return this.writeCopiedText(value, sensitive, settings.clipboardClearSeconds)
+  }
+
+  /**
+   * 保护从详情或编辑表单中直接选中的文本。
+   * @param value 用户选中的文本。
+   * @returns 复制结果与自动清理延时。
+   * @throws 密码箱已锁定、文本无效或剪贴板写入失败时抛错。
+   */
+  public copySelection(value: unknown): { copied: true; autoClearSeconds: number } {
+    this.requireUnlockedCache()
+    if (typeof value !== 'string' || !value || value.length > 16_384) {
+      throw new PasswordVaultError('选中的文本为空或过长')
+    }
+    this.touchActivity()
+    const settings = this.normalizeSettings(this.requireConfig().settings)
+    return this.writeCopiedText(value, true, settings.clipboardClearSeconds)
+  }
+
+  /**
+   * 使用保护适配器写入剪贴板，并按敏感程度登记清理。
+   * @param value 待写入的文本。
+   * @param sensitive 是否需要在超时、退出或重置时清理。
+   * @param clearSeconds 自动清理延时，0 表示只在退出或重置时清理。
+   * @returns 复制结果与自动清理延时。
+   * @throws 剪贴板写入失败时抛错。
+   */
+  private writeCopiedText(
+    value: string,
+    sensitive: boolean,
+    clearSeconds: number
+  ): { copied: true; autoClearSeconds: number } {
     const clipboard = this.requireClipboard()
     if (!clipboard.writeSensitiveText(value)) {
       throw new PasswordVaultError('写入剪贴板失败')
     }
 
-    if (sensitive && settings.clipboardClearSeconds > 0) {
-      this.scheduleClipboardAutoClear(value, settings.clipboardClearSeconds)
-      return { copied: true, autoClearSeconds: settings.clipboardClearSeconds }
+    // 新复制内容替代之前的清理记录。即使关闭定时清理，退出和重置仍回收敏感内容。
+    this.clearClipboardTimer()
+    if (sensitive) {
+      this.scheduleClipboardAutoClear(value, clearSeconds)
     }
 
-    return { copied: true, autoClearSeconds: 0 }
+    return { copied: true, autoClearSeconds: sensitive ? clearSeconds : 0 }
   }
 
   /**
@@ -701,6 +763,7 @@ export class PasswordVaultService {
   }): Promise<VaultStatus> {
     const vaultKey = this.requireUnlockedKey()
     const config = this.requireConfig()
+    const revision = this.stateRevision
 
     if (typeof input?.currentPassword !== 'string' || !input.currentPassword) {
       throw new PasswordVaultError('请输入当前主密码')
@@ -710,6 +773,7 @@ export class PasswordVaultService {
     const verifiedKey = await unwrapVaultKeyWithPassword(config.passwordSlot, input.currentPassword)
     const keysMatch = verifiedKey.equals(vaultKey)
     verifiedKey.fill(0)
+    this.requireCurrentState(revision)
     if (!keysMatch) {
       throw new PasswordVaultError('当前主密码错误', 'WRONG_PASSWORD')
     }
@@ -720,6 +784,8 @@ export class PasswordVaultService {
     }
 
     const nextSlot = await wrapVaultKeyWithPassword(vaultKey, newPassword)
+    // 锁定会擦除原密钥。派生完成后校验状态，确保不会把空密钥槽写回设备库。
+    this.requireCurrentState(revision)
     const nextConfig: PersistedVaultConfig = {
       ...config,
       updatedAt: this.now(),
@@ -730,6 +796,7 @@ export class PasswordVaultService {
       throw new PasswordVaultError('保存新主密码失败，请重试')
     }
 
+    this.stateRevision++
     this.touchActivity()
     return this.getStatus()
   }
@@ -749,6 +816,7 @@ export class PasswordVaultService {
   }): Promise<VaultStatus> {
     const vaultKey = this.requireUnlockedKey()
     const config = this.requireConfig()
+    const revision = this.stateRevision
     const currentSettings = this.normalizeSettings(config.settings)
     const nextSettings: VaultSettings = { ...currentSettings }
 
@@ -780,8 +848,9 @@ export class PasswordVaultService {
       if (typeof patch.windowsUnlockEnabled !== 'boolean') {
         throw new PasswordVaultError('Windows 认证开关无效')
       }
-      if (patch.windowsUnlockEnabled) {
+      if (patch.windowsUnlockEnabled && (!nextWindowsEnabled || !nextWindowsSlot)) {
         const availability = await this.windowsAuth.checkAvailability()
+        this.requireCurrentState(revision)
         if (!availability.available || !isSafeStorageSecure(this.safeStorage)) {
           throw new PasswordVaultError(
             availability.reason || '当前设备暂不支持安全的 Windows 认证解锁'
@@ -791,7 +860,7 @@ export class PasswordVaultService {
           .encryptString(vaultKey.toString('base64'))
           .toString('base64')
         nextWindowsEnabled = true
-      } else {
+      } else if (!patch.windowsUnlockEnabled) {
         nextWindowsSlot = undefined
         nextWindowsEnabled = false
         nextSettings.autoPromptWindowsUnlock = false
@@ -822,6 +891,7 @@ export class PasswordVaultService {
       throw new PasswordVaultError('保存密码箱设置失败，请重试')
     }
 
+    this.stateRevision++
     this.resetAutoLockTimer(nextSettings.autoLockMinutes)
     return this.getStatus()
   }
@@ -837,8 +907,9 @@ export class PasswordVaultService {
       throw new PasswordVaultError(`请输入“${RESET_CONFIRMATION_TEXT}”以确认清空全部密码箱数据`)
     }
 
-    await this.lock()
-    this.clearClipboardTimer()
+    // 持久化删除前同步撤销当前及在途会话，防止旧操作与重置交错写入。
+    this.lockSession()
+    this.clearSensitiveClipboard()
     this.failedAttempts = 0
     this.lockedUntil = 0
 
@@ -855,10 +926,9 @@ export class PasswordVaultService {
    * @returns 无返回值。
    */
   public handlePluginHidden(): void {
-    if (!this.isUnlocked()) return
     const config = this.getStore().getConfig()
     if (this.normalizeSettings(config?.settings).lockOnHide) {
-      void this.lock()
+      this.lockSession()
     }
   }
 
@@ -867,8 +937,8 @@ export class PasswordVaultService {
    * @returns 无返回值。
    */
   public cleanup(): void {
-    this.clearClipboardTimer()
-    void this.lock()
+    this.lockSession()
+    this.clearSensitiveClipboard()
   }
 
   /**
@@ -1120,12 +1190,25 @@ export class PasswordVaultService {
    * @returns 无返回值。
    */
   private activateUnlockedSession(vaultKey: Buffer, items: Map<string, VaultItem>): void {
+    this.stateRevision++
     if (this.vaultKey && this.vaultKey !== vaultKey) {
       this.vaultKey.fill(0)
     }
     this.vaultKey = vaultKey
     this.itemsCache = items
     this.touchActivity()
+  }
+
+  /**
+   * 确认异步操作等待期间没有发生锁定、会话替换或配置更新。
+   * @param revision 开始操作时读取的状态版本。
+   * @returns 无返回值。
+   * @throws 等待期间状态改变时抛错，调用方丢弃尚未提交的结果。
+   */
+  private requireCurrentState(revision: number): void {
+    if (this.stateRevision !== revision) {
+      throw new PasswordVaultError('密码箱状态已变化，请重新操作', 'VAULT_STATE_CHANGED')
+    }
   }
 
   /**
@@ -1165,7 +1248,7 @@ export class PasswordVaultService {
     }
     this.autoLockTimer = setTimeout(
       () => {
-        void this.lock()
+        this.lockSession()
       },
       autoLockMinutes * 60 * 1000
     )
@@ -1189,17 +1272,24 @@ export class PasswordVaultService {
    * @returns 无返回值。
    */
   private scheduleClipboardAutoClear(value: string, seconds: number): void {
+    this.pendingClipboardSha256 = sha256Hex(value)
+    if (seconds > 0) {
+      this.clipboardClearTimer = setTimeout(() => {
+        this.clearSensitiveClipboard()
+      }, seconds * 1000)
+    }
+  }
+
+  /**
+   * 清理本次复制的敏感文本并撤销其清理计时器。
+   * @returns 无返回值。
+   */
+  private clearSensitiveClipboard(): void {
+    const hash = this.pendingClipboardSha256
     this.clearClipboardTimer()
-    const expectedHash = sha256Hex(value)
-    this.pendingClipboardSha256 = expectedHash
-    this.clipboardClearTimer = setTimeout(() => {
-      this.clipboardClearTimer = null
-      const hashToClear = this.pendingClipboardSha256
-      this.pendingClipboardSha256 = null
-      if (hashToClear) {
-        this.clipboard?.clearTextIfSha256Matches(hashToClear)
-      }
-    }, seconds * 1000)
+    if (hash) {
+      this.clipboard?.clearTextIfSha256Matches(hash)
+    }
   }
 
   /**

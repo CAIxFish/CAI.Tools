@@ -1,4 +1,4 @@
-import { createHash } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import { clipboard, nativeImage, type NativeImage } from 'electron'
 import { existsSync, promises as fs } from 'fs'
 import path from 'path'
@@ -10,6 +10,10 @@ import type { DbDoc } from '../core/lmdb/types'
 import { getClipboardPath } from '../core/appData/appDataPaths'
 import { hasClipboardFiles, readClipboardFiles, writeClipboardFiles } from '../utils/clipboardFiles'
 import { sleep } from '../utils/common'
+import {
+  updateWindowsSensitiveClipboard,
+  WINDOWS_CLIPBOARD_EXCLUDE_FORMAT
+} from '../utils/windowsSensitiveClipboard'
 import api from '../api'
 import databaseAPI from '../api/shared/database'
 import { HOST_STORAGE_KEYS } from '../../shared/storageKeys'
@@ -170,6 +174,7 @@ class ClipboardManager {
   private lastSavedAt = 0
   private historyQueue: Promise<void> = Promise.resolve()
   private historyWrite: { type: ClipboardType; hash: string; expiresAt: number } | null = null
+  private windowsSensitiveWrite: { sha256: string; marker: Buffer } | null = null
 
   // 临时取消剪贴板监听的计时器（防止 paste API 写入剪贴板时自我触发）
   private cancelWatchTimeout: ReturnType<typeof setTimeout> | null = null
@@ -317,6 +322,11 @@ class ClipboardManager {
    */
   private async handleClipboardChange(): Promise<void> {
     try {
+      // 遵循 Windows 的排除标记，避免敏感复制进入历史、最近复制缓存或插件通知。
+      if (process.platform === 'win32' && clipboard.has(WINDOWS_CLIPBOARD_EXCLUDE_FORMAT)) {
+        this.historyWrite = null
+        return
+      }
       // 同步捕获原生剪贴板，避免异步文件操作读到后一次复制的内容。
       const captured = this.readClipboardContent()
       const historyWrite = this.historyWrite
@@ -1125,7 +1135,7 @@ class ClipboardManager {
   }
 
   /**
-   * 写入敏感文本到系统剪贴板，并在短窗口内抑制剪贴板历史采集。
+   * 写入敏感文本，Windows 使用系统排除标记，其他平台按指纹抑制 CAI 的采集。
    * @param text 待写入的敏感明文文本。
    * @returns 成功写入返回 true，否则返回 false。
    */
@@ -1135,11 +1145,21 @@ class ClipboardManager {
       return false
     }
 
-    // 预先记录匹配指纹，防止本次写入触发剪贴板历史落盘。
-    const hash = this.getContentHash('text', text)
-    this.historyWrite = { type: 'text', hash, expiresAt: Date.now() + HISTORY_WRITE_MATCH_MS }
-
     try {
+      if (process.platform === 'win32') {
+        // 标记与文本一起写入。保护写入失败时不回退到普通系统剪贴板。
+        const marker = randomBytes(16)
+        if (!updateWindowsSensitiveClipboard(marker, text)) return false
+        this.windowsSensitiveWrite = {
+          sha256: createHash('sha256').update(text, 'utf8').digest('hex'),
+          marker
+        }
+        return true
+      }
+
+      // 非 Windows 平台继续使用宿主事件抑制，避免在 CAI 历史里保留本次复制。
+      const hash = this.getContentHash('text', text)
+      this.historyWrite = { type: 'text', hash, expiresAt: Date.now() + HISTORY_WRITE_MATCH_MS }
       clipboard.writeText(text)
       return true
     } catch (error) {
@@ -1151,7 +1171,7 @@ class ClipboardManager {
   }
 
   /**
-   * 当剪贴板当前文本的 SHA-256 摘要与预期一致时清空系统剪贴板。
+   * 清理本次敏感复制。Windows 用单次写入标记避免误清相同的外部复制。
    * @param expectedSha256 预期文本的十六进制 SHA-256 摘要。
    * @returns 摘要匹配并已清空返回 true，否则返回 false。
    */
@@ -1161,6 +1181,13 @@ class ClipboardManager {
     }
 
     try {
+      if (process.platform === 'win32') {
+        const written = this.windowsSensitiveWrite
+        if (written?.sha256 !== expectedSha256) return false
+        this.windowsSensitiveWrite = null
+        return updateWindowsSensitiveClipboard(written.marker)
+      }
+
       const current = clipboard.readText()
       if (!current) {
         return false

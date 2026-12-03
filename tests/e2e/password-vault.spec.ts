@@ -14,7 +14,9 @@ const pluginEntry = '/password-vault/public/index.html'
 async function inVault<T>(app: ElectronApplication, script: string): Promise<T | null> {
   return app.evaluate(
     async ({ webContents }, { entry, script }) => {
-      const view = webContents.getAllWebContents().find((item) => item.getURL().includes(entry))
+      const view = webContents
+        .getAllWebContents()
+        .find((item) => !item.isDestroyed() && item.getURL().includes(entry))
       if (!view || view.isLoading()) return null
       return view.executeJavaScript(script)
     },
@@ -129,6 +131,8 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
 
   try {
     const host = await app.firstWindow()
+    const mainWindow = await app.browserWindow(host)
+    const mainId = await mainWindow.evaluate((win) => win.id)
     const search = host.locator('.search-input')
     await expect(search).toBeVisible()
 
@@ -157,9 +161,13 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
 
     // 等待首次初始化界面稳定渲染。
     await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('创建你的密码箱')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#setup-enable-windows")?.checked'))
+      .toBe(false)
 
     await fillVaultInput(app, '#setup-password', 'MasterPass#2026')
     await fillVaultInput(app, '#setup-confirm', 'MasterPass#2026')
+    await clickVault(app, '#setup-enable-windows')
     await clickVault(app, '#setup-submit')
 
     // 进入已解锁工作台并新建一条密码记录。
@@ -226,6 +234,65 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
     await expect
       .poll(() => inVault(app, 'document.body.innerText'))
       .toContain('vault-tester@example.com')
+
+    // 主窗口隐藏后重新打开，密码箱应停在锁定界面。
+    await mainWindow.evaluate((win) => win.hide())
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
+    await mainWindow.evaluate((win) => win.show())
+    await clickVault(app, '#unlock-windows-btn')
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
+
+    // 关闭独立窗口后重新进入，验证宿主清理了全局明文会话。
+    expect(await host.evaluate(() => window.ztools.detachPlugin())).toMatchObject({ success: true })
+    await expect
+      .poll(() =>
+        app.evaluate(
+          ({ BrowserWindow }, { entry, mainId }) =>
+            BrowserWindow.getAllWindows().some(
+              (win) =>
+                win.id !== mainId &&
+                win.contentView.children.some(
+                  (child) =>
+                    'webContents' in child &&
+                    (child.webContents as Electron.WebContents).getURL().includes(entry)
+                )
+            ),
+          { entry: pluginEntry, mainId }
+        )
+      )
+      .toBe(true)
+    if (await inVault(app, '!document.querySelector("#lock-screen").hidden')) {
+      await clickVault(app, '#unlock-windows-btn')
+    }
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
+    const detachedId = await app.evaluate(
+      ({ BrowserWindow }, { entry, mainId }) => {
+        const detached = BrowserWindow.getAllWindows().find(
+          (win) =>
+            win.id !== mainId &&
+            win.contentView.children.some(
+              (child) =>
+                'webContents' in child &&
+                (child.webContents as Electron.WebContents).getURL().includes(entry)
+            )
+        )
+        if (!detached) throw new Error('密码箱分离窗口不存在')
+        const id = detached.id
+        detached.close()
+        return id
+      },
+      { entry: pluginEntry, mainId }
+    )
+    // 等宿主移除分离窗口，避免向正在销毁的 WebContents 发起脚本调用。
+    await expect
+      .poll(() =>
+        app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id) === null, detachedId)
+      )
+      .toBe(true)
+    await mainWindow.evaluate((win) => win.show())
+    await search.fill('密码箱')
+    await result.click()
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
   } finally {
     await app.close()
   }

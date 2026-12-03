@@ -395,10 +395,20 @@ export function mapUserConsentAvailability(availability: string): WindowsAuthAva
  * @returns WindowsAuthProvider 实例。
  */
 export function createWindowsAuthProvider(): WindowsAuthProvider {
+  // 只给使用默认 Electron 启动的隔离源码测试注入结果。安装包没有此入口。
   const testMode =
-    process.env.ZTOOLS_E2E === '1' ? process.env.ZTOOLS_PASSWORD_VAULT_TEST_WINDOWS_AUTH : ''
+    process.defaultApp === true &&
+    process.env.ZTOOLS_E2E === '1' &&
+    process.env.ZTOOLS_DATA_ROOT &&
+    process.env.ZTOOLS_LEGACY_USER_DATA_PATH
+      ? process.env.ZTOOLS_PASSWORD_VAULT_TEST_WINDOWS_AUTH
+      : ''
 
-  if (testMode) {
+  if (
+    testMode === 'available-verify' ||
+    testMode === 'available-cancel' ||
+    testMode === 'unavailable'
+  ) {
     return {
       /**
        * 返回测试环境预设的 Windows 认证可用性。

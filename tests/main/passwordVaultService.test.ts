@@ -8,7 +8,22 @@ vi.mock('../../src/main/api/shared/database', () => ({
   }
 }))
 
-import { sha256Hex } from '../../src/main/core/passwordVault/crypto'
+vi.mock('node:child_process', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:child_process')>()
+  return {
+    ...original,
+    spawn: vi.fn(() => {
+      throw new Error('真实系统认证在单元测试中不可用')
+    })
+  }
+})
+
+vi.mock('../../src/main/core/passwordVault/crypto', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../src/main/core/passwordVault/crypto')>()
+  return { ...original, wrapVaultKeyWithPassword: vi.fn(original.wrapVaultKeyWithPassword) }
+})
+
+import { sha256Hex, wrapVaultKeyWithPassword } from '../../src/main/core/passwordVault/crypto'
 import { PasswordVaultService } from '../../src/main/core/passwordVault/service'
 import type {
   VaultSafeStorageAdapter,
@@ -18,7 +33,10 @@ import type {
   PersistedVaultConfig,
   PersistedVaultItemsDoc
 } from '../../src/main/core/passwordVault/types'
-import type { WindowsAuthProvider } from '../../src/main/core/passwordVault/windowsAuth'
+import {
+  createWindowsAuthProvider,
+  type WindowsAuthProvider
+} from '../../src/main/core/passwordVault/windowsAuth'
 
 /**
  * 创建内存存储替身，验证持久化密文不包含明文信息。
@@ -108,9 +126,109 @@ function createWindowsAuthStub(
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 describe('PasswordVaultService', () => {
+  it('ignores Windows auth fixture settings outside a source Electron run', async () => {
+    vi.stubEnv('ZTOOLS_E2E', '1')
+    vi.stubEnv('ZTOOLS_DATA_ROOT', 'isolated-fixture')
+    vi.stubEnv('ZTOOLS_LEGACY_USER_DATA_PATH', 'isolated-legacy-fixture')
+    vi.stubEnv('ZTOOLS_PASSWORD_VAULT_TEST_WINDOWS_AUTH', 'available-verify')
+
+    const result = await createWindowsAuthProvider().requestVerification('测试身份验证')
+    expect(result.status).not.toBe('verified')
+  })
+
+  it('does not replace the existing password slot when locking during password change', async () => {
+    const store = createMemoryStore()
+    const safeStorage = createSafeStorageSpy()
+    const service = new PasswordVaultService({
+      store,
+      safeStorage,
+      windowsAuth: createWindowsAuthStub()
+    })
+    await service.initialize({ masterPassword: 'OldPassword#1', confirmPassword: 'OldPassword#1' })
+    const item = service.createItem({ title: 'Mail', password: 'fixture-secret' })
+    const initialSlot = store.config?.passwordSlot
+    expect(safeStorage.encryptString).not.toHaveBeenCalled()
+
+    const deriving = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    vi.mocked(wrapVaultKeyWithPassword).mockImplementationOnce(async (key, password) => {
+      deriving.resolve()
+      await resume.promise
+      return wrapVaultKeyWithPassword(key, password)
+    })
+    const pending = service.changeMasterPassword({
+      currentPassword: 'OldPassword#1',
+      newPassword: 'NewPassword#2',
+      confirmPassword: 'NewPassword#2'
+    })
+    const rejected = expect(pending).rejects.toMatchObject({ code: 'VAULT_STATE_CHANGED' })
+    await deriving.promise
+    service.lockSession()
+    resume.resolve()
+    await rejected
+
+    expect(store.config?.passwordSlot).toEqual(initialSlot)
+    await service.unlockWithPassword('OldPassword#1')
+    expect(service.getItemSecret(item.id).password).toBe('fixture-secret')
+    service.cleanup()
+  })
+
+  it('discards authentication results after a system lock or after the view hides', async () => {
+    const safeStorage = createSafeStorageSpy()
+    const windowsAuth = createWindowsAuthStub()
+    const service = new PasswordVaultService({
+      store: createMemoryStore(),
+      safeStorage,
+      windowsAuth
+    })
+    await service.initialize({
+      masterPassword: 'VaultMaster#2026',
+      confirmPassword: 'VaultMaster#2026',
+      enableWindowsAuth: true
+    })
+    service.lockSession()
+
+    const passwordUnlock = service.unlockWithPassword('VaultMaster#2026')
+    service.lockSession()
+    await expect(passwordUnlock).rejects.toMatchObject({ code: 'VAULT_STATE_CHANGED' })
+    expect(service.isUnlocked()).toBe(false)
+
+    const started = Promise.withResolvers<void>()
+    const completed = Promise.withResolvers<{ status: 'verified'; method: 'windows-hello' }>()
+    windowsAuth.requestVerification.mockImplementationOnce(() => {
+      started.resolve()
+      return completed.promise
+    })
+    const windowsUnlock = service.unlockWithWindowsAuth()
+    await started.promise
+    service.handlePluginHidden()
+    completed.resolve({ status: 'verified', method: 'windows-hello' })
+    await expect(windowsUnlock).rejects.toMatchObject({ code: 'VAULT_STATE_CHANGED' })
+    expect(service.isUnlocked()).toBe(false)
+    expect(safeStorage.decryptString).not.toHaveBeenCalled()
+  })
+
+  it('locks on schedule while the displayed TOTP is refreshing', async () => {
+    vi.useFakeTimers()
+    const service = new PasswordVaultService({
+      store: createMemoryStore(),
+      windowsAuth: createWindowsAuthStub('unavailable')
+    })
+    await service.initialize({
+      masterPassword: 'VaultMaster#2026',
+      confirmPassword: 'VaultMaster#2026'
+    })
+    await service.updateSettings({ autoLockMinutes: 1 })
+    const item = service.createItem({ title: 'Mail', totpSecret: 'JBSWY3DPEHPK3PXP' })
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(service.getItemTotp(item.id)?.code).toMatch(/^\d{6}$/)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(service.isUnlocked()).toBe(false)
+  })
   it('initializes encrypted vault, enforces master password on lock, and supports Windows unlock', async () => {
     const store = createMemoryStore()
     const safeStorage = createSafeStorageSpy()
@@ -281,6 +399,21 @@ describe('PasswordVaultService', () => {
     clipboardText = 'UserCopiedSomethingElse'
     await vi.advanceTimersByTimeAsync(30_000)
     expect(clipboardText).toBe('UserCopiedSomethingElse')
+
+    // 原生选区走相同保护路径，重置应清理由本次复制留下的内容。
+    expect(service.copySelection('selected secret').autoClearSeconds).toBe(30)
+    expect(clipboardText).toBe('selected secret')
+    await service.resetVault('重置密码箱')
+    expect(clipboardText).toBe('')
+    await service.initialize({
+      masterPassword: 'VaultMaster#2026',
+      confirmPassword: 'VaultMaster#2026'
+    })
+    await service.updateSettings({ clipboardClearSeconds: 0 })
+    const newItem = service.createItem({ title: 'Mail', password: 'fixture-secret' })
+    expect(service.copyField(newItem.id, 'password').autoClearSeconds).toBe(0)
+    service.cleanup()
+    expect(clipboardText).toBe('')
   })
 
   it('supports changing master password, hide/idle auto-lock, toggling Windows auth, and resetting vault', async () => {

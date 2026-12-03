@@ -5,6 +5,8 @@ const CATEGORY_LABELS = {
   note: '安全笔记',
   other: '其他'
 }
+const WINDOWS_UNLOCK_NOTICE =
+  'Windows 快捷解锁会保存与当前账户绑定的备用密钥。同一 Windows 账户下运行的程序也可能解封这把密钥。'
 
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -145,8 +147,9 @@ let confirmMode = null
 let toastTimer = null
 let totpTimer = null
 let searchTimer = null
-let autoPromptSuppressedOnce = false
 let windowsUnlockInFlight = false
+let statusRequest = 0
+let viewRevision = 0
 
 /**
  * 调用主进程密码箱安全通道。
@@ -237,10 +240,12 @@ function stopTotpTimer() {
 }
 
 /**
- * 彻底清理前端持有的明文条目、密钥与敏感输入框，防止锁定后内存残留。
+ * 清理页面持有的条目内容、敏感输入和待更新的详情。
  * @returns {void} 无返回值。
  */
 function wipeClientSecrets() {
+  // 作废已经发出的列表和详情请求，避免锁定后回填明文。
+  viewRevision++
   stopTotpTimer()
   items = []
   activeId = null
@@ -257,12 +262,30 @@ function wipeClientSecrets() {
   itemPassword.value = ''
   itemTotp.value = ''
   itemNotes.value = ''
+  itemTitle.value = ''
+  itemUsername.value = ''
+  itemUrl.value = ''
+  itemTags.value = ''
+  searchQuery = ''
+  vaultSearch.value = ''
+  clearSearchBtn.hidden = true
+
+  // 锁定时恢复输入遮罩，避免下次输入主密码时沿用上次显示状态。
+  for (const button of document.querySelectorAll('[data-toggle-password]')) {
+    const input = document.getElementById(button.dataset.togglePassword)
+    if (input) input.type = 'password'
+    button.setAttribute('aria-pressed', 'false')
+    button.textContent = '显示'
+  }
 
   itemList.innerHTML = ''
+  detailTitle.textContent = ''
   detailUsername.textContent = ''
   detailPassword.textContent = '••••••••••••'
   detailTotpCode.textContent = '------'
   detailNotes.textContent = ''
+  detailUrl.textContent = ''
+  detailTags.textContent = ''
   detailContent.hidden = true
   detailEmpty.hidden = false
 
@@ -274,28 +297,34 @@ function wipeClientSecrets() {
 /**
  * 根据密码箱当前状态切换到初始化、解锁门禁或工作台视图。
  * @param {object} status 从主进程读取的状态快照。
+ * @param {boolean} allowAutoPrompt 是否由明确的插件进入动作触发。
  * @returns {Promise<void>} 视图切换及数据加载完成后的 Promise。
  */
-async function renderByStatus(status) {
+async function renderByStatus(status, allowAutoPrompt = false) {
+  // 后续状态结果应覆盖更早发出的查询。
+  statusRequest++
+  const previous = currentStatus
   currentStatus = status
 
   if (!status.initialized) {
-    wipeClientSecrets()
+    if (previous?.initialized !== false) {
+      wipeClientSecrets()
+      setFormError(setupError, '')
+    }
     setupScreen.hidden = false
     lockScreen.hidden = true
     vaultScreen.hidden = true
     configureSetupWindowsOption(status.windowsAuth)
-    setFormError(setupError, '')
-    setupPassword.focus()
+    if (previous?.initialized !== false) setupPassword.focus()
     return
   }
 
   if (!status.unlocked) {
-    wipeClientSecrets()
+    if (!previous?.initialized || previous.unlocked) wipeClientSecrets()
     setupScreen.hidden = true
     lockScreen.hidden = false
     vaultScreen.hidden = true
-    configureLockScreen(status)
+    configureLockScreen(status, allowAutoPrompt)
     return
   }
 
@@ -315,9 +344,10 @@ function configureSetupWindowsOption(windowsAuth) {
   if (windowsAuth?.available) {
     setupWindowsOption.hidden = false
     setupEnableWindows.disabled = false
-    setupEnableWindows.checked = true
-    setupWindowsNote.hidden = !windowsAuth.reason
-    setupWindowsNote.textContent = windowsAuth.reason || ''
+    setupWindowsNote.hidden = false
+    setupWindowsNote.textContent = [WINDOWS_UNLOCK_NOTICE, windowsAuth.reason]
+      .filter(Boolean)
+      .join(' ')
     return
   }
 
@@ -331,9 +361,10 @@ function configureSetupWindowsOption(windowsAuth) {
 /**
  * 渲染锁定门禁界面的 Windows 认证按钮与提示文案，并在开启自动唤起时触发一次验证。
  * @param {object} status 当前状态快照。
+ * @param {boolean} allowAutoPrompt 是否允许主动显示认证窗口。
  * @returns {void} 无返回值。
  */
-function configureLockScreen(status) {
+function configureLockScreen(status, allowAutoPrompt) {
   setFormError(unlockError, '')
   const win = status.windowsAuth
   if (win?.enabled && win?.available) {
@@ -350,11 +381,10 @@ function configureLockScreen(status) {
     setFormError(unlockError, `密码尝试次数过多，请 ${status.lockout.remainingSeconds} 秒后再试`)
   }
 
-  if (win?.enabled && win?.available && win?.autoPrompt && !autoPromptSuppressedOnce) {
-    autoPromptSuppressedOnce = true
+  // 只有用户进入插件才允许弹出认证，锁屏或隐藏通知只更新门禁。
+  if (allowAutoPrompt && win?.enabled && win?.available && win?.autoPrompt) {
     void triggerWindowsUnlock()
   } else {
-    autoPromptSuppressedOnce = false
     unlockPassword.focus()
   }
 }
@@ -381,7 +411,9 @@ function updateFooterWindowsBadge(windowsAuth) {
  * @returns {Promise<void>} 列表渲染完成后结束的 Promise。
  */
 async function loadItems() {
+  const revision = viewRevision
   const res = await invokeVault('list', { query: searchQuery, category: activeCategory })
+  if (revision !== viewRevision) return
   if (!res.success) {
     if (res.code === 'VAULT_LOCKED') {
       await refreshStatus()
@@ -469,7 +501,9 @@ async function selectItem(id) {
     row.setAttribute('aria-selected', row.dataset.itemId === id ? 'true' : 'false')
   }
 
+  const revision = viewRevision
   const secretRes = await invokeVault('getSecret', { id })
+  if (revision !== viewRevision || activeId !== id) return
   if (!secretRes.success) {
     if (secretRes.code === 'VAULT_LOCKED') {
       await refreshStatus()
@@ -575,6 +609,7 @@ function updatePasswordMaskDisplay() {
  */
 function startTotpRefresh(id) {
   stopTotpTimer()
+  const revision = viewRevision
   let lastBucket = Math.floor(Date.now() / 30000)
 
   totpTimer = setInterval(async () => {
@@ -589,10 +624,15 @@ function startTotpRefresh(id) {
 
     if (bucket !== lastBucket) {
       lastBucket = bucket
-      const res = await invokeVault('getSecret', { id })
-      if (res.success && res.secret?.totp && activeId === id) {
-        activeSecret = res.secret
-        detailTotpCode.textContent = `${res.secret.totp.code.slice(0, 3)} ${res.secret.totp.code.slice(3)}`
+      const res = await invokeVault('getTotp', { id })
+      if (
+        revision === viewRevision &&
+        res.success &&
+        res.totp &&
+        activeId === id &&
+        activeSecret?.id === id
+      ) {
+        detailTotpCode.textContent = `${res.totp.code.slice(0, 3)} ${res.totp.code.slice(3)}`
       }
     }
   }, 1000)
@@ -616,6 +656,7 @@ async function triggerWindowsUnlock() {
       return
     }
     await renderByStatus(res.status)
+    if (!res.status.unlocked) return
     showToast(
       res.method === 'windows-hello' ? '已通过 Windows Hello 解锁' : '已通过 Windows 账户验证解锁'
     )
@@ -627,12 +668,14 @@ async function triggerWindowsUnlock() {
 
 /**
  * 重新向主进程查询密码箱状态并刷新界面。
+ * @param {boolean} allowAutoPrompt 是否由插件进入事件请求自动认证。
  * @returns {Promise<void>} 状态同步完成后结束的 Promise。
  */
-async function refreshStatus() {
+async function refreshStatus(allowAutoPrompt = false) {
+  const request = ++statusRequest
   const res = await invokeVault('status')
-  if (res.success && res.status) {
-    await renderByStatus(res.status)
+  if (request === statusRequest && res.success && res.status) {
+    await renderByStatus(res.status, allowAutoPrompt)
   }
 }
 
@@ -691,10 +734,10 @@ function openSettingsModal() {
 
   const win = currentStatus.windowsAuth
   settingWindowsEnabled.checked = !!win.enabled
-  settingWindowsEnabled.disabled = !win.available
-  settingWindowsReason.textContent = win.available
-    ? '启用后可直接通过 Windows Hello 或当前账户密码解封本地密码箱。'
-    : win.reason || '当前设备不可用 Windows 认证解锁'
+  settingWindowsEnabled.disabled = !win.available && !win.enabled
+  settingWindowsReason.textContent = [win.supported ? WINDOWS_UNLOCK_NOTICE : '', win.reason]
+    .filter(Boolean)
+    .join(' ')
 
   settingWindowsAutoprompt.checked = !!win.autoPrompt
   settingWindowsAutoprompt.disabled = !settingWindowsEnabled.checked
@@ -845,7 +888,6 @@ settingsResetBtn.addEventListener('click', () => {
 })
 
 lockNowBtn.addEventListener('click', async () => {
-  autoPromptSuppressedOnce = true
   const res = await invokeVault('lock')
   if (res.success && res.status) {
     await renderByStatus(res.status)
@@ -924,26 +966,69 @@ detailEditBtn.addEventListener('click', () => {
 
 detailDeleteBtn.addEventListener('click', () => openConfirmModal('delete-item'))
 
+/**
+ * 展示保护复制的结果，必要时刷新锁定界面。
+ * @param {object} res 主进程返回的复制结果。
+ * @returns {Promise<void>} 提示完成后结束的 Promise。
+ */
+async function reportCopyResult(res) {
+  if (!res.success) {
+    if (res.code === 'VAULT_LOCKED') {
+      await refreshStatus()
+      return
+    }
+    showToast(res.reason || '复制失败')
+    return
+  }
+  if (res.autoClearSeconds > 0) {
+    showToast(`已安全复制，${res.autoClearSeconds} 秒后自动清空剪贴板`)
+  } else {
+    showToast('已复制到剪贴板')
+  }
+}
+
 for (const copyBtn of document.querySelectorAll('[data-copy-field]')) {
   copyBtn.addEventListener('click', async () => {
     if (!activeId) return
-    const field = copyBtn.dataset.copyField
-    const res = await invokeVault('copyField', { id: activeId, field })
-    if (!res.success) {
-      if (res.code === 'VAULT_LOCKED') {
-        await refreshStatus()
-        return
-      }
-      showToast(res.reason || '复制失败')
-      return
-    }
-    if (res.autoClearSeconds > 0) {
-      showToast(`已安全复制，${res.autoClearSeconds} 秒后自动清空剪贴板`)
-    } else {
-      showToast('已复制到剪贴板')
-    }
+    const res = await invokeVault('copyField', { id: activeId, field: copyBtn.dataset.copyField })
+    await reportCopyResult(res)
   })
 }
+
+/**
+ * 拦截浏览器对敏感字段的原生复制，并将工作台选中的文本交给保护适配器。
+ * @param {ClipboardEvent} event 浏览器发出的复制或剪切事件。
+ * @returns {void} 无返回值。
+ */
+function protectClipboardSelection(event) {
+  const target = event.target
+  if ([setupPassword, setupConfirm, unlockPassword, cpCurrent, cpNew, cpConfirm].includes(target)) {
+    event.preventDefault()
+    showToast('主密码输入框禁用复制和剪切')
+    return
+  }
+
+  const selection = window.getSelection()
+  const fromDetail = selection?.rangeCount && selection.getRangeAt(0).intersectsNode(detailContent)
+  const fromEditor = target instanceof HTMLElement && itemForm.contains(target)
+  if (!fromDetail && !fromEditor) return
+
+  // 浏览器原生写入缺少系统排除标记，剪切也不能在写入成功前移除输入。
+  event.preventDefault()
+  if (event.type === 'cut') {
+    showToast('请先复制选中的内容，再删除原文')
+    return
+  }
+  if (target instanceof HTMLInputElement && target.type === 'password') return
+  const text =
+    fromEditor && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
+      ? target.value.slice(target.selectionStart ?? 0, target.selectionEnd ?? 0)
+      : selection?.toString()
+  if (text) void invokeVault('copySelection', { text }).then(reportCopyResult)
+}
+
+document.addEventListener('copy', protectClipboardSelection)
+document.addEventListener('cut', protectClipboardSelection)
 
 toggleGeneratorBtn.addEventListener('click', () => {
   const nextOpen = generatorPanel.hidden
@@ -1129,13 +1214,17 @@ document.addEventListener('keydown', (event) => {
 
 // 监听宿主广播的锁定事件（空闲超时、隐藏自动锁、系统锁屏）并同步清理前端内存。
 window.passwordVault.onLocked(() => {
-  wipeClientSecrets()
+  // 先移除明文视图，系统认证可用性探测可在后台完成。
+  if (!currentStatus?.unlocked) wipeClientSecrets()
+  if (currentStatus?.initialized) {
+    void renderByStatus({ ...currentStatus, unlocked: false })
+  }
   void refreshStatus()
 })
 
 if (window.ztools?.onPluginEnter) {
   window.ztools.onPluginEnter(() => {
-    void refreshStatus()
+    void refreshStatus(true)
   })
 }
 

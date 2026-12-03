@@ -12,6 +12,7 @@ import pluginWindowManager from './pluginWindowManager'
 import { getDetachedWindowSizeKey } from '../../shared/pluginRuntimeNamespace'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import type { AiRequestStatus } from '../../shared/aiRequestStatus'
+import { passwordVaultService } from './passwordVault/service'
 import {
   STANDARD_DETACHED_WINDOW_TITLEBAR_HEIGHT,
   normalizeCompactMainWindowHeader,
@@ -427,6 +428,18 @@ class DetachedWindowManager {
         savedFocusTarget: options.autoFocusSubInput ? 'titlebar' : 'plugin'
       }
       this.detachedWindowMap.set(windowId, windowInfo)
+
+      // 分离窗口不经过主窗口的插件隐藏流程，直接监听窗口可见性变化。
+      if (pluginName === 'password-vault') {
+        /**
+         * 分离密码箱离开前台时，执行与主窗口相同的锁定策略。
+         * @returns 无返回值。
+         */
+        const onVaultWindowHidden = (): void => passwordVaultService.handlePluginHidden()
+        win.on('hide', onVaultWindowHidden)
+        win.on('minimize', onVaultWindowHidden)
+        win.on('closed', onVaultWindowHidden)
+      }
 
       // 监听窗口关闭
       win.on('closed', () => {

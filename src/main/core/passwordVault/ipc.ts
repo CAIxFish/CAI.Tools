@@ -1,4 +1,10 @@
-import { ipcMain, powerMonitor, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import {
+  BrowserWindow,
+  ipcMain,
+  powerMonitor,
+  type IpcMainInvokeEvent,
+  type WebContents
+} from 'electron'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { PluginManager } from '../../managers/pluginManager'
@@ -77,8 +83,29 @@ export function registerPasswordVaultIPC(
     if (authorizedViews.has(sender)) return
     authorizedViews.add(sender)
     sender.once('destroyed', () => {
-      authorizedViews.delete(sender)
+      if (authorizedViews.delete(sender)) service.handlePluginHidden()
     })
+  }
+
+  /**
+   * 识别当前可见且承载本次请求视图的主窗口或分离窗口。
+   * @param sender 发起认证的密码箱页面。
+   * @returns 当前可见的宿主窗口。
+   * @throws 页面已隐藏或不再挂载时抛错，避免后台发起新的认证。
+   */
+  function requireVisibleOwner(sender: WebContents): BrowserWindow {
+    const owner = BrowserWindow.getAllWindows().find(
+      (window) =>
+        window.isVisible() &&
+        !window.isMinimized() &&
+        window.contentView.children.some(
+          (view) => 'webContents' in view && view.webContents === sender
+        )
+    )
+    if (!owner) {
+      throw new PasswordVaultError('请在可见的密码箱窗口中操作', 'VAULT_VIEW_HIDDEN')
+    }
+    return owner
   }
 
   const unsubscribeLocked = service.onLocked(() => {
@@ -89,8 +116,12 @@ export function registerPasswordVaultIPC(
     }
   })
 
+  /**
+   * 系统进入锁屏或休眠时直接撤销会话及在途认证。
+   * @returns 无返回值。
+   */
   const handleSystemLock = (): void => {
-    void service.lock()
+    service.lockSession()
   }
 
   powerMonitor?.on?.('lock-screen', handleSystemLock)
@@ -119,29 +150,35 @@ export function registerPasswordVaultIPC(
           case 'status':
             return { success: true, status: await service.getStatus() }
           case 'initialize':
+            requireVisibleOwner(event.sender)
             return {
               success: true,
               status: await service.initialize({
                 masterPassword: String(input.masterPassword ?? ''),
                 confirmPassword: String(input.confirmPassword ?? ''),
-                enableWindowsAuth:
-                  input.enableWindowsAuth === undefined ? true : Boolean(input.enableWindowsAuth)
+                enableWindowsAuth: input.enableWindowsAuth === true
               })
             }
           case 'unlockPassword':
+            requireVisibleOwner(event.sender)
             return {
               success: true,
               status: await service.unlockWithPassword(String(input.masterPassword ?? ''))
             }
           case 'unlockWindows': {
             const source = event.sender
-            const mainWindow = windowManager.getMainWindow()
+            const owner = requireVisibleOwner(source)
             // 抑制系统认证弹窗抢占焦点导致主启动器窗口自动隐藏。
             const unlocked = await windowManager.withBlurHideSuppressed(async () => {
               return service.unlockWithWindowsAuth()
             })
-            if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
-              mainWindow.focus()
+            if (
+              unlocked.status.unlocked &&
+              !owner.isDestroyed() &&
+              owner.isVisible() &&
+              !owner.isMinimized()
+            ) {
+              owner.focus()
               if (!source.isDestroyed()) {
                 source.focus()
               }
@@ -168,6 +205,11 @@ export function registerPasswordVaultIPC(
             return {
               success: true,
               secret: service.getItemSecret(String(input.id ?? ''))
+            }
+          case 'getTotp':
+            return {
+              success: true,
+              totp: service.getItemTotp(String(input.id ?? ''))
             }
           case 'create':
             return {
@@ -205,6 +247,8 @@ export function registerPasswordVaultIPC(
                 String(input.field ?? '') as 'username' | 'password' | 'url' | 'totp'
               )
             }
+          case 'copySelection':
+            return { success: true, ...service.copySelection(input.text) }
           case 'generatePassword':
             return {
               success: true,
