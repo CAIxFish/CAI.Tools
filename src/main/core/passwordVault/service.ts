@@ -119,6 +119,7 @@ export class PasswordVaultService {
   private lockedUntil = 0
   private stateRevision = 0
   private readonly lockedListeners = new Set<() => void>()
+  private readonly hiddenViewListeners = new Set<(viewId?: number) => void>()
 
   /**
    * 构造密码箱服务实例。
@@ -151,6 +152,18 @@ export class PasswordVaultService {
     this.lockedListeners.add(listener)
     return () => {
       this.lockedListeners.delete(listener)
+    }
+  }
+
+  /**
+   * 监听密码箱视图离开前台，独立于自动锁定设置。
+   * @param listener 视图离开前台时执行的回调。
+   * @returns 用于取消订阅的清理函数。
+   */
+  public onViewHidden(listener: (viewId?: number) => void): () => void {
+    this.hiddenViewListeners.add(listener)
+    return () => {
+      this.hiddenViewListeners.delete(listener)
     }
   }
 
@@ -922,10 +935,28 @@ export class PasswordVaultService {
   }
 
   /**
-   * 在插件视图从主窗口隐藏时按配置自动锁定密码箱。
+   * 撤销离开当前宿主窗口的视图请求。
+   * @param viewId 离开视图的 WebContents ID，未指定时通知全部密码箱视图。
    * @returns 无返回值。
    */
-  public handlePluginHidden(): void {
+  public notifyViewHidden(viewId?: number): void {
+    // 即使继续保持解锁，离开当前窗口的视图也不能沿用在途导入请求。
+    for (const listener of this.hiddenViewListeners) {
+      try {
+        listener(viewId)
+      } catch {
+        // 视图可能正在销毁，其他监听和宿主流程仍应继续。
+      }
+    }
+  }
+
+  /**
+   * 撤销离开前台的视图请求，并按配置自动锁定密码箱。
+   * @param viewId 隐藏视图的 WebContents ID，未指定时通知全部密码箱视图。
+   * @returns 无返回值。
+   */
+  public handlePluginHidden(viewId?: number): void {
+    this.notifyViewHidden(viewId)
     const config = this.getStore().getConfig()
     if (this.normalizeSettings(config?.settings).lockOnHide) {
       this.lockSession()

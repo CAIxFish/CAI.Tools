@@ -516,7 +516,7 @@ export class PluginManager {
       current?.name === 'password-vault' &&
       this.mainWindow?.contentView.children.includes(current.view)
     ) {
-      passwordVaultService.handlePluginHidden()
+      passwordVaultService.handlePluginHidden(current.view.webContents.id)
     }
   }
 
@@ -2212,6 +2212,11 @@ export class PluginManager {
 
       if (!detachedWindow) {
         return { success: false, error: '创建独立窗口失败' }
+      }
+
+      // 分离后仍是原来的 WebContents，但待选凭据只属于原宿主窗口。
+      if (cached.name === 'password-vault') {
+        passwordVaultService.notifyViewHidden(cached.view.webContents.id)
       }
 
       // 从主窗口中移除插件视图

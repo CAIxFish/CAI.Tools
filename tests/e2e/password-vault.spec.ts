@@ -75,6 +75,23 @@ async function clickVault(app: ElectronApplication, selector: string): Promise<v
 }
 
 /**
+ * 为隔离 Electron 进程提供合成剪贴板读值。
+ * @param app 隔离 Electron 实例。
+ * @param text 本次导入的测试文本。
+ * @returns 读值替身配置完成后的 Promise。
+ */
+async function setVaultClipboardFixture(app: ElectronApplication, text: string): Promise<void> {
+  await app.evaluate(({ clipboard }, fixture) => {
+    /**
+     * 返回合成输入，避免访问系统剪贴板中的用户数据。
+     * @returns 当前测试剪贴板文本。
+     */
+    const readFixture = (): string => fixture
+    clipboard.readText = readFixture
+  }, text)
+}
+
+/**
  * 截取密码箱插件 WebContentsView 当前可见区域截图到 test-results/playwright。
  * @param app 隔离 Electron 实例。
  * @param filePath 输出图片路径。
@@ -293,6 +310,156 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
     await search.fill('密码箱')
     await result.click()
     await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
+  } finally {
+    await app.close()
+  }
+})
+
+test('粘贴并填充可选择连接、核对明文并只保存确认后的条目字段', async () => {
+  const root = test.info().outputPath('isolated-paste-data')
+  const legacy = path.join(root, 'legacy')
+  await fs.mkdir(legacy, { recursive: true })
+  const app = await electron.launch({
+    args: [projectRoot],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      ZTOOLS_DATA_ROOT: root,
+      ZTOOLS_LEGACY_USER_DATA_PATH: legacy,
+      ZTOOLS_E2E: '1',
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+    }
+  })
+
+  try {
+    const host = await app.firstWindow()
+    const search = host.locator('.search-input')
+    await expect(search).toBeVisible()
+    await search.fill('密码箱')
+    await host.locator('.app-item, .list-item').filter({ hasText: '密码箱' }).first().click()
+
+    await fillVaultInput(app, '#setup-password', 'PasteFixtureMaster1!')
+    await fillVaultInput(app, '#setup-confirm', 'PasteFixtureMaster1!')
+    await clickVault(app, '#setup-submit')
+    await expect
+      .poll(() => inVault(app, 'document.body.innerText'))
+      .toContain('AES-256-GCM 本机加密')
+
+    // 依次验证空输入、取消单条草稿与从多条候选中选择。
+    const postgres =
+      'postgresql://sample:p%40ss%3Aword@primary.example:5432,replica.example:5432/orders?sslmode=require'
+    await setVaultClipboardFixture(app, '')
+    await clickVault(app, '#paste-fill-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#paste-fill-feedback").textContent'))
+      .toContain('剪贴板')
+    await setVaultClipboardFixture(
+      app,
+      'Host=primary.example;Database=orders;Username=sample;Password=single-fixture'
+    )
+    await clickVault(app, '#paste-fill-btn')
+    await expect.poll(() => inVault(app, 'document.querySelector("#item-dialog").open')).toBe(true)
+    const suggestedName = await inVault<string>(
+      app,
+      `(() => {
+        const kind = document.querySelector('#item-import-kind')
+        kind.value = 'PostgreSQL'
+        kind.dispatchEvent(new Event('change', { bubbles: true }))
+        return document.querySelector('#item-title').value
+      })()`
+    )
+    expect(suggestedName).toBe('PostgreSQL · orders')
+    await clickVault(app, '[data-close-dialog="item-dialog"]')
+    await expect.poll(() => inVault(app, 'document.querySelector("#item-password").value')).toBe('')
+
+    await setVaultClipboardFixture(
+      app,
+      `${postgres}\nredis://:unselected-fixture@cache.example:6379/2`
+    )
+    await clickVault(app, '#paste-fill-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#paste-fill-dialog").open'))
+      .toBe(true)
+    const candidates = await inVault<string>(
+      app,
+      'document.querySelector("#paste-fill-candidate-list").innerText'
+    )
+    expect(candidates).toContain('primary.example')
+    expect(candidates).toContain('cache.example')
+    expect(candidates).not.toMatch(/sample|p@ss:word|unselected-fixture/)
+    await clickVault(app, '#paste-fill-candidate-list button[data-paste-fill-index="0"]')
+    await expect
+      .poll(() =>
+        inVault(
+          app,
+          `(() => {
+          const password = document.querySelector('#item-password')
+          return [password.type, password.value, document.querySelector('#item-url').value]
+        })()`
+        )
+      )
+      .toEqual(['text', 'p@ss:word', 'primary.example:5432,replica.example:5432/orders'])
+    await fillVaultInput(app, '#item-title', 'Orders fixture')
+    await fillVaultInput(app, '#item-password', 'Verified fixture password')
+    await clickVault(app, '#item-submit-btn')
+    await expect.poll(() => inVault(app, 'document.querySelector("#item-password").value')).toBe('')
+
+    // 锁定时同时撤销尚未选择的候选，重新解锁也不会恢复该对话框。
+    await clickVault(app, '#paste-fill-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#paste-fill-dialog").open'))
+      .toBe(true)
+    expect(await inVault(app, 'window.passwordVault.invoke("lock")')).toMatchObject({
+      success: true
+    })
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
+    expect(await inVault(app, 'document.querySelector("#paste-fill-dialog").open')).toBe(false)
+    await fillVaultInput(app, '#unlock-password', 'PasteFixtureMaster1!')
+    await clickVault(app, '#unlock-submit')
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('Orders fixture')
+    await clickVault(app, '#detail-reveal-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-password").textContent'))
+      .toBe('Verified fixture password')
+    expect(await inVault(app, 'document.querySelector("#detail-username").textContent')).toBe(
+      'sample'
+    )
+    expect(await inVault(app, 'document.querySelector("#detail-url").textContent')).toBe(
+      'primary.example:5432,replica.example:5432/orders'
+    )
+
+    // 服务凭据也从同一入口进入草稿，取消后不得残留密码。
+    const services = [
+      {
+        input: 'ssh -p 2222 dev@ssh.example\n密码：ssh-fixture',
+        expected: ['ssh.example:2222', 'dev', 'ssh-fixture']
+      },
+      {
+        input: "docker login -u 'robot$deploy' -p 'harbor-fixture' registry.example",
+        expected: ['registry.example', 'robot$deploy', 'harbor-fixture']
+      },
+      {
+        input:
+          'endpoint=https://oss.example\nbucket=backups\naccessKeyID=oss-user\naccessKeySecret=oss-fixture',
+        expected: ['https://oss.example/backups', 'oss-user', 'oss-fixture']
+      }
+    ]
+    for (const { input, expected } of services) {
+      await setVaultClipboardFixture(app, input)
+      await clickVault(app, '#paste-fill-btn')
+      await expect
+        .poll(() =>
+          inVault(
+            app,
+            `['#item-url', '#item-username', '#item-password'].map(id => document.querySelector(id).value)`
+          )
+        )
+        .toEqual(expected)
+      await clickVault(app, '[data-close-dialog="item-dialog"]')
+      await expect
+        .poll(() => inVault(app, 'document.querySelector("#item-password").value'))
+        .toBe('')
+    }
   } finally {
     await app.close()
   }

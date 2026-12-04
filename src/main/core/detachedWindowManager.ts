@@ -431,11 +431,12 @@ class DetachedWindowManager {
 
       // 分离窗口不经过主窗口的插件隐藏流程，直接监听窗口可见性变化。
       if (pluginName === 'password-vault') {
+        const vaultViewId = pluginView.webContents.id
         /**
          * 分离密码箱离开前台时，执行与主窗口相同的锁定策略。
          * @returns 无返回值。
          */
-        const onVaultWindowHidden = (): void => passwordVaultService.handlePluginHidden()
+        const onVaultWindowHidden = (): void => passwordVaultService.handlePluginHidden(vaultViewId)
         win.on('hide', onVaultWindowHidden)
         win.on('minimize', onVaultWindowHidden)
         win.on('closed', onVaultWindowHidden)

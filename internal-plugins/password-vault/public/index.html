@@ -207,10 +207,12 @@
           </search>
           <div class="header-actions">
             <button id="new-item-btn" type="button" class="primary-btn">+ 新建</button>
+            <button id="paste-fill-btn" type="button" class="subtle-btn">粘贴并填充</button>
             <button id="open-settings-btn" type="button" class="subtle-btn">设置</button>
             <button id="lock-now-btn" type="button" class="subtle-btn">锁定</button>
           </div>
         </header>
+        <p id="paste-fill-feedback" class="form-error paste-fill-feedback" role="status" hidden></p>
 
         <nav class="category-bar" aria-label="密码分类筛选">
           <button type="button" class="cat-btn" data-category="all" aria-pressed="true">
@@ -360,6 +362,31 @@
       </section>
     </main>
 
+    <dialog id="paste-fill-dialog" aria-labelledby="paste-fill-dialog-title">
+      <div class="modal-form">
+        <header class="modal-header">
+          <h1 id="paste-fill-dialog-title">选择要填充的条目</h1>
+          <button
+            type="button"
+            class="close-btn"
+            data-close-dialog="paste-fill-dialog"
+            aria-label="关闭窗口"
+          >
+            ×
+          </button>
+        </header>
+        <div class="modal-body">
+          <ul id="paste-fill-candidate-list" class="paste-fill-candidate-list"></ul>
+          <p id="paste-fill-candidate-error" class="form-error" role="alert" hidden></p>
+        </div>
+        <footer class="modal-footer">
+          <button type="button" class="subtle-btn" data-close-dialog="paste-fill-dialog">
+            取消
+          </button>
+        </footer>
+      </div>
+    </dialog>
+
     <!-- 新建 / 编辑条目对话框 -->
     <dialog id="item-dialog" aria-labelledby="item-dialog-title">
       <form id="item-form" class="modal-form" novalidate>
@@ -376,6 +403,19 @@
         </header>
 
         <div class="modal-body">
+          <p id="item-import-notice" class="hint" role="status" hidden></p>
+          <div id="item-import-kind-field" class="field-group" hidden>
+            <label for="item-import-kind">数据库类型</label>
+            <select id="item-import-kind">
+              <option value="">待确认</option>
+              <option>PostgreSQL</option>
+              <option>MySQL</option>
+              <option>MariaDB</option>
+              <option>SQL Server</option>
+              <option>MongoDB</option>
+              <option>Oracle</option>
+            </select>
+          </div>
           <div class="form-row-2">
             <div class="field-group">
               <label for="item-title"

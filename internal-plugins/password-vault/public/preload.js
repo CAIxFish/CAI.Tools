@@ -25,5 +25,21 @@ window.passwordVault = Object.freeze({
     return () => {
       ipcRenderer.removeListener('password-vault:locked', handler)
     }
+  },
+
+  /**
+   * 监听视图离开前台的通知，以撤销在途的粘贴识别与候选选择。
+   * @param {() => void} listener 视图隐藏回调。
+   * @returns {() => void} 取消监听的函数。
+   */
+  onPasteHidden(listener) {
+    if (typeof listener !== 'function') return () => {}
+    /**
+     * 将主进程通知转换为无参数的页面事件。
+     * @returns {void} 无返回值。
+     */
+    const handler = () => listener()
+    ipcRenderer.on('password-vault:paste-hidden', handler)
+    return () => ipcRenderer.removeListener('password-vault:paste-hidden', handler)
   }
 })

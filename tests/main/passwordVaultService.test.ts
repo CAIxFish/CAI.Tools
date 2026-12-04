@@ -23,7 +23,14 @@ vi.mock('../../src/main/core/passwordVault/crypto', async (importOriginal) => {
   return { ...original, wrapVaultKeyWithPassword: vi.fn(original.wrapVaultKeyWithPassword) }
 })
 
-import { sha256Hex, wrapVaultKeyWithPassword } from '../../src/main/core/passwordVault/crypto'
+import {
+  ITEM_AAD_PREFIX,
+  decryptAesGcm,
+  sha256Hex,
+  unwrapVaultKeyWithPassword,
+  wrapVaultKeyWithPassword
+} from '../../src/main/core/passwordVault/crypto'
+import { parseCredentialText } from '../../src/main/core/passwordVault/parseCredentialText'
 import { PasswordVaultService } from '../../src/main/core/passwordVault/service'
 import type {
   VaultSafeStorageAdapter,
@@ -130,6 +137,50 @@ afterEach(() => {
 })
 
 describe('PasswordVaultService', () => {
+  it('encrypts only the edited vault fields from a connection draft', async () => {
+    const store = createMemoryStore()
+    const service = new PasswordVaultService({
+      store,
+      safeStorage: createSafeStorageSpy(),
+      windowsAuth: createWindowsAuthStub()
+    })
+    const masterPassword = 'FixtureMaster#2026'
+    try {
+      await service.initialize({ masterPassword, confirmPassword: masterPassword })
+      const { drafts } = parseCredentialText(
+        'postgresql://dev:old%40value@db.example:5432/orders?sslpassword=other-secret'
+      )
+      const [draft] = drafts
+      const item = service.createItem({ ...draft, title: draft.name, password: 'edited-secret' })
+
+      // 解开真正的条目密文，避免读取接口过滤掉意外持久化的字段。
+      const vaultKey = await unwrapVaultKeyWithPassword(store.config!.passwordSlot, masterPassword)
+      const raw = decryptAesGcm(
+        vaultKey,
+        store.itemsDoc!.items[0].encrypted,
+        `${ITEM_AAD_PREFIX}${item.id}`
+      )
+      try {
+        expect(JSON.parse(raw.toString('utf8'))).toEqual({
+          title: draft.name,
+          category: 'login',
+          username: 'dev',
+          password: 'edited-secret',
+          url: 'db.example:5432/orders',
+          tags: [],
+          notes: '',
+          totpSecret: '',
+          favorite: false
+        })
+      } finally {
+        raw.fill(0)
+        vaultKey.fill(0)
+      }
+    } finally {
+      service.cleanup()
+    }
+  })
+
   it('ignores Windows auth fixture settings outside a source Electron run', async () => {
     vi.stubEnv('ZTOOLS_E2E', '1')
     vi.stubEnv('ZTOOLS_DATA_ROOT', 'isolated-fixture')

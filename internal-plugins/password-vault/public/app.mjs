@@ -55,6 +55,8 @@ const vaultCountBadge = $('#vault-count-badge')
 const vaultSearch = $('#vault-search')
 const clearSearchBtn = $('#clear-search-btn')
 const newItemBtn = $('#new-item-btn')
+const pasteFillBtn = $('#paste-fill-btn')
+const pasteFillFeedback = $('#paste-fill-feedback')
 const openSettingsBtn = $('#open-settings-btn')
 const lockNowBtn = $('#lock-now-btn')
 const itemList = $('#item-list')
@@ -84,6 +86,10 @@ const detailTimestamps = $('#detail-timestamps')
 const footerWindowsStatus = $('#footer-windows-status')
 const toastStatus = $('#toast-status')
 
+const pasteFillDialog = $('#paste-fill-dialog')
+const pasteFillCandidateList = $('#paste-fill-candidate-list')
+const pasteFillCandidateError = $('#paste-fill-candidate-error')
+
 const itemDialog = $('#item-dialog')
 const itemDialogTitle = $('#item-dialog-title')
 const itemForm = $('#item-form')
@@ -91,12 +97,16 @@ const itemTitle = $('#item-title')
 const itemCategory = $('#item-category')
 const itemUsername = $('#item-username')
 const itemPassword = $('#item-password')
+const itemPasswordToggle = $('[data-toggle-password="item-password"]')
 const itemUrl = $('#item-url')
 const itemTotp = $('#item-totp')
 const itemTags = $('#item-tags')
 const itemNotes = $('#item-notes')
 const itemFavorite = $('#item-favorite')
 const itemFormError = $('#item-form-error')
+const itemImportNotice = $('#item-import-notice')
+const itemImportKindField = $('#item-import-kind-field')
+const itemImportKind = $('#item-import-kind')
 const itemSubmitBtn = $('#item-submit-btn')
 const toggleGeneratorBtn = $('#toggle-generator-btn')
 const generatorPanel = $('#generator-panel')
@@ -150,6 +160,10 @@ let searchTimer = null
 let windowsUnlockInFlight = false
 let statusRequest = 0
 let viewRevision = 0
+let itemDialogRevision = 0
+let pasteFillRevision = 0
+let pasteFillRequestId = null
+let importTitle = null
 
 /**
  * 调用主进程密码箱安全通道。
@@ -229,6 +243,70 @@ function setFormError(element, message) {
 }
 
 /**
+ * 同步密码输入类型、显隐按钮文本与无障碍名称。
+ * @param {HTMLInputElement} input 密码输入框。
+ * @param {HTMLButtonElement} button 显隐按钮。
+ * @param {boolean} shown 是否显示明文。
+ * @returns {void} 无返回值。
+ */
+function setPasswordVisibility(input, button, shown) {
+  const action = shown ? '隐藏' : '显示'
+  input.type = shown ? 'text' : 'password'
+  button.setAttribute('aria-pressed', String(shown))
+  const label = button.getAttribute('aria-label')
+  if (label) button.setAttribute('aria-label', label.replace(/^(显示|隐藏)/, action))
+  button.textContent = action
+}
+
+/**
+ * 清空关闭或锁定后的编辑草稿，并作废尚未完成的表单请求。
+ * @returns {void} 无返回值。
+ */
+function clearItemDraft() {
+  itemDialogRevision++
+  editingItemId = null
+  for (const input of [
+    itemTitle,
+    itemUsername,
+    itemPassword,
+    itemUrl,
+    itemTotp,
+    itemTags,
+    itemNotes
+  ]) {
+    input.value = ''
+  }
+  itemCategory.value = 'login'
+  itemFavorite.checked = false
+  setPasswordVisibility(itemPassword, itemPasswordToggle, false)
+  setFormError(itemFormError, '')
+  setFormError(itemImportNotice, '')
+  itemImportKindField.hidden = true
+  itemImportKind.value = ''
+  importTitle = null
+  itemSubmitBtn.disabled = false
+}
+
+/**
+ * 作废当前粘贴请求并释放尚未选中的候选。
+ * @returns {void} 无返回值。
+ */
+function resetPasteFill() {
+  pasteFillRevision++
+  const requestId = pasteFillRequestId
+  pasteFillRequestId = null
+  pasteFillBtn.disabled = false
+  pasteFillCandidateList.inert = false
+  pasteFillCandidateList.replaceChildren()
+  setFormError(pasteFillFeedback, '')
+  setFormError(pasteFillCandidateError, '')
+  if (pasteFillDialog.open) pasteFillDialog.close()
+
+  // 只取消当前请求，避免异步清理误撤销新一轮候选。
+  if (requestId) void invokeVault('cancelClipboardCandidates', { requestId }).catch(() => {})
+}
+
+/**
  * 停止 TOTP 定时刷新。
  * @returns {void} 无返回值。
  */
@@ -246,12 +324,13 @@ function stopTotpTimer() {
 function wipeClientSecrets() {
   // 作废已经发出的列表和详情请求，避免锁定后回填明文。
   viewRevision++
+  resetPasteFill()
+  clearItemDraft()
   stopTotpTimer()
   items = []
   activeId = null
   activeSecret = null
   passwordRevealed = false
-  editingItemId = null
 
   setupPassword.value = ''
   setupConfirm.value = ''
@@ -259,13 +338,6 @@ function wipeClientSecrets() {
   cpCurrent.value = ''
   cpNew.value = ''
   cpConfirm.value = ''
-  itemPassword.value = ''
-  itemTotp.value = ''
-  itemNotes.value = ''
-  itemTitle.value = ''
-  itemUsername.value = ''
-  itemUrl.value = ''
-  itemTags.value = ''
   searchQuery = ''
   vaultSearch.value = ''
   clearSearchBtn.hidden = true
@@ -273,9 +345,7 @@ function wipeClientSecrets() {
   // 锁定时恢复输入遮罩，避免下次输入主密码时沿用上次显示状态。
   for (const button of document.querySelectorAll('[data-toggle-password]')) {
     const input = document.getElementById(button.dataset.togglePassword)
-    if (input) input.type = 'password'
-    button.setAttribute('aria-pressed', 'false')
-    button.textContent = '显示'
+    if (input) setPasswordVisibility(input, button, false)
   }
 
   itemList.innerHTML = ''
@@ -680,43 +750,184 @@ async function refreshStatus(allowAutoPrompt = false) {
 }
 
 /**
- * 打开新建或编辑条目的原生模态对话框。
+ * 打开新建或编辑条目的原生模态对话框，并按需回填粘贴草稿。
  * @param {object|null} item 编辑模式下传入现有摘要，新建模式下传入 null。
+ * @param {{name:string,kind:string,url:string,username:string,password:string,warnings:string[]}|null} draft 用户选中的粘贴草稿。
  * @returns {void} 无返回值。
  */
-function openItemModal(item = null) {
+function openItemModal(item = null, draft = null) {
+  if (!currentStatus?.unlocked || itemDialog.open || settingsDialog.open || confirmDialog.open)
+    return
+
+  // 新编辑会话独立于之前的保存或解析请求。
+  resetPasteFill()
+  clearItemDraft()
   editingItemId = item ? item.id : null
   itemDialogTitle.textContent = item ? '编辑密码条目' : '新建密码条目'
   itemSubmitBtn.textContent = item ? '保存修改' : '保存条目'
-  setFormError(itemFormError, '')
 
-  itemTitle.value = item ? item.title : ''
-  itemCategory.value = item ? item.category : 'login'
-  itemUsername.value = item ? item.username : ''
-  itemUrl.value = item ? item.url : ''
-  itemTags.value = item ? (item.tags || []).join(', ') : ''
-  itemFavorite.checked = item ? !!item.favorite : false
+  itemTitle.value = item?.title ?? draft?.name ?? ''
+  itemCategory.value = item?.category ?? 'login'
+  itemUsername.value = item?.username ?? draft?.username ?? ''
+  itemUrl.value = item?.url ?? draft?.url ?? ''
+  itemTags.value = item?.tags?.join(', ') ?? ''
+  itemFavorite.checked = !!item?.favorite
 
   if (item && activeSecret && activeSecret.id === item.id) {
     itemPassword.value = activeSecret.password || ''
     itemTotp.value = activeSecret.totpSecret || ''
     itemNotes.value = activeSecret.notes || ''
-  } else {
-    itemPassword.value = ''
-    itemTotp.value = ''
-    itemNotes.value = ''
+  } else if (draft) {
+    // 导入草稿以明文供用户核对，直到用户隐藏或关闭表单。
+    itemPassword.value = draft.password
+    setPasswordVisibility(itemPassword, itemPasswordToggle, true)
+    const notice = [draft.kind, ...draft.warnings].filter(Boolean).join(' · ')
+    setFormError(itemImportNotice, notice)
+    if (draft.kind === '数据库' || draft.kind === '数据库连接') {
+      itemImportKindField.hidden = false
+      importTitle = { original: draft.name, kind: draft.kind, suggested: draft.name }
+    }
   }
 
-  itemPassword.type = 'password'
-  const revealBtn = itemForm.querySelector('[data-toggle-password="item-password"]')
-  if (revealBtn) {
-    revealBtn.setAttribute('aria-pressed', 'false')
-    revealBtn.textContent = '显示'
-  }
   generatorPanel.hidden = true
   toggleGeneratorBtn.setAttribute('aria-expanded', 'false')
 
   itemDialog.showModal()
+}
+
+/**
+ * 将手动选择的数据库类型带入建议名称，保留用户已经编辑的名称。
+ * @returns {void} 无返回值。
+ */
+function applyImportKind() {
+  if (!importTitle) return
+  const { original, kind, suggested } = importTitle
+  // 类型只用于命名，保存仍使用已有的条目字段。
+  const chosen = itemImportKind.value
+  const proposed = chosen
+    ? original
+        .split(' · ')
+        .map((part) => (part === kind ? chosen : part))
+        .join(' · ')
+    : original
+  const nextTitle = proposed.length <= itemTitle.maxLength ? proposed : chosen
+  if (itemTitle.value === suggested) itemTitle.value = nextTitle
+  importTitle.suggested = nextTitle
+}
+
+/**
+ * 显示候选摘要，待用户明确选择后再向主进程索取该草稿。
+ * @param {{name:string,kind:string,url:string}[]} candidates 主进程批准显示的候选摘要。
+ * @param {string} requestId 候选所属的请求标识。
+ * @returns {void} 无返回值。
+ */
+function openPasteFillCandidates(candidates, requestId) {
+  pasteFillRequestId = requestId
+  const list = document.createDocumentFragment()
+  for (const [index, candidate] of candidates.entries()) {
+    const option = document.createElement('li')
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'subtle-btn paste-fill-candidate'
+    button.dataset.pasteFillIndex = String(index)
+
+    // 候选只显示可公开的名称和定位信息，并以纯文本插入页面。
+    const title = document.createElement('strong')
+    title.textContent = candidate.name || candidate.kind || '待填写名称的条目'
+    button.append(title)
+    const summary = [candidate.kind !== title.textContent ? candidate.kind : '', candidate.url]
+      .filter(Boolean)
+      .join(' · ')
+    if (summary) {
+      const detail = document.createElement('span')
+      detail.className = 'hint'
+      detail.textContent = summary
+      button.append(detail)
+    }
+    option.append(button)
+    list.append(option)
+  }
+  pasteFillCandidateList.replaceChildren(list)
+  pasteFillDialog.showModal()
+}
+
+/**
+ * 请求读取剪贴板，按识别结果打开草稿或选择对话框。
+ * @returns {Promise<void>} 完成本次请求处理后结束的 Promise。
+ */
+async function readClipboardForFill() {
+  if (
+    !currentStatus?.unlocked ||
+    pasteFillBtn.disabled ||
+    pasteFillDialog.open ||
+    itemDialog.open ||
+    settingsDialog.open ||
+    confirmDialog.open
+  )
+    return
+
+  const revision = ++pasteFillRevision
+  pasteFillBtn.disabled = true
+  setFormError(pasteFillFeedback, '')
+  try {
+    const result = await invokeVault('parseClipboard')
+    if (revision !== pasteFillRevision) {
+      // 视图变化后不保留未显示的候选，取消操作按请求标识隔离。
+      if (result.requestId) {
+        void invokeVault('cancelClipboardCandidates', { requestId: result.requestId }).catch(
+          () => {}
+        )
+      }
+      return
+    }
+    if (!result.success) {
+      setFormError(pasteFillFeedback, result.reason || '无法识别剪贴板中的凭据')
+    } else if (result.draft) {
+      openItemModal(null, result.draft)
+    } else if (result.candidates?.length && result.requestId) {
+      openPasteFillCandidates(result.candidates, result.requestId)
+    }
+  } catch {
+    if (revision === pasteFillRevision) setFormError(pasteFillFeedback, '无法读取剪贴板，请重试')
+  } finally {
+    if (revision === pasteFillRevision) pasteFillBtn.disabled = false
+  }
+}
+
+/**
+ * 读取用户选中的候选，确认选择仍有效后打开条目草稿。
+ * @param {MouseEvent} event 候选列表内的点击事件。
+ * @returns {Promise<void>} 完成选择处理后结束的 Promise。
+ */
+async function selectPasteFillCandidate(event) {
+  const button = event.target.closest('[data-paste-fill-index]')
+  const requestId = pasteFillRequestId
+  if (!requestId || !button || !pasteFillDialog.open || pasteFillCandidateList.inert) return
+
+  const revision = pasteFillRevision
+  pasteFillCandidateList.inert = true
+  setFormError(pasteFillCandidateError, '')
+  try {
+    const result = await invokeVault('selectClipboardCandidate', {
+      requestId,
+      index: Number(button.dataset.pasteFillIndex)
+    })
+    if (revision !== pasteFillRevision || !pasteFillDialog.open) return
+    if (!result.success || !result.draft) {
+      setFormError(pasteFillCandidateError, result.reason || '无法打开条目，请重新粘贴')
+      return
+    }
+
+    // 主进程已消费此选择，关闭对话框时无需再次取消。
+    pasteFillRequestId = null
+    openItemModal(null, result.draft)
+  } catch {
+    if (revision === pasteFillRevision && pasteFillDialog.open) {
+      setFormError(pasteFillCandidateError, '无法打开条目，请重新粘贴')
+    }
+  } finally {
+    if (revision === pasteFillRevision) pasteFillCandidateList.inert = false
+  }
 }
 
 /**
@@ -725,6 +936,8 @@ function openItemModal(item = null) {
  */
 function openSettingsModal() {
   if (!currentStatus) return
+  // 切换到设置时，后台解析不应再弹出新建表单。
+  resetPasteFill()
   setFormError(settingsError, '')
   setFormError(cpError, '')
   cpSuccess.hidden = true
@@ -775,20 +988,23 @@ function openConfirmModal(mode) {
     confirmOkBtn.textContent = '确认清空重置'
   }
 
+  resetPasteFill()
   confirmDialog.showModal()
 }
 
 // 注册所有密码显隐切换按钮。
 for (const toggleBtn of document.querySelectorAll('[data-toggle-password]')) {
-  toggleBtn.addEventListener('click', () => {
-    const targetId = toggleBtn.dataset.togglePassword
-    const input = document.getElementById(targetId)
-    if (!input) return
-    const nextShown = input.type === 'password'
-    input.type = nextShown ? 'text' : 'password'
-    toggleBtn.setAttribute('aria-pressed', nextShown ? 'true' : 'false')
-    toggleBtn.textContent = nextShown ? '隐藏' : '显示'
-  })
+  toggleBtn.addEventListener(
+    'click',
+    /**
+     * 切换当前密码字段的显示方式。
+     * @returns {void} 无返回值。
+     */
+    () => {
+      const input = document.getElementById(toggleBtn.dataset.togglePassword)
+      if (input) setPasswordVisibility(input, toggleBtn, input.type === 'password')
+    }
+  )
 }
 
 // 注册原生对话框的关闭按钮与 returnValue 清理。
@@ -804,6 +1020,28 @@ for (const dialog of [itemDialog, settingsDialog, confirmDialog]) {
     dialog.returnValue = ''
   })
 }
+
+itemDialog.addEventListener(
+  'close',
+  /**
+   * 清除由取消按钮、关闭按钮或 Esc 结束的条目草稿。
+   * @returns {void} 无返回值。
+   */
+  () => {
+    if (!itemDialog.open) clearItemDraft()
+  }
+)
+
+pasteFillDialog.addEventListener(
+  'close',
+  /**
+   * 候选窗口取消后释放主进程保存的待选结果。
+   * @returns {void} 无返回值。
+   */
+  () => {
+    if (!pasteFillDialog.open && pasteFillRequestId) resetPasteFill()
+  }
+)
 
 setupPassword.addEventListener('input', () => {
   setFormError(setupError, '')
@@ -895,6 +1133,9 @@ lockNowBtn.addEventListener('click', async () => {
 })
 
 newItemBtn.addEventListener('click', () => openItemModal(null))
+pasteFillBtn.addEventListener('click', readClipboardForFill)
+pasteFillCandidateList.addEventListener('click', selectPasteFillCandidate)
+itemImportKind.addEventListener('change', applyImportKind)
 openSettingsBtn.addEventListener('click', () => openSettingsModal())
 
 vaultSearch.addEventListener('input', () => {
@@ -1040,7 +1281,12 @@ genLength.addEventListener('input', () => {
   genLengthVal.textContent = genLength.value
 })
 
-genApplyBtn.addEventListener('click', async () => {
+/**
+ * 为当前编辑会话生成密码。
+ * @returns {Promise<void>} 处理生成结果后结束的 Promise。
+ */
+async function generateItemPassword() {
+  const revision = itemDialogRevision
   setFormError(itemFormError, '')
   const res = await invokeVault('generatePassword', {
     length: Number(genLength.value),
@@ -1050,21 +1296,24 @@ genApplyBtn.addEventListener('click', async () => {
     symbols: genSym.checked,
     excludeAmbiguous: genAmbig.checked
   })
+  // 避免迟到的生成密码回填进已关闭或重新打开的表单。
+  if (revision !== itemDialogRevision || !itemDialog.open) return
   if (!res.success) {
     setFormError(itemFormError, res.reason || '生成密码失败')
     return
   }
   itemPassword.value = res.password
-  itemPassword.type = 'text'
-  const revealBtn = itemForm.querySelector('[data-toggle-password="item-password"]')
-  if (revealBtn) {
-    revealBtn.setAttribute('aria-pressed', 'true')
-    revealBtn.textContent = '隐藏'
-  }
-})
+  setPasswordVisibility(itemPassword, itemPasswordToggle, true)
+}
 
-itemForm.addEventListener('submit', async (event) => {
+/**
+ * 保存当前已核对的表单数据，成功后销毁草稿。
+ * @param {SubmitEvent} event 条目表单提交事件。
+ * @returns {Promise<void>} 保存结果已处理时结束的 Promise。
+ */
+async function submitItem(event) {
   event.preventDefault()
+  if (!itemDialog.open || !currentStatus?.unlocked || itemSubmitBtn.disabled) return
   setFormError(itemFormError, '')
   const title = itemTitle.value.trim()
   if (!title) {
@@ -1078,6 +1327,7 @@ itemForm.addEventListener('submit', async (event) => {
     .map((tag) => tag.trim())
     .filter(Boolean)
 
+  // 仅提交表单中的可保存字段，不发送导入识别结果或候选标识。
   const payload = {
     title,
     category: itemCategory.value,
@@ -1090,24 +1340,40 @@ itemForm.addEventListener('submit', async (event) => {
     favorite: itemFavorite.checked
   }
 
+  const revision = itemDialogRevision
+  const currentView = viewRevision
+  const itemId = editingItemId
   itemSubmitBtn.disabled = true
   try {
-    const res = editingItemId
-      ? await invokeVault('update', { id: editingItemId, ...payload })
+    const res = itemId
+      ? await invokeVault('update', { id: itemId, ...payload })
       : await invokeVault('create', payload)
+    if (revision !== itemDialogRevision || !itemDialog.open) {
+      // 已发出的保存仍可能成功，刷新同一解锁会话的列表但不触碰新草稿。
+      if (res.success && currentView === viewRevision) await loadItems()
+      return
+    }
     if (!res.success) {
       setFormError(itemFormError, res.reason || '保存条目失败')
       return
     }
     const savedId = res.item?.id
+    clearItemDraft()
     itemDialog.close('saved')
     if (savedId) activeId = savedId
     await loadItems()
-    showToast(editingItemId ? '条目已更新' : '条目已加密保存')
+    if (currentView === viewRevision) showToast(itemId ? '条目已更新' : '条目已加密保存')
+  } catch {
+    if (revision === itemDialogRevision && itemDialog.open) {
+      setFormError(itemFormError, '保存条目失败，请重试')
+    }
   } finally {
-    itemSubmitBtn.disabled = false
+    if (revision === itemDialogRevision) itemSubmitBtn.disabled = false
   }
-})
+}
+
+genApplyBtn.addEventListener('click', generateItemPassword)
+itemForm.addEventListener('submit', submitItem)
 
 settingWindowsEnabled.addEventListener('change', () => {
   settingWindowsAutoprompt.disabled = !settingWindowsEnabled.checked
@@ -1221,6 +1487,8 @@ window.passwordVault.onLocked(() => {
   }
   void refreshStatus()
 })
+
+window.passwordVault.onPasteHidden(resetPasteFill)
 
 if (window.ztools?.onPluginEnter) {
   window.ztools.onPluginEnter(() => {

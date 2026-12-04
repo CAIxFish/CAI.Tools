@@ -1,10 +1,12 @@
 import {
   BrowserWindow,
+  clipboard,
   ipcMain,
   powerMonitor,
   type IpcMainInvokeEvent,
   type WebContents
 } from 'electron'
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { PluginManager } from '../../managers/pluginManager'
@@ -12,10 +14,21 @@ import clipboardManager from '../../managers/clipboardManager'
 import windowManager from '../../managers/windowManager'
 import { getInternalPluginPath } from '../internalPlugins'
 import { isDevelopmentRuntime } from '../runtimeMode'
+import { parseCredentialText, type CredentialDraft } from './parseCredentialText'
 import { passwordVaultService, type PasswordVaultService } from './service'
 import { PasswordVaultError } from './types'
 
 const PLUGIN_NAME = 'password-vault'
+const CANDIDATE_TTL_MS = 60_000
+const CANDIDATE_EXPIRED = '识别结果已失效，请重新粘贴并填充'
+
+interface PendingPaste {
+  requestId: string
+  ownerId: number
+  drafts: CredentialDraft[]
+  expiresAt: number
+  dispose: () => void
+}
 
 let activeCleanup: (() => void) | null = null
 
@@ -56,6 +69,70 @@ export function registerPasswordVaultIPC(
   )
   const entryUrl = pathToFileURL(path.join(pluginPath, 'index.html')).href
   const authorizedViews = new Set<WebContents>()
+  const pendingPastes = new Map<WebContents, PendingPaste>()
+
+  /**
+   * 撤销当前视图的候选草稿并清理关联监听。
+   * @param sender 发起粘贴的视图。
+   * @returns 无返回值。
+   */
+  function clearPendingPaste(sender: WebContents): void {
+    const pending = pendingPastes.get(sender)
+    if (!pending) return
+    pendingPastes.delete(sender)
+    pending.dispose()
+  }
+
+  /**
+   * 将多条草稿暂存在主进程，仅向发起方返回候选摘要。
+   * @param sender 发起粘贴的视图。
+   * @param ownerId 初次发起读取时承载视图的窗口 ID。
+   * @param drafts 本次解析得到的完整候选草稿。
+   * @returns 一次性请求标识，以及不含账号和密码的摘要。
+   */
+  function stagePaste(
+    sender: WebContents,
+    ownerId: number,
+    drafts: CredentialDraft[]
+  ): {
+    success: true
+    requestId: string
+    candidates: Pick<CredentialDraft, 'name' | 'kind' | 'url'>[]
+  } {
+    const requestId = randomUUID()
+    const expiresAt = Date.now() + CANDIDATE_TTL_MS
+
+    // 视图重新导航时，即使 WebContents 被复用，原页面的候选也应失效。
+    /**
+     * 撤销本次候选选择。
+     * @returns 无返回值。
+     */
+    const expire = (): void => clearPendingPaste(sender)
+    const timer = setTimeout(expire, CANDIDATE_TTL_MS)
+    timer.unref()
+    sender.once('did-start-navigation', expire)
+    pendingPastes.set(sender, {
+      requestId,
+      ownerId,
+      drafts,
+      expiresAt,
+      /**
+       * 解除当前候选的计时器和导航监听。
+       * @returns 无返回值。
+       */
+      dispose(): void {
+        clearTimeout(timer)
+        sender.removeListener('did-start-navigation', expire)
+      }
+    })
+
+    // 只发布显式允许显示的字段，未选择的凭据留在主进程。
+    return {
+      success: true,
+      requestId,
+      candidates: drafts.map(({ name, kind, url }) => ({ name, kind, url }))
+    }
+  }
 
   /**
    * 核对插件身份、随包路径与发起请求的顶层 frame URL。
@@ -82,16 +159,23 @@ export function registerPasswordVaultIPC(
   function trackAuthorizedView(sender: WebContents): void {
     if (authorizedViews.has(sender)) return
     authorizedViews.add(sender)
-    sender.once('destroyed', () => {
-      if (authorizedViews.delete(sender)) service.handlePluginHidden()
-    })
+    const viewId = sender.id
+    /**
+     * 撤销被销毁视图的候选及授权记录。
+     * @returns 无返回值。
+     */
+    const onDestroyed = (): void => {
+      clearPendingPaste(sender)
+      if (authorizedViews.delete(sender)) service.handlePluginHidden(viewId)
+    }
+    sender.once('destroyed', onDestroyed)
   }
 
   /**
    * 识别当前可见且承载本次请求视图的主窗口或分离窗口。
-   * @param sender 发起认证的密码箱页面。
+   * @param sender 发起敏感操作的密码箱页面。
    * @returns 当前可见的宿主窗口。
-   * @throws 页面已隐藏或不再挂载时抛错，避免后台发起新的认证。
+   * @throws 页面已隐藏或不再挂载时抛错，避免后台执行敏感操作。
    */
   function requireVisibleOwner(sender: WebContents): BrowserWindow {
     const owner = BrowserWindow.getAllWindows().find(
@@ -99,7 +183,7 @@ export function registerPasswordVaultIPC(
         window.isVisible() &&
         !window.isMinimized() &&
         window.contentView.children.some(
-          (view) => 'webContents' in view && view.webContents === sender
+          (view) => 'webContents' in view && view.webContents === sender && view.getVisible()
         )
     )
     if (!owner) {
@@ -109,10 +193,19 @@ export function registerPasswordVaultIPC(
   }
 
   const unsubscribeLocked = service.onLocked(() => {
+    for (const sender of pendingPastes.keys()) clearPendingPaste(sender)
     for (const view of authorizedViews) {
       if (!view.isDestroyed()) {
         view.send('password-vault:locked')
       }
+    }
+  })
+
+  const unsubscribeHidden = service.onViewHidden((viewId) => {
+    for (const view of authorizedViews) {
+      if (viewId !== undefined && view.id !== viewId) continue
+      clearPendingPaste(view)
+      if (!view.isDestroyed()) view.send('password-vault:paste-hidden')
     }
   })
 
@@ -187,6 +280,50 @@ export function registerPasswordVaultIPC(
           }
           case 'lock':
             return { success: true, status: await service.lock() }
+          case 'parseClipboard': {
+            // 只允许可见且已解锁的密码箱显式读取本次剪贴板。
+            const sender = event.sender
+            clearPendingPaste(sender)
+            const owner = requireVisibleOwner(sender)
+            if (!service.isUnlocked()) {
+              throw new PasswordVaultError('密码箱已锁定，请先解锁', 'VAULT_LOCKED')
+            }
+            const { drafts, reason } = parseCredentialText(clipboard.readText())
+            if (!drafts.length) {
+              return { success: false, reason: reason || '未识别到可填充的字段' }
+            }
+            return drafts.length === 1
+              ? { success: true, draft: drafts[0] }
+              : stagePaste(sender, owner.id, drafts)
+          }
+          case 'selectClipboardCandidate': {
+            const sender = event.sender
+            const owner = requireVisibleOwner(sender)
+            if (!service.isUnlocked()) {
+              throw new PasswordVaultError('密码箱已锁定，请先解锁', 'VAULT_LOCKED')
+            }
+            const pending = pendingPastes.get(sender)
+            if (!pending || pending.requestId !== input.requestId) {
+              return { success: false, reason: CANDIDATE_EXPIRED }
+            }
+
+            // 只消费当前视图的匹配请求。到期后即使定时器尚未执行也拒绝读取。
+            clearPendingPaste(sender)
+            const index = input.index
+            const draft =
+              pending.ownerId === owner.id &&
+              Date.now() < pending.expiresAt &&
+              typeof index === 'number' &&
+              Number.isInteger(index)
+                ? pending.drafts[index]
+                : undefined
+            return draft ? { success: true, draft } : { success: false, reason: CANDIDATE_EXPIRED }
+          }
+          case 'cancelClipboardCandidates': {
+            const sender = event.sender
+            if (pendingPastes.get(sender)?.requestId === input.requestId) clearPendingPaste(sender)
+            return { success: true }
+          }
           case 'list':
             return {
               success: true,
@@ -280,6 +417,10 @@ export function registerPasswordVaultIPC(
         if (error instanceof PasswordVaultError) {
           return { success: false, reason: error.message, code: error.code }
         }
+        // 解析库的异常可能包含输入片段，剪贴板路径只返回固定提示。
+        if (operation === 'parseClipboard') {
+          return { success: false, reason: '读取或识别剪贴板失败，请检查内容后重试' }
+        }
         console.error('[PasswordVault] 操作失败:', error instanceof Error ? error.message : error)
         return { success: false, reason: '密码箱操作失败，请重试' }
       }
@@ -288,9 +429,11 @@ export function registerPasswordVaultIPC(
 
   activeCleanup = () => {
     unsubscribeLocked()
+    unsubscribeHidden()
     powerMonitor?.off?.('lock-screen', handleSystemLock)
     powerMonitor?.off?.('suspend', handleSystemLock)
     ipcMain.removeHandler('password-vault:invoke')
+    for (const sender of pendingPastes.keys()) clearPendingPaste(sender)
     authorizedViews.clear()
     service.cleanup()
   }
