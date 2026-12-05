@@ -6,34 +6,39 @@
 
 **本地免登录的应用启动器与插件平台**
 
-_基于 [ZTools](https://github.com/ZToolsCenter/ZTools) 的独立本地项目 | 当前版本 3.2.0-local.22_
+CAI 把键盘启动器、剪贴板历史、加密密码箱和桌面工具集成到一个本地应用中。项目基于 [ZTools](https://github.com/ZToolsCenter/ZTools)。
 
-[![GitHub release](https://img.shields.io/github/v/release/CAIxFish/CAI.Tools)](https://github.com/CAIxFish/CAI.Tools/releases)
-[![License](https://img.shields.io/github/license/CAIxFish/CAI.Tools)](./LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/CAIxFish/CAI.Tools)
-
-[English](./README.md) | 简体中文
+[English](./README.md) · 简体中文 · [下载安装](https://github.com/CAIxFish/CAI.Tools/releases) · [更新记录](./changelog.md)
 
 </div>
 
+## 🚀 快速开始
+
+### 安装 Windows 预览版
+
+先登录有此私有仓库访问权限的 GitHub 账号，再到 [Releases](https://github.com/CAIxFish/CAI.Tools/releases) 打开所需版本对应的 **Pre-release**，选择 Windows x64 安装文件。
+
+- `CAI-x.y.z-preview.N-win-x64-setup.exe` 是安装包。
+- `CAI-x.y.z-preview.N-win-x64.zip` 是免安装压缩包。
+- `SHA256SUMS.txt` 包含上述文件的校验值。
+
+预览版更新也从发布页手动下载安装。`preview` 是当前开发和预览发布分支，`master` 用于正式发布。版本号规则见[发布说明](./docs/releasing.md)。
+
+可直接下载的构建适用于 Windows x64。macOS 和 Linux 可按[开发](#-开发)一节从源码构建。原生功能因平台而异。
+
+### 唤起启动器
+
+启动 CAI 后，在 Windows 按 `Alt+Z`，在 macOS 按 `Option+Z`。快捷键可在设置中修改。输入应用名或指令，用方向键选择结果，按 `Enter` 打开，按 `Esc` 关闭启动器。
+
 ## ✨ 特性
 
-- 🚀 **快速启动** - 拼音搜索、正则匹配、历史记录、固定应用
-- 🧩 **插件系统** - 支持 UI 插件和无界面插件，完整的 API 支持
-- 📋 **剪贴板管理** - 历史记录、搜索、图片支持、跨平台原生实现
-- 🖱️ **超级面板** - 鼠标中键或长按右键唤起，自动识别剪贴板内容
-- 🎈 **悬浮球** - 置顶小圆球，单击或双击触发
-- 🌐 **离线翻译** - Bergamot WASM + Firefox 翻译模型，无需联网
-- 🤖 **AI 集成** - 自配 OpenAI 兼容供应商，支持插件流式对话
-- 🔌 **MCP 服务** - 以 JSON-RPC 暴露插件工具，默认关闭，端口 36579
-- 🛰️ **HTTP API** - 供外部程序调用应用功能与启动插件，默认关闭，端口 36578
-- 🌍 **浏览器自动化** - ZBrowser 窗口池，每个插件独立 Session
-- 🪟 **分离窗口** - 将插件独立为窗口，支持自定义尺寸
-- 🔎 **网页快开** - 可配置的搜索引擎与搜索重定向
-- 🎨 **主题定制** - 系统/亮色/暗色模式，5 种预设主题色并支持自定义颜色
-- ⚡ **高性能** - LMDB 数据库、WebContentsView 架构、极速响应
-- 🔒 **数据隔离** - 插件数据独立命名空间存储，安全可靠
-- 🛠️ **开发友好** - 完整的 TypeScript 类型支持、热重载、Vitest 与 Playwright E2E
+- **启动器与插件。** 用拼音搜索应用与指令，固定常用项，配置网页快开，也可把插件分离成独立窗口。主题、快捷键和悬浮球都可在设置中调整。
+- **剪贴板与超级面板。** 搜索、预览和粘贴历史中的文本、图片与文件。超级面板根据当前选区或剪贴板内容提供相应操作。
+- **字符串工具与离线翻译。** 处理 JSON、编解码和 SQL `IN` 列表，保存可复用的文本转换流程。下载语言模型后可在本机离线翻译。
+- **密码箱。** 在本地加密保存凭据和 TOTP 密钥。「粘贴并填充」可从支持的连接信息中识别字段，核对后再保存。Windows 上可选用系统身份验证解锁。
+- **桌面伙伴。** 用已配置的模型进行文字对话，管理待办，并在桌面查看提醒。
+- **AI 应用与混合处理流。** 查看受支持应用的额度与客户端更新，运行结合本地文本处理和自配 AI 供应商的已保存流程。
+- **桌面 MCP 与 HTTP API。** 在设置中开启本地集成。MCP 提供按客户端分配工具权限、操作确认和只读数据库工具。HTTP API 支持调用启动器和启动插件。
 
 ## 📸 预览
 
@@ -71,17 +76,13 @@ _基于 [ZTools](https://github.com/ZToolsCenter/ZTools) 的独立本地项目 |
 
 ## 🔒 本地版边界
 
-CAI 是免登录的本地版本。启动链不加载官方账号、支付与云同步模块，相关兼容入口会明确返回 `OFFICIAL_CAPABILITY_UNAVAILABLE`，而不是静默失败。
+使用 CAI 无需 ZTools 官方账号，插件市场支持匿名浏览和安装。AI 功能使用自行配置的供应商，部分 AI 应用的额度查询需要通过对应应用授权。
 
-| 能力           | 本地版状态                                                                           |
-| -------------- | ------------------------------------------------------------------------------------ |
-| 官方账号与登录 | 不提供；`getUser` 返回 `null`                                                        |
-| 支付与支付记录 | 不提供；调用返回明确失败                                                             |
-| 官方云同步     | 不提供；活动心跳与同步模块已从启动链移除                                             |
-| 插件市场       | 匿名访问，请求不携带 `Authorization`；依赖账号的操作在联网前失败                     |
-| AI 能力        | 仅使用自配供应商；官方 AI 查询返回明确失败                                           |
-| 版本更新       | 私有分发：登录有权访问仓库的 GitHub 账号后，在发布页手动下载安装；应用不匿名检查更新 |
-| 插件兼容版本   | 插件 API 返回上游基线 `3.2.0`，应用与设置页显示完整本地版本号 `3.2.0-local.21`       |
+兼容入口中，`getUser` 返回 `null`，依赖官方账号、支付和云同步的操作会返回 `OFFICIAL_CAPABILITY_UNAVAILABLE`。插件 API 使用上游兼容版本 `3.2.0`，应用版本以 [package.json](./package.json) 为准。
+
+MCP 服务（`127.0.0.1:36579`）和 HTTP API（`127.0.0.1:36578`）默认关闭，可在设置中分别开启并管理访问凭据。
+
+### AI 应用额度
 
 在启动器搜索「查额度」，或在设置中打开 **AI 应用**，可在各应用卡片内查看额度和客户端版本。客户端版本检查支持 Windows。
 
@@ -89,69 +90,33 @@ CAI 是免登录的本地版本。启动链不加载官方账号、支付与云�
 - Qoder 国际版使用官方 CLI 完成浏览器授权，并通过官方 SDK 查询额度。缺少 CLI 时，授权按钮会打开官方安装说明。「选择 CLI」支持本机的 `qoder` 或 `qodercli`。
 - DeepSeek Harness 桌面版通过只读插件读取充值和赠金余额。首次连接前先从托盘完全退出 Harness。连接后从 Harness 的账号设置在浏览器登录，再回到 CAI.Tools 查询额度。查询时需保持 Harness 运行。
 - Codex 通过本机 CLI 读取额度窗口与重置时间。查询前请在 Codex CLI 中使用 ChatGPT 账号登录。
+- Antigravity 在 Windows 上通过官方 `agy` CLI 的状态栏读取额度窗口与重置时间。
 
 ### 数据目录
 
 默认数据根为 `~/.cai-tools`，可用环境变量 `ZTOOLS_DATA_ROOT` 显式覆盖；不会探测或导入原版 `.ztools` 用户数据。
 
-- 设备库：`<root>/lmdb/device`
-- 默认账户库：`<root>/lmdb/accounts/default`
-- 命名空间：`ZTOOLS/`（主程序）、`PLUGIN/{name}/`（插件自动隔离）
+- 设备库位于 `<root>/lmdb/device`。
+- 默认账户库位于 `<root>/lmdb/accounts/default`。
+- 主程序使用 `ZTOOLS/` 命名空间，各插件分别使用 `PLUGIN/{name}/`。
 
 ### Git 镜像
 
-Git 镜像协议、插件数据投影与 AI 凭据隔离已落地：插件数据通过显式投影适配器导出，AI 凭据始终保留在设备本地。**自动同步与多机迁移尚未完成**，协议实现不等于完整的同步流程。
+Git 镜像已提供用于导出插件数据的显式投影适配器。AI 凭据保留在本机。自动同步和多机迁移仍在开发中。
 
 ## 🧰 内置插件
 
-内置插件随应用打包，位于 `internal-plugins/`。随包内置不等于拥有内部 API 特权，授权名单以 `src/main/core/internalPlugins.ts` 为准。
+内置插件随应用打包，源码位于 `internal-plugins/`。具有额外权限的插件由[内部 API 授权名单](./src/main/core/internalPlugins.ts)管理。
 
-| 插件           | 说明                                                                                                                                                                |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `setting`      | 应用设置界面，独立 Vue 项目（Vite + UnoCSS）                                                                                                                        |
-| `system`       | 系统工具                                                                                                                                                            |
-| `string-tools` | 字符串处理，离线文本工作台：SQL IN 拼接、大小写与命名转换、Unicode 双向转换、行整理去重。不保存输入历史，详见其 [README](./internal-plugins/string-tools/README.md) |
-
-## 🚀 快速开始
-
-### 安装
-
-#### 方式 1：下载预编译版本（推荐）
-
-仓库采用私有分发，需先在浏览器登录有访问权限的 GitHub 账号。新构建使用 CAI 名称；历史版本的文件名保留 CAI.Tools。
-
-从 [Releases](https://github.com/CAIxFish/CAI.Tools/releases) 页面下载 Windows x64 本地版：
-
-- `CAI-x.x.x-win-x64-setup.exe` - NSIS 安装包
-- `CAI-x.x.x-win-x64.zip` - 免安装压缩包
-- `SHA256SUMS.txt` - 校验文件
-
-macOS 与 Linux 暂无预编译产物，请从源码构建。
-
-#### 方式 2：从源码构建
-
-```bash
-# 克隆仓库
-git clone https://github.com/CAIxFish/CAI.Tools.git
-cd CAI.Tools
-
-# 安装依赖
-pnpm install
-
-# 开发模式
-pnpm dev
-
-# 构建
-pnpm build:win       # Windows
-pnpm build:mac       # macOS（当前主机架构）
-pnpm build:linux     # Linux（当前主机架构）
-```
-
-### 使用
-
-1. 启动应用后，使用快捷键 `Alt+Z`（Windows）或 `Option+Z`（macOS）唤起主界面，可在设置中修改
-2. 输入应用名称或命令进行搜索，支持拼音
-3. 按 `↑` `↓` `←` `→` 选择，`Enter` 确认，`Esc` 退出
+| 插件                   | 说明                                                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- |
+| `setting`              | 应用设置界面，独立 Vue 项目（Vite + UnoCSS）                                                          |
+| `system`               | 系统工具                                                                                              |
+| `string-tools`         | 离线文本和 JSON 工具、编解码及可复用的转换流程。[使用说明](./internal-plugins/string-tools/README.md) |
+| `clipboard-history`    | 搜索、预览、收藏和粘贴剪贴板条目。在启动器中搜索「剪贴板」。                                          |
+| `password-vault`       | 本地加密凭据库，支持主密码和可选的 Windows 身份验证。搜索「密码箱」。                                 |
+| `companion`            | 桌面伙伴文字对话与待办管理。搜索「对话」或「待办」。                                                  |
+| `windows-context-menu` | 在 Windows 上检查、应用和撤销资源管理器右键菜单的修改。[使用说明](./docs/windows-context-menu.md)     |
 
 ## 🧩 插件开发
 
@@ -160,11 +125,11 @@ CAI 沿用 ZTools 的插件体系，通过简单的配置、丰富的 API 以及
 **插件系统特点**：
 
 - 📝 **简单配置** - 通过标准的 `plugin.json` 文件定义插件，无需复杂设置
-- 🔌 **丰富的 API** - 通过全局 `ztools` 对象访问系统能力，包括通知、模拟输入、持久化存储、剪贴板、截图与 AI 对话
+- 🔌 **丰富的 API** - 通过 `window.ztools` 使用通知、模拟输入、持久化存储、剪贴板、截图、ZBrowser 自动化与 AI 对话。
 - 🎯 **灵活的指令** - 支持字符串、`regex`、`over`、`img`、`files`、`window` 六种匹配类型
 - 📦 **两种分发形态** - 生产使用 ZPX（gzip asar），开发使用本地目录或 HTTP URL
 - 🔐 **权限分离** - `window.ztools.internal` 仅对授权插件开放，内置插件不自动获得该特权
-- 🌍 **跨平台** - 一次构建，在 Windows、macOS 和 Linux 上运行
+- 🌍 **跨平台** - 插件可面向 Windows、macOS 和 Linux 开发。使用模拟输入、截图等原生能力时需确认平台支持。
 
 插件 API 类型定义直接在仓库的 [ztools-api-types](./ztools-api-types) 目录中维护。
 
@@ -207,9 +172,10 @@ CAI/
 ├── resources/
 │   ├── lib/                     # 原生模块（.node）
 │   └── preload.js               # 插件 preload（不经过 Vite 构建）
-├── internal-plugins/            # 内置插件（setting / system / string-tools）
-├── ztools-api-types/            # 插件 API 类型定义子模块
-├── ztools-plugin-cli/           # 插件开发 CLI 子模块
+├── internal-plugins/            # 内置插件
+├── native/ztools-native-api/    # 原生模块源码
+├── ztools-api-types/            # 插件 API 类型定义
+├── ztools-plugin-cli/           # 插件开发 CLI
 ├── docs/                        # HTTP API、Provider 开发、同步实现等文档
 ├── tests/                       # Vitest 单元测试与 Playwright E2E
 ├── scripts/                     # 构建与发布脚本
@@ -221,6 +187,8 @@ CAI/
 - [AGENTS.md](./AGENTS.md) - 开发规范、架构说明、IPC 体系与 API 指南
 - [CONTRIBUTING.md](./CONTRIBUTING.md) - 贡献流程与提交规范
 - [changelog.md](./changelog.md) - 版本变更记录
+- [docs/releasing.md](./docs/releasing.md) - 正式与预览发布通道
+- [docs/desktop-mcp-hub-design.md](./docs/desktop-mcp-hub-design.md) - 桌面 MCP 设计说明
 - [docs/http-api.md](./docs/http-api.md) - HTTP API 接口说明
 - [docs/provider-development-guide.md](./docs/provider-development-guide.md) - AI Provider 开发指南
 - [internal-plugins/string-tools/README.md](./internal-plugins/string-tools/README.md) - 字符串处理插件说明
@@ -235,23 +203,22 @@ CAI/
 
 ### 代码拉取
 
-1. 先 fork 仓库
-2. 克隆代码
-
 ```bash
-git clone https://github.com/CAIxFish/CAI.Tools.git
+git clone --branch preview https://github.com/CAIxFish/CAI.Tools.git
+cd CAI.Tools
+pnpm install --frozen-lockfile
+pnpm dev
 ```
+
+插件 API 类型、开发 CLI 和原生模块源码都随 `preview` 分支一同克隆。
 
 ### 开发命令
 
 ```bash
-# 安装依赖
-pnpm install
-
-# 开发模式（主进程 + setting 内置插件并行热重载）
-pnpm dev
+# 开发服务器
 pnpm dev:main         # 仅主进程
 pnpm dev:setting      # 仅 setting 插件开发服务器
+pnpm dev:context-menu # 仅右键菜单插件开发服务器
 
 # 类型检查
 pnpm typecheck        # 全部
@@ -268,14 +235,14 @@ pnpm test:watch       # 观察模式
 pnpm test:e2e         # 源码 Electron E2E（不打包）
 
 # 构建
-pnpm build            # 仅编译源码（含类型检查与 setting 构建）
+pnpm build            # 检查类型并编译主程序和内置插件界面
 pnpm build:win        # 打包 Windows 应用
 pnpm build:mac        # 打包 macOS 应用
 pnpm build:linux      # 打包 Linux 应用（当前主机架构）
 pnpm build:unpack     # 打包但不生成安装包（调试用）
 
-# 子模块
-pnpm sync-api-types   # 同步 ztools-api-types 类型
+# 按需维护
+pnpm sync-api-types   # 从上游同步 ztools-api-types 类型
 ```
 
 ### 测试约定
@@ -291,38 +258,6 @@ pnpm sync-api-types   # 同步 ztools-api-types 类型
 - 主进程：在 VS Code 中按 F5，或使用 `pnpm dev` 查看终端日志
 - 渲染进程：在应用中按 `Ctrl+Shift+I`（Windows）或 `Cmd+Option+I`（macOS）打开开发者工具
 - 插件：在插件页面点击"打开开发者工具"按钮；正式闭源插件禁止打开
-
-## 🗺️ 路线图
-
-### 已完成 ✅
-
-- [x] 应用快速启动与拼音搜索
-- [x] 插件系统（UI + 无界面）与插件市场匿名访问
-- [x] 剪贴板历史管理
-- [x] LMDB 数据库与命名空间隔离
-- [x] 主题定制、全局快捷键自定义
-- [x] 插件分离为独立窗口
-- [x] 超级面板、悬浮球、网页快开
-- [x] 离线翻译（Bergamot WASM）
-- [x] MCP 服务与 HTTP API
-- [x] ZBrowser 浏览器自动化
-- [x] 自配 AI 供应商与插件 AI 对话
-- [x] 免登录本地版：移除官方账号、支付、云同步启动链
-- [x] 独立数据根 `.cai-tools`，拒绝原版数据探测与导入
-- [x] 手动上游版本提醒
-- [x] Git 镜像协议、插件数据投影与 AI 凭据隔离
-- [x] 内置字符串处理插件
-
-### 进行中 / 未完成 🚧
-
-- [ ] Git 自动同步与多机迁移
-- [ ] macOS 与 Linux 预编译产物
-- [ ] 插件自动更新
-- [ ] 完整设置页面类型检查（现存 22 项上游基线错误）
-
-### 明确不提供 ⛔
-
-- 官方账号登录、支付、官方云同步（本地版边界，见上文）
 
 ## 🐛 问题反馈
 
@@ -340,6 +275,8 @@ pnpm sync-api-types   # 同步 ztools-api-types 类型
 ## 📄 许可证
 
 本项目采用 [MIT License](./LICENSE) 许可证。
+
+随应用提供的桌宠素材适用单独条款，见 [DSH-Pet 许可说明](./vendor/dsh-pet/NOTICE.md)。
 
 ## 💝 致谢
 
