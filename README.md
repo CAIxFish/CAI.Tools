@@ -1,44 +1,51 @@
-# CAI.Tools
+# CAI
 
 <div align="center">
 
-<img src="./.github/assets/icon.png" alt="CAI.Tools Logo" width="120">
+<img src="./.github/assets/icon.png" alt="CAI Logo" width="120">
 
 **A Local, Login-Free Application Launcher and Plugin Platform**
 
-_Local-edition fork of [ZTools](https://github.com/ZToolsCenter/ZTools) | Current version 3.2.0-local.21_
+CAI brings a keyboard launcher, clipboard history, an encrypted password vault, and desktop tools into one local app. The project is based on [ZTools](https://github.com/ZToolsCenter/ZTools).
 
-[![GitHub release](https://img.shields.io/github/v/release/Caicy/CAI.Tools)](https://github.com/Caicy/CAI.Tools/releases)
-[![License](https://img.shields.io/github/license/Caicy/CAI.Tools)](./LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/Caicy/CAI.Tools)
-
-English | [简体中文](./README_CN.md)
+English · [简体中文](./README_CN.md) · [Preview source](https://github.com/CAIxFish/CAI.Tools/tree/preview) · [Downloads](https://github.com/CAIxFish/CAI.Tools/releases) · [Changelog](https://github.com/CAIxFish/CAI.Tools/blob/preview/changelog.md)
 
 </div>
 
+The features and development instructions below describe the current preview.
+
+## 🚀 Quick Start
+
+### Install the Windows preview
+
+Sign in with a GitHub account that has access to this private repository. On [Releases](https://github.com/CAIxFish/CAI.Tools/releases), open the release marked **Pre-release** for the version you want and choose a Windows x64 asset.
+
+- `CAI-x.y.z-preview.N-win-x64-setup.exe` is the installer.
+- `CAI-x.y.z-preview.N-win-x64.zip` is the portable archive.
+- `SHA256SUMS.txt` contains checksums for both files.
+
+Install preview updates manually from the same page. `preview` is the active development and pre-release branch. `master` is the stable release branch. See [release instructions](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/releasing.md) for the versioning rules.
+
+Windows x64 is the platform with downloadable builds. For macOS and Linux, see [Development](#-development) to build from source. Native features vary by platform.
+
+### Open the launcher
+
+Start CAI and press `Alt+Z` on Windows or `Option+Z` on macOS. You can change the shortcut in Settings. Type an app name or command, use the arrow keys to select a result, and press `Enter` to open it or `Esc` to close the launcher.
+
 ## ✨ Features
 
-- 🚀 **Quick Launch** - Pinyin search, regex matching, history tracking, pinned apps
-- 🧩 **Plugin System** - Support for UI plugins and headless plugins with complete API support
-- 📋 **Clipboard Management** - History tracking, search, image support, cross-platform native implementation
-- 🖱️ **Super Panel** - Triggered by middle click or long-pressed right click, recognizes clipboard content
-- 🎈 **Floating Ball** - Always-on-top ball with single/double click actions
-- 🌐 **Offline Translation** - Bergamot WASM + Firefox translation models, no network required
-- 🤖 **AI Integration** - Self-configured OpenAI-compatible providers with streaming plugin chat
-- 🔌 **MCP Server** - Exposes plugin tools over JSON-RPC, disabled by default, port 36579
-- 🛰️ **HTTP API** - Lets external programs call app features and launch plugins, disabled by default, port 36578
-- 🌍 **Browser Automation** - ZBrowser window pool with an isolated session per plugin
-- 🪟 **Detached Windows** - Turn any plugin into a standalone window with custom size
-- 🔎 **Web Quick-Open** - Configurable search engines and search redirects
-- 🎨 **Theme Customization** - System/light/dark mode with 5 preset colors plus a custom color picker
-- ⚡ **High Performance** - LMDB database, WebContentsView architecture, ultra-fast response
-- 🔒 **Data Isolation** - Per-plugin namespaces keep plugin data separate and safe
-- 🛠️ **Developer Friendly** - Full TypeScript types, hot reload, Vitest and Playwright E2E
+- **Launcher and plugins.** Find apps and commands with pinyin search, pin frequent items, configure web searches, and open plugins in separate windows. Customize the theme, shortcuts, and floating ball in Settings.
+- **Clipboard and Super Panel.** Search, preview, and paste text, images, and files from clipboard history. Use the Super Panel for actions suited to the current selection or clipboard content.
+- **Text tools and offline translation.** Work with JSON, encoding, SQL `IN` lists, and reusable text transformations. Translate locally once the language models are downloaded.
+- **Password Vault.** Store credentials and TOTP secrets in a local encrypted vault. **Paste and fill** extracts fields from supported connection text for you to review before saving. Windows authentication is optional.
+- **Desktop Companion.** Chat in text with a configured model, manage to-dos, and see reminders on the desktop.
+- **AI Apps and workflows.** Check quotas and client updates for supported apps. Run saved workflows that combine local text processing with your own AI provider.
+- **Desktop MCP and HTTP API.** Enable local integrations in Settings. MCP supports per-client tool permissions, confirmation prompts, and read-only database tools. The HTTP API can launch plugins and control the launcher.
 
 ## 📸 Preview
 
 <div align="center">
-  <img src="./.github/assets/demo.gif" alt="CAI.Tools Demo" width="600">
+  <img src="./.github/assets/demo.gif" alt="CAI Demo" width="600">
   <p><i>Quick launch and search functionality demo</i></p>
 </div>
 
@@ -71,95 +78,64 @@ English | [简体中文](./README_CN.md)
 
 ## 🔒 Local Edition Boundaries
 
-CAI.Tools is a login-free local edition. The startup chain does not load the official account, payment, or cloud-sync modules; the compatibility entries for those capabilities return `OFFICIAL_CAPABILITY_UNAVAILABLE` explicitly instead of failing silently.
+CAI runs without an official ZTools account. The plugin market supports anonymous browsing and installation. AI features use providers you configure, and some AI app quota checks use those apps' own sign-in flows.
 
-| Capability           | Local edition status                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Official account     | Not provided; `getUser` returns `null`                                                                                   |
-| Payment              | Not provided; calls return an explicit failure                                                                           |
-| Official cloud sync  | Not provided; activity heartbeat and sync modules removed from the startup chain                                         |
-| Plugin market        | Anonymous access, requests carry no `Authorization`; account-dependent actions fail before any network call              |
-| AI                   | Self-configured providers only; official AI queries return an explicit failure                                           |
-| Updates              | Manual check against the upstream GitHub Release; auto-check always off, no download or install                          |
-| Plugin compatibility | Plugin APIs report the upstream baseline `3.2.0`, while the app and settings show the full local version `3.2.0-local.3` |
+For plugin compatibility, `getUser` returns `null`, and official account-only, payment, and cloud-sync calls return `OFFICIAL_CAPABILITY_UNAVAILABLE`. Plugin APIs report the upstream compatibility version `3.2.0`. The app version is recorded in [package.json](https://github.com/CAIxFish/CAI.Tools/blob/preview/package.json).
+
+The MCP server (`127.0.0.1:36579`) and HTTP API (`127.0.0.1:36578`) are off by default. Enable each service and manage its credentials in Settings.
+
+### AI app quotas
+
+Search for `查额度` or open **AI Apps** in Settings to view each app's quota and client version together. Client version checks are available on Windows.
+
+- TRAE CN uses a community-compatible sign-in flow for personal account credits and expiration dates. **Clear authorization** removes the local grant for this feature.
+- Qoder International uses its official CLI for browser sign-in and its SDK for quotas. If the CLI is missing, the sign-in action opens the installation guide. **Choose CLI** accepts either `qoder` or `qodercli`.
+- The DeepSeek Harness desktop app uses a read-only plugin for top-up and bonus balances. Quit Harness completely before connecting for the first time. Sign in through Harness account settings in your browser, then check your balance in CAI.Tools while Harness is running.
+- Codex reads rate limits and reset times through the local Codex CLI. Sign in with ChatGPT in the CLI before checking your quota.
+- Antigravity reads quota windows and reset times through the official `agy` CLI status line on Windows.
 
 ### Data Directory
 
 The default data root is `~/.cai-tools` and can be overridden with the `ZTOOLS_DATA_ROOT` environment variable. The app never probes or imports upstream `.ztools` user data.
 
-- Device store: `<root>/lmdb/device`
-- Default account store: `<root>/lmdb/accounts/default`
-- Namespaces: `ZTOOLS/` (main app), `PLUGIN/{name}/` (automatic per-plugin isolation)
+- The device store is at `<root>/lmdb/device`.
+- The default account store is at `<root>/lmdb/accounts/default`.
+- The main app uses the `ZTOOLS/` namespace and each plugin has its own `PLUGIN/{name}/` namespace.
 
 ### Git Mirror
 
-The Git mirror protocol, plugin data projection, and AI credential isolation are implemented: plugin data is exported through explicit projection adapters, and AI credentials always stay on the local device. **Automatic sync and multi-machine migration are not complete** — protocol support does not imply a finished sync flow.
+Git mirror support includes explicit adapters for exporting plugin data. AI credentials stay on the local device. Automatic synchronization and migration between computers are still in development.
 
 ## 🧰 Bundled Plugins
 
-Bundled plugins live in `internal-plugins/` and ship inside the app. Being bundled does not grant internal API privileges; the allow list is defined in `src/main/core/internalPlugins.ts`.
+Bundled plugins live in `internal-plugins/`. The [internal API allowlist](https://github.com/CAIxFish/CAI.Tools/blob/preview/src/main/core/internalPlugins.ts) controls which plugins receive additional privileges.
 
-| Plugin         | Description                                                                                                                                                                                                           |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `setting`      | App settings UI, a standalone Vue project (Vite + UnoCSS)                                                                                                                                                             |
-| `system`       | System tools                                                                                                                                                                                                          |
-| `string-tools` | Offline text workbench: SQL IN list building, case and naming conversion, bidirectional Unicode escaping, line deduplication. Never stores input history. See its [README](./internal-plugins/string-tools/README.md) |
-
-## 🚀 Quick Start
-
-### Installation
-
-#### Method 1: Download Pre-built Version (Recommended)
-
-Download the Windows x64 local edition from [Releases](https://github.com/Caicy/CAI.Tools/releases):
-
-- `CAI.Tools-x.x.x-win-x64-setup.exe` - NSIS installer
-- `CAI.Tools-x.x.x-win-x64.zip` - Portable archive
-- `SHA256SUMS.txt` - Checksums
-
-No pre-built macOS or Linux artifacts yet; build from source instead.
-
-#### Method 2: Build from Source
-
-```bash
-# Clone the repository with submodules
-git clone https://github.com/Caicy/CAI.Tools.git --recurse-submodules
-cd CAI.Tools
-
-# Install dependencies
-pnpm install
-
-# Development mode
-pnpm dev
-
-# Build
-pnpm build:win       # Windows
-pnpm build:mac       # macOS (host arch)
-pnpm build:linux     # Linux (host arch)
-```
-
-### Usage
-
-1. After launching the app, press `Alt+Z` (Windows) or `Option+Z` (macOS) to open the main interface; the shortcut is configurable in settings
-2. Enter an application name or command to search, with pinyin support
-3. Use `↑` `↓` `←` `→` to navigate, `Enter` to confirm, `Esc` to exit
+| Plugin                 | Description                                                                                                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `setting`              | App settings UI, a standalone Vue project (Vite + UnoCSS)                                                                                                                            |
+| `system`               | System tools                                                                                                                                                                         |
+| `string-tools`         | Offline text and JSON tools, encoding conversions, and reusable transformations. [Guide](https://github.com/CAIxFish/CAI.Tools/blob/preview/internal-plugins/string-tools/README.md) |
+| `clipboard-history`    | Search, preview, favorite, and paste clipboard items. Search `Clipboard` in the launcher.                                                                                            |
+| `password-vault`       | Encrypted local vault with a master password and optional Windows authentication. Search `Password Vault`.                                                                           |
+| `companion`            | Desktop Companion text chat and to-dos. Search `对话` or `待办`.                                                                                                                     |
+| `windows-context-menu` | Review, apply, and undo Explorer context menu changes on Windows. [Guide](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/windows-context-menu.md)                           |
 
 ## 🧩 Plugin Development
 
-CAI.Tools keeps the ZTools plugin model: simple configuration, rich APIs, and cross-platform support.
+CAI keeps the ZTools plugin model: simple configuration, rich APIs, and cross-platform support.
 
 **Plugin System Features**:
 
 - 📝 **Simple Configuration** - Define plugins through standard `plugin.json` files, no complex setup required
-- 🔌 **Rich APIs** - Access system capabilities through the global `ztools` object, including notifications, simulated input, persistent storage, clipboard, screenshots, and AI chat
+- 🔌 **Rich APIs** - Access notifications, simulated input, persistent storage, the clipboard, screenshots, ZBrowser automation, and AI chat through `window.ztools`.
 - 🎯 **Flexible Commands** - Six matcher types: plain string, `regex`, `over`, `img`, `files`, and `window`
 - 📦 **Two Distribution Forms** - ZPX (gzip asar) for production, local directory or HTTP URL for development
 - 🔐 **Privilege Separation** - `window.ztools.internal` is only exposed to authorized plugins; bundled plugins do not get it automatically
-- 🌍 **Cross-Platform** - Build once, run on Windows, macOS, and Linux
+- 🌍 **Cross-Platform** - Plugins can target Windows, macOS, and Linux. Check platform support for native APIs such as simulated input and screenshots.
 
-Plugin API type definitions are maintained in the [ztools-api-types](https://github.com/ZToolsCenter/ztools-api-types) submodule.
+Plugin API type definitions are maintained in the repository's [ztools-api-types](https://github.com/CAIxFish/CAI.Tools/tree/preview/ztools-api-types) directory.
 
-> 📖 **Upstream Documentation**: [ZTools Developer Documentation](https://ztoolscenter.github.io/ZTools-doc/). For local-edition differences, [AGENTS.md](./AGENTS.md) is authoritative.
+> 📖 **Upstream Documentation**: [ZTools Developer Documentation](https://ztoolscenter.github.io/ZTools-doc/). For local-edition differences, [AGENTS.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/AGENTS.md) is authoritative.
 
 ## 🛠️ Tech Stack
 
@@ -198,9 +174,10 @@ CAI.Tools/
 ├── resources/
 │   ├── lib/                     # Native modules (.node)
 │   └── preload.js               # Plugin preload (not built by Vite)
-├── internal-plugins/            # Bundled plugins (setting / system / string-tools)
-├── ztools-api-types/            # Plugin API type definitions submodule
-├── ztools-plugin-cli/           # Plugin development CLI submodule
+├── internal-plugins/            # Bundled plugins
+├── native/ztools-native-api/    # Native addon source
+├── ztools-api-types/            # Plugin API type definitions
+├── ztools-plugin-cli/           # Plugin development CLI
 ├── docs/                        # HTTP API, provider development, sync implementation
 ├── tests/                       # Vitest unit tests and Playwright E2E
 ├── scripts/                     # Build and release scripts
@@ -209,12 +186,14 @@ CAI.Tools/
 
 ## 📚 Documentation
 
-- [AGENTS.md](./AGENTS.md) - Development rules, architecture, IPC model, and API guidelines
-- [CONTRIBUTING.md](./CONTRIBUTING.md) - Contribution workflow and commit conventions
-- [changelog.md](./changelog.md) - Version history
-- [docs/http-api.md](./docs/http-api.md) - HTTP API reference
-- [docs/provider-development-guide.md](./docs/provider-development-guide.md) - AI provider development guide
-- [internal-plugins/string-tools/README.md](./internal-plugins/string-tools/README.md) - String tools plugin guide
+- [AGENTS.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/AGENTS.md) - Development rules, architecture, IPC model, and API guidelines
+- [CONTRIBUTING.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/CONTRIBUTING.md) - Contribution workflow and commit conventions
+- [changelog.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/changelog.md) - Version history
+- [docs/releasing.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/releasing.md) - Stable and preview release channels
+- [docs/desktop-mcp-hub-design.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/desktop-mcp-hub-design.md) - Desktop MCP design
+- [docs/http-api.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/http-api.md) - HTTP API reference
+- [docs/provider-development-guide.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/provider-development-guide.md) - AI provider development guide
+- [internal-plugins/string-tools/README.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/internal-plugins/string-tools/README.md) - String tools plugin guide
 
 ## 💻 Development
 
@@ -226,24 +205,22 @@ CAI.Tools/
 
 ### Getting the Source
 
-1. Fork the repository
-   - To contribute plugin types or the CLI, also fork [ztools-api-types](https://github.com/ZToolsCenter/ztools-api-types) and [ztools-plugin-cli](https://github.com/ZToolsCenter/ztools-plugin-cli)
-2. Clone with submodules
-
 ```bash
-git clone https://github.com/Caicy/CAI.Tools.git --recurse-submodules
+git clone --branch preview https://github.com/CAIxFish/CAI.Tools.git
+cd CAI.Tools
+pnpm install --frozen-lockfile
+pnpm dev
 ```
+
+The preview checkout includes the plugin API types, plugin CLI, and native addon source. A regular clone retrieves all three.
 
 ### Development Commands
 
 ```bash
-# Install dependencies
-pnpm install
-
-# Development mode (main process + setting plugin with hot reload)
-pnpm dev
+# Development servers
 pnpm dev:main         # Main process only
 pnpm dev:setting      # Setting plugin dev server only
+pnpm dev:context-menu # Context menu plugin dev server only
 
 # Type checking
 pnpm typecheck        # All
@@ -260,14 +237,14 @@ pnpm test:watch       # Watch mode
 pnpm test:e2e         # Source-based Electron E2E (no packaging)
 
 # Build
-pnpm build            # Compile source only (includes typecheck and setting build)
+pnpm build            # Type-check and compile the app and bundled plugin UIs
 pnpm build:win        # Package Windows app
 pnpm build:mac        # Package macOS app
 pnpm build:linux      # Package Linux app (host arch)
 pnpm build:unpack     # Package without installer (for debugging)
 
-# Submodules
-pnpm sync-api-types   # Sync ztools-api-types definitions
+# Optional maintenance
+pnpm sync-api-types   # Sync ztools-api-types definitions from upstream
 ```
 
 ### Testing Conventions
@@ -284,54 +261,24 @@ pnpm sync-api-types   # Sync ztools-api-types definitions
 - Renderer process: Press `Ctrl+Shift+I` (Windows) or `Cmd+Option+I` (macOS) to open developer tools
 - Plugins: Click "Open DevTools" on the plugin page; production closed-source plugins cannot open it
 
-## 🗺️ Roadmap
-
-### Completed ✅
-
-- [x] Quick app launch and pinyin search
-- [x] Plugin system (UI + headless) with anonymous plugin market access
-- [x] Clipboard history management
-- [x] LMDB database with namespace isolation
-- [x] Theme customization and custom global shortcuts
-- [x] Separate plugins into independent windows
-- [x] Super panel, floating ball, web quick-open
-- [x] Offline translation (Bergamot WASM)
-- [x] MCP server and HTTP API
-- [x] ZBrowser automation
-- [x] Self-configured AI providers and plugin AI chat
-- [x] Login-free local edition: official account, payment, and cloud sync removed from the startup chain
-- [x] Independent `.cai-tools` data root, rejecting upstream data probing and import
-- [x] Manual upstream version notice
-- [x] Git mirror protocol, plugin data projection, and AI credential isolation
-- [x] Bundled string-tools plugin
-
-### In Progress / Not Done 🚧
-
-- [ ] Git automatic sync and multi-machine migration
-- [ ] Pre-built macOS and Linux artifacts
-- [ ] Plugin auto-update
-- [ ] Full settings-page typecheck (22 pre-existing upstream baseline errors)
-
-### Explicitly Not Provided ⛔
-
-- Official account login, payments, official cloud sync (local-edition boundary, see above)
-
 ## 🐛 Issue Reporting
 
-Having issues? Please report them in [Issues](https://github.com/Caicy/CAI.Tools/issues).
+Having issues? Please report them in [Issues](https://github.com/CAIxFish/CAI.Tools/issues).
 
 When submitting an issue, please include:
 
 - Operating system version
-- CAI.Tools version (settings page or `package.json`)
+- CAI version (settings page or `package.json`)
 - Steps to reproduce
 - Error logs (if any)
 
-CAI.Tools is maintained by [Caicy](https://github.com/Caicy). Report issues with this edition to [Caicy/CAI.Tools Issues](https://github.com/Caicy/CAI.Tools/issues).
+Report upstream ZTools issues to [ZToolsCenter/ZTools](https://github.com/ZToolsCenter/ZTools/issues).
 
 ## 📄 License
 
 This project is licensed under the [MIT License](./LICENSE).
+
+Bundled desktop pet assets have separate terms. See [DSH-Pet notices](https://github.com/CAIxFish/CAI.Tools/blob/preview/vendor/dsh-pet/NOTICE.md).
 
 ## 💝 Acknowledgments
 
