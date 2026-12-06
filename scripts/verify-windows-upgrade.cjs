@@ -9,7 +9,7 @@ const { execFile } = require('node:child_process')
 const { _electron: electron } = require('@playwright/test')
 const asar = require('@electron/asar')
 const execute = promisify(execFile)
-const repository = 'https://github.com/Caicy/CAI.Tools'
+const repository = 'https://github.com/CAIxFish/CAI.Tools'
 
 /**
  * 每次读取磁盘上的真实安装版本，避免归档替换后复用旧 ASAR 文件头。
@@ -98,15 +98,21 @@ async function releaseBytes(version, name) {
  * @throws {Error} 缺少摘要或实际 SHA256 不匹配时拒绝安装。
  */
 async function downloadInstaller(version, root) {
-  const name = `CAI.Tools-${version}-win-x64-setup.exe`
   const checksums = (await releaseBytes(version, 'SHA256SUMS.txt'))
     .toString('utf8')
     .replace(/^\uFEFF/, '')
-  const line = checksums.split(/\r?\n/).find((item) => item.trim().endsWith(name))
-  assert.ok(line, `Missing checksum: ${name}`)
+  const installerNames = ['cai-tools', 'CAI.Tools', 'CAI'].map(
+    (product) => `${product}-${version}-win-x64-setup.exe`
+  )
+  const entries = checksums.split(/\r?\n/).map((line) => line.trim().split(/\s+/, 2))
+  const entry = installerNames
+    .map((name) => entries.find(([, file]) => file === name))
+    .find(Boolean)
+  assert.ok(entry, `Missing installer checksum for ${version}`)
+  const [expectedDigest, name] = entry
   const bytes = await releaseBytes(version, name)
   const digest = createHash('sha256').update(bytes).digest('hex')
-  assert.equal(digest, line.trim().split(/\s+/)[0], 'Release installer checksum mismatch')
+  assert.equal(digest, expectedDigest, 'Release installer checksum mismatch')
   const destination = path.join(root, name)
   await fs.writeFile(destination, bytes)
   console.log(`Verified installer ${version}: ${bytes.length} bytes, SHA256 ${digest}`)

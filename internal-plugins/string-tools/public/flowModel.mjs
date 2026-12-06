@@ -10,7 +10,28 @@ export function cloneFlow(value) {
 export const FLOW_FEATURE_PREFIX = 'string-flow-'
 export const FLOW_CONFIG_ID = 'string-flows-v1'
 
+export const QUICK_ACTIONS = {
+  'comma-to-lines': { name: '逗号转多行', options: {} },
+  'lines-to-comma': { name: '多行转逗号', options: {} },
+  'remove-newlines': { name: '删除换行', options: {} },
+  'unique-lines': { name: '逐行去重', options: {} }
+}
+
+export const DEVELOPMENT_ACTIONS = {
+  'url-query': {
+    name: 'URL 参数转 JSON',
+    hint: '接受 HTTP(S) 网址或查询串。重复参数保留为数组。',
+    options: {}
+  },
+  'timestamp-utc': {
+    name: 'Unix 时间戳转 UTC',
+    hint: '自动识别 10 位秒和 13 位毫秒，其他整数可手动选择单位。',
+    options: { unit: 'auto' }
+  }
+}
+
 export const FLOW_TOOLS = {
+  ...QUICK_ACTIONS,
   sql: {
     name: 'SQL IN 拼接',
     hint: '按换行 / Tab 拆项，忽略空项。文本单引号按 SQL 标准转义。',
@@ -61,8 +82,14 @@ export const FLOW_TOOLS = {
       regex: false,
       all: true,
       ignoreCase: false,
-      multiline: false
+      multiline: false,
+      interpretNewlines: false
     }
+  },
+  extract: {
+    name: '提取匹配',
+    hint: '按出现顺序提取非空值，每条用换行分隔。捕获组用括号标记，例如 order_id=(\\d+)。',
+    options: { pattern: '', capture: false }
   },
   url: {
     name: 'URL 编解码',
@@ -78,7 +105,13 @@ export const FLOW_TOOLS = {
     name: 'JSON 字符串',
     hint: '转义生成含外层双引号的 JSON 字符串；反转义只接受完整 JSON 字符串。',
     options: { mode: 'decode' }
-  }
+  },
+  'json-format': {
+    name: 'JSON 格式化与校验',
+    hint: '校验完整 JSON。格式化使用两空格缩进，压缩仅移除排版空白。',
+    options: { mode: 'format' }
+  },
+  ...DEVELOPMENT_ACTIONS
 }
 
 const enumOptions = {
@@ -89,7 +122,9 @@ const enumOptions = {
   unicode: { mode: ['encode', 'decode'] },
   url: { mode: ['encode', 'decode'] },
   base64: { mode: ['encode', 'decode'] },
-  json: { mode: ['encode', 'decode'] }
+  json: { mode: ['encode', 'decode'] },
+  'json-format': { mode: ['format', 'compact'] },
+  'timestamp-utc': { unit: ['auto', 'seconds', 'milliseconds'] }
 }
 
 /**
@@ -195,6 +230,13 @@ export function validateFlowConfig(config) {
       if (!step.options || typeof step.options !== 'object' || Array.isArray(step.options))
         throw new Error('步骤选项不可识别')
       for (const [key, value] of Object.entries(template)) {
+        // 旧版替换规则没有此开关，继续按默认的字面方式处理。
+        if (
+          step.tool === 'replace' &&
+          key === 'interpretNewlines' &&
+          !Object.hasOwn(step.options, key)
+        )
+          continue
         if (
           typeof step.options[key] !== typeof value ||
           (enumOptions[step.tool]?.[key] &&

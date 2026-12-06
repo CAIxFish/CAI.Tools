@@ -8,23 +8,21 @@
 
 CAI brings a keyboard launcher, clipboard history, an encrypted password vault, and desktop tools into one local app. The project is based on [ZTools](https://github.com/ZToolsCenter/ZTools).
 
-English · [简体中文](./README_CN.md) · [Preview source](https://github.com/CAIxFish/CAI.Tools/tree/preview) · [Downloads](https://github.com/CAIxFish/CAI.Tools/releases) · [Changelog](https://github.com/CAIxFish/CAI.Tools/blob/preview/changelog.md)
+English · [简体中文](./README_CN.md) · [Downloads](https://github.com/CAIxFish/CAI.Tools/releases) · [Changelog](./changelog.md)
 
 </div>
 
-The features and development instructions below describe the current preview.
-
 ## 🚀 Quick Start
 
-### Install the Windows preview
+### Install on Windows
 
-Sign in with a GitHub account that has access to this private repository. On [Releases](https://github.com/CAIxFish/CAI.Tools/releases), open the release marked **Pre-release** for the version you want and choose a Windows x64 asset.
+Sign in with a GitHub account that has access to this private repository, then choose a Windows x64 asset from the latest stable release. [Latest release](https://github.com/CAIxFish/CAI.Tools/releases/latest)
 
-- `CAI-x.y.z-preview.N-win-x64-setup.exe` is the installer.
-- `CAI-x.y.z-preview.N-win-x64.zip` is the portable archive.
+- `cai-tools-x.y.z-win-x64-setup.exe` is the installer.
+- `cai-tools-x.y.z-win-x64.zip` is the portable archive.
 - `SHA256SUMS.txt` contains checksums for both files.
 
-Install preview updates manually from the same page. `preview` is the active development and pre-release branch. `master` is the stable release branch. See [release instructions](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/releasing.md) for the versioning rules.
+Install updates manually from the release page. `master` is the stable release branch. Development and pre-releases use `preview`. [Release instructions](./docs/releasing.md)
 
 Windows x64 is the platform with downloadable builds. For macOS and Linux, see [Development](#-development) to build from source. Native features vary by platform.
 
@@ -34,11 +32,10 @@ Start CAI and press `Alt+Z` on Windows or `Option+Z` on macOS. You can change th
 
 ## ✨ Features
 
-- **Launcher and plugins.** Find apps and commands with pinyin search, pin frequent items, configure web searches, and open plugins in separate windows. Customize the theme, shortcuts, and floating ball in Settings.
+- **Launcher and plugins.** Find apps and commands with pinyin search, pin frequent items, configure web searches, and open plugins in separate windows. Customize the theme and shortcuts in Settings.
 - **Clipboard and Super Panel.** Search, preview, and paste text, images, and files from clipboard history. Use the Super Panel for actions suited to the current selection or clipboard content.
-- **Text tools and offline translation.** Work with JSON, encoding, SQL `IN` lists, and reusable text transformations. Translate locally once the language models are downloaded.
+- **String workflows and offline translation.** Chain text transformations such as JSON formatting, decoding, and SQL `IN` lists. Save frequently used workflows as launcher commands. Translate locally once the language models are downloaded.
 - **Password Vault.** Store credentials and TOTP secrets in a local encrypted vault. **Paste and fill** extracts fields from supported connection text for you to review before saving. Windows authentication is optional.
-- **Desktop Companion.** Chat in text with a configured model, manage to-dos, and see reminders on the desktop.
 - **AI Apps and workflows.** Check quotas and client updates for supported apps. Run saved workflows that combine local text processing with your own AI provider.
 - **Desktop MCP and HTTP API.** Enable local integrations in Settings. MCP supports per-client tool permissions, confirmation prompts, and read-only database tools. The HTTP API can launch plugins and control the launcher.
 
@@ -80,7 +77,7 @@ Start CAI and press `Alt+Z` on Windows or `Option+Z` on macOS. You can change th
 
 CAI runs without an official ZTools account. The plugin market supports anonymous browsing and installation. AI features use providers you configure, and some AI app quota checks use those apps' own sign-in flows.
 
-For plugin compatibility, `getUser` returns `null`, and official account-only, payment, and cloud-sync calls return `OFFICIAL_CAPABILITY_UNAVAILABLE`. Plugin APIs report the upstream compatibility version `3.2.0`. The app version is recorded in [package.json](https://github.com/CAIxFish/CAI.Tools/blob/preview/package.json).
+For plugin compatibility, `getUser` returns `null`, and official account-only, payment, and cloud-sync calls return `OFFICIAL_CAPABILITY_UNAVAILABLE`. Plugin APIs report the upstream compatibility version `3.2.0`. The app version is recorded in [package.json](./package.json).
 
 The MCP server (`127.0.0.1:36579`) and HTTP API (`127.0.0.1:36578`) are off by default. Enable each service and manage its credentials in Settings.
 
@@ -108,21 +105,19 @@ Git mirror support includes explicit adapters for exporting plugin data. AI cred
 
 ## 🧰 Bundled Plugins
 
-Bundled plugins live in `internal-plugins/`. The [internal API allowlist](https://github.com/CAIxFish/CAI.Tools/blob/preview/src/main/core/internalPlugins.ts) controls which plugins receive additional privileges.
+Bundled plugins live in `internal-plugins/`. The [internal API allowlist](./src/main/core/internalPlugins.ts) controls which plugins receive additional privileges.
 
-| Plugin                 | Description                                                                                                                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `setting`              | App settings UI, a standalone Vue project (Vite + UnoCSS)                                                                                                                            |
-| `system`               | System tools                                                                                                                                                                         |
-| `string-tools`         | Offline text and JSON tools, encoding conversions, and reusable transformations. [Guide](https://github.com/CAIxFish/CAI.Tools/blob/preview/internal-plugins/string-tools/README.md) |
-| `clipboard-history`    | Search, preview, favorite, and paste clipboard items. Search `Clipboard` in the launcher.                                                                                            |
-| `password-vault`       | Encrypted local vault with a master password and optional Windows authentication. Search `Password Vault`.                                                                           |
-| `companion`            | Desktop Companion text chat and to-dos. Search `对话` or `待办`.                                                                                                                     |
-| `windows-context-menu` | Review, apply, and undo Explorer context menu changes on Windows. [Guide](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/windows-context-menu.md)                           |
+| Plugin              | Description                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `setting`           | App settings UI, a standalone Vue project (Vite + UnoCSS)                                                                           |
+| `system`            | System tools                                                                                                                        |
+| `string-tools`      | Offline text and JSON tools, encoding conversions, and reusable transformations. [Guide](./internal-plugins/string-tools/README.md) |
+| `clipboard-history` | Search, preview, favorite, and paste clipboard items. Search `Clipboard` in the launcher.                                           |
+| `password-vault`    | Encrypted local vault with a master password and optional Windows authentication. Search `Password Vault`.                          |
 
 ## 🧩 Plugin Development
 
-CAI keeps the ZTools plugin model: simple configuration, rich APIs, and cross-platform support.
+CAI keeps the ZTools plugin format. Import `.zpx` packages from the plugin management page in Settings.
 
 **Plugin System Features**:
 
@@ -133,9 +128,9 @@ CAI keeps the ZTools plugin model: simple configuration, rich APIs, and cross-pl
 - 🔐 **Privilege Separation** - `window.ztools.internal` is only exposed to authorized plugins; bundled plugins do not get it automatically
 - 🌍 **Cross-Platform** - Plugins can target Windows, macOS, and Linux. Check platform support for native APIs such as simulated input and screenshots.
 
-Plugin API type definitions are maintained in the repository's [ztools-api-types](https://github.com/CAIxFish/CAI.Tools/tree/preview/ztools-api-types) directory.
+Plugin API type definitions are maintained in the repository's [ztools-api-types](./ztools-api-types) directory.
 
-> 📖 **Upstream Documentation**: [ZTools Developer Documentation](https://ztoolscenter.github.io/ZTools-doc/). For local-edition differences, [AGENTS.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/AGENTS.md) is authoritative.
+> 📖 **Upstream Documentation**: [ZTools Developer Documentation](https://ztoolscenter.github.io/ZTools-doc/). For local-edition differences, [AGENTS.md](./AGENTS.md) is authoritative.
 
 ## 🛠️ Tech Stack
 
@@ -186,14 +181,14 @@ CAI.Tools/
 
 ## 📚 Documentation
 
-- [AGENTS.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/AGENTS.md) - Development rules, architecture, IPC model, and API guidelines
-- [CONTRIBUTING.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/CONTRIBUTING.md) - Contribution workflow and commit conventions
-- [changelog.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/changelog.md) - Version history
-- [docs/releasing.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/releasing.md) - Stable and preview release channels
-- [docs/desktop-mcp-hub-design.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/desktop-mcp-hub-design.md) - Desktop MCP design
-- [docs/http-api.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/http-api.md) - HTTP API reference
-- [docs/provider-development-guide.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/provider-development-guide.md) - AI provider development guide
-- [internal-plugins/string-tools/README.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/internal-plugins/string-tools/README.md) - String tools plugin guide
+- [AGENTS.md](./AGENTS.md) - Development rules, architecture, IPC model, and API guidelines
+- [CONTRIBUTING.md](./CONTRIBUTING.md) - Contribution workflow and commit conventions
+- [changelog.md](./changelog.md) - Version history
+- [docs/releasing.md](./docs/releasing.md) - Stable and preview release channels
+- [docs/desktop-mcp-hub-design.md](./docs/desktop-mcp-hub-design.md) - Desktop MCP design
+- [docs/http-api.md](./docs/http-api.md) - HTTP API reference
+- [docs/provider-development-guide.md](./docs/provider-development-guide.md) - AI provider development guide
+- [internal-plugins/string-tools/README.md](./internal-plugins/string-tools/README.md) - String tools plugin guide
 
 ## 💻 Development
 
@@ -214,13 +209,14 @@ pnpm dev
 
 The preview checkout includes the plugin API types, plugin CLI, and native addon source. A regular clone retrieves all three.
 
+CAI features are developed in this repository and bundled with the app. Local package import and the `window.ztools` compatibility API work offline. Browsing, downloading, and checking versions for third-party market plugins use the public ZTools marketplace. CAI publishes its app and provides manual updates through [CAI.Tools Releases](https://github.com/CAIxFish/CAI.Tools/releases).
+
 ### Development Commands
 
 ```bash
 # Development servers
 pnpm dev:main         # Main process only
 pnpm dev:setting      # Setting plugin dev server only
-pnpm dev:context-menu # Context menu plugin dev server only
 
 # Type checking
 pnpm typecheck        # All
@@ -242,9 +238,6 @@ pnpm build:win        # Package Windows app
 pnpm build:mac        # Package macOS app
 pnpm build:linux      # Package Linux app (host arch)
 pnpm build:unpack     # Package without installer (for debugging)
-
-# Optional maintenance
-pnpm sync-api-types   # Sync ztools-api-types definitions from upstream
 ```
 
 ### Testing Conventions
@@ -277,8 +270,6 @@ Report upstream ZTools issues to [ZToolsCenter/ZTools](https://github.com/ZTools
 ## 📄 License
 
 This project is licensed under the [MIT License](./LICENSE).
-
-Bundled desktop pet assets have separate terms. See [DSH-Pet notices](https://github.com/CAIxFish/CAI.Tools/blob/preview/vendor/dsh-pet/NOTICE.md).
 
 ## 💝 Acknowledgments
 

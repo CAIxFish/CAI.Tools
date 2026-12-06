@@ -25,6 +25,7 @@ import { registerIconProtocolForSession } from '../core/iconProtocol'
 import lmdbInstance from '../core/lmdb/lmdbInstance'
 import databaseAPI from '../api/shared/database'
 import proxyManager from './proxyManager'
+import { passwordVaultService } from '../core/passwordVault/service'
 import {
   EnterPayload,
   PluginAssemblyCoordinator,
@@ -258,10 +259,7 @@ export class PluginManager {
       const developmentMain =
         pluginConfig.name === 'setting' && process.env.ZTOOLS_SETTING_DEV_SERVER_URL
           ? process.env.ZTOOLS_SETTING_DEV_SERVER_URL
-          : pluginConfig.name === 'windows-context-menu' &&
-              process.env.ZTOOLS_CONTEXT_MENU_DEV_SERVER_URL
-            ? process.env.ZTOOLS_CONTEXT_MENU_DEV_SERVER_URL
-            : pluginConfig.development?.main
+          : pluginConfig.development?.main
       if (developmentMain) {
         console.log('[Plugin] 开发中插件，使用 development.main:', developmentMain)
         return { pluginUrl: developmentMain, isConfigHeadless }
@@ -488,8 +486,35 @@ export class PluginManager {
     return true
   }
 
+  /**
+   * 绑定宿主窗口及其可见性事件。
+   * @param mainWindow 托管插件视图的主窗口。
+   * @returns 无返回值。
+   */
   public init(mainWindow: BrowserWindow): void {
     this.mainWindow = mainWindow
+
+    /**
+     * 主窗口隐藏或最小化时，应用密码箱的离开锁定策略。
+     * @returns 无返回值。
+     */
+    const onWindowHidden = (): void => this.lockVaultForCurrentView()
+    mainWindow.on('hide', onWindowHidden)
+    mainWindow.on('minimize', onWindowHidden)
+  }
+
+  /**
+   * 识别宿主当前承载的密码箱视图并应用其离开锁定策略。
+   * @returns 无返回值。
+   */
+  private lockVaultForCurrentView(): void {
+    const current = this.pluginViews.find((entry) => entry.path === this.currentPluginPath)
+    if (
+      current?.name === 'password-vault' &&
+      this.mainWindow?.contentView.children.includes(current.view)
+    ) {
+      passwordVaultService.handlePluginHidden(current.view.webContents.id)
+    }
   }
 
   // 创建或更新插件视图
@@ -888,7 +913,10 @@ export class PluginManager {
     }
   }
 
-  // 隐藏插件视图
+  /**
+   * 移除当前插件视图并保留可复用的渲染实例。
+   * @returns 无返回值。
+   */
   public hidePluginView(): void {
     if (this.pluginView && this.mainWindow) {
       const currentPath = this.currentPluginPath
@@ -906,6 +934,7 @@ export class PluginManager {
       // 获取插件名称
       const cached = this.pluginViews.find((v) => v.path === currentPath)
       const pluginName = cached?.name
+      this.lockVaultForCurrentView()
 
       // 仅移除视图以达到隐藏效果，但保留实例以便复用
       this.mainWindow.contentView.removeChildView(pluginView)
@@ -949,11 +978,14 @@ export class PluginManager {
   /**
    * 主窗口渲染进程刷新时，仅将当前插件视图从 contentView 移除（不发送生命周期事件、不销毁）。
    * 避免渲染进程状态重置后与插件视图产生叠层问题。
+   * @returns 无返回值。
    */
   public detachPluginViewOnRefresh(): void {
     if (!this.pluginView || !this.mainWindow) return
     const pluginView = this.pluginView
     console.log('[Plugin] 检测到主渲染进程刷新，移除当前插件视图以防叠层:', this.currentPluginPath)
+    // 刷新同样会使密码箱离开前台，先撤销会话再移除视图。
+    this.lockVaultForCurrentView()
     this.mainWindow.contentView.removeChildView(pluginView)
     this.pluginView = null
     this.currentPluginPath = null
@@ -1243,7 +1275,11 @@ export class PluginManager {
     return plugin ? plugin.name : null
   }
 
-  // 终止指定插件（包括分离窗口中的插件）
+  /**
+   * 终止指定插件的主窗口视图或分离窗口。
+   * @param pluginPath 插件安装路径。
+   * @returns 成功找到并结束插件时返回 true。
+   */
   public killPlugin(pluginPath: string): boolean {
     try {
       console.log('[Plugin] killPlugin 开始:', { pluginPath })
@@ -1258,6 +1294,7 @@ export class PluginManager {
 
         // 如果是当前显示的插件，先隐藏
         if (this.currentPluginPath === pluginPath && this.mainWindow) {
+          this.lockVaultForCurrentView()
           this.mainWindow.contentView.removeChildView(view)
           this.pluginView = null
           this.currentPluginPath = null
@@ -2172,6 +2209,11 @@ export class PluginManager {
 
       if (!detachedWindow) {
         return { success: false, error: '创建独立窗口失败' }
+      }
+
+      // 分离后仍是原来的 WebContents，但待选凭据只属于原宿主窗口。
+      if (cached.name === 'password-vault') {
+        passwordVaultService.notifyViewHidden(cached.view.webContents.id)
       }
 
       // 从主窗口中移除插件视图

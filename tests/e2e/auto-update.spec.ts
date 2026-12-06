@@ -2,6 +2,7 @@ import { expect, test, _electron as electron, type ElectronApplication } from '@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
+import { GITHUB_RELEASES_URL, PRIVATE_RELEASE_UPDATE_MESSAGE } from '../../src/shared/updateSource'
 
 const projectRoot = path.resolve(__dirname, '../..')
 
@@ -48,12 +49,13 @@ async function launchSettings(root: string): Promise<ElectronApplication> {
   return application
 }
 
-test('自有更新窗口、开发安装边界及设置与插件目录重启保留', /**
- * 验证真实更新入口、开发安装边界及重启后的隔离数据保留。
+test('私有发布入口、更新限制及设置与插件目录重启保留', /**
+ * 验证私有发布的浏览器交接、更新限制及重启后的隔离数据保留。
  * @param fixtures Playwright 测试夹具。
- * @param testInfo 测试产物输出上下文。
  * @returns 验证与资源清理完成的 Promise。
- */ async ({ browserName: _ }, testInfo) => {
+ */ async ({ browserName: _ }) => {
+  // 本用例串行启动两次 Electron；为启动和持久化验收保留完整时限。
+  test.setTimeout(240_000)
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-auto-update-e2e-'))
   await fs.mkdir(path.join(root, 'legacy'))
   await fs.writeFile(path.join(root, 'legacy/sentinel'), 'untouched')
@@ -61,63 +63,87 @@ test('自有更新窗口、开发安装边界及设置与插件目录重启保�
   try {
     application = await launchSettings(root)
     const app = application
-    // 保留实际 IPC、窗口与状态机，仅替换外部 GitHub 检查传输。
-    await app.evaluate(({ app, dialog }) => {
-      const load = process
-        .getBuiltinModule('module')
-        .createRequire(app.getAppPath() + '/package.json')
-      const { autoUpdater } = load('electron-updater')
-      autoUpdater.checkForUpdates = async () => {
-        const updateInfo = {
-          version: '3.2.0-local.999',
-          releaseNotes: 'CAI.Tools update fixture body ready'
+    // 只拦截操作系统浏览器交接，真实设置页、权限检查和更新 IPC 保持原样。
+    await app.evaluate(
+      /**
+       * 记录系统浏览器交接，避免测试打开真实外链。
+       * @param electronApi 隔离进程的 Electron 模块。
+       * @returns 无返回值。
+       */
+      ({ shell }) => {
+        ;(globalThis as any).__privateReleaseLinks = []
+        /**
+         * 收集经过真实宿主接口的发布页地址。
+         * @param url 请求打开的页面地址。
+         * @returns 记录完成后结束的 Promise。
+         */
+        shell.openExternal = async (url: string): Promise<void> => {
+          ;(globalThis as any).__privateReleaseLinks.push(url)
         }
-        autoUpdater.emit('update-available', updateInfo)
-        return { updateInfo }
       }
-      dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false })
-    })
-    await inSettings(app, `location.hash = '#/about'; true`)
-    await expect
-      .poll(() => inSettings(app, 'document.body.innerText'))
-      .toContain('检查 CAI.Tools 更新')
-    // 使用可见按钮文字定位，避免依赖关于页布局样式。
+    )
     await inSettings(
       app,
-      `[...document.querySelectorAll('button')].find(item => item.textContent.includes('检查 CAI.Tools 更新'))?.click(); true`
+      `window.ztools.internal.dbPut('settings-general', { autoCheckUpdate: true })`
     )
-    await expect
-      .poll(() => app.windows().some((win) => win.url().includes('updater.html')))
-      .toBe(true)
-    const updateWindow = app.windows().find((win) => win.url().includes('updater.html'))!
-    await expect(updateWindow.locator('.changelog')).toContainText(
-      'CAI.Tools update fixture body ready'
-    )
-    await expect(updateWindow.locator('.subtitle')).toContainText('CAI.Tools')
-    await updateWindow.screenshot({ path: testInfo.outputPath('cai-update-window.png') })
-    await updateWindow.getByRole('button', { name: '下载并安装' }).click()
-    await expect(updateWindow.locator('.update-status')).toContainText('开发环境不支持升级')
-    await updateWindow.getByRole('button', { name: '稍后更新' }).click()
-
-    // 更新窗口触发插件离开时会重置路由，重新进入关于页后只操作更新偏好。
     await inSettings(app, `location.hash = '#/about'; true`)
     await expect
-      .poll(() => inSettings(app, `document.querySelector('.upstream-notice')?.innerText`))
-      .toContain('自动检查 CAI.Tools 更新')
+      .poll(
+        /**
+         * 等待精简后的发布入口出现。
+         * @returns 设置页面当前正文。
+         */
+        () => inSettings(app, 'document.body.innerText')
+      )
+      .toContain('查看发布版本')
+    expect(await inSettings(app, 'document.body.innerText')).not.toContain(
+      PRIVATE_RELEASE_UPDATE_MESSAGE
+    )
     expect(
-      await inSettings(
-        app,
-        `(() => { const input = document.querySelector('.upstream-notice input[type="checkbox"]'); if (!input || !input.checked) return false; input.click(); return true })()`
-      )
+      await inSettings(app, `!document.querySelector('.about-container input[type="checkbox"]')`)
     ).toBe(true)
+    expect(await inSettings(app, 'window.ztools.internal.updaterCheckUpdate()')).toMatchObject({
+      success: false,
+      status: 'manual-download-required',
+      releaseUrl: GITHUB_RELEASES_URL
+    })
+    expect(await inSettings(app, 'window.ztools.internal.updaterSetAutoCheck(true)')).toMatchObject(
+      { success: true, enabled: false }
+    )
+    expect(await inSettings(app, 'window.ztools.internal.updaterStartUpdate()')).toMatchObject({
+      success: false
+    })
+    await inSettings(
+      app,
+      `[...document.querySelectorAll('button')].find(item => item.textContent.trim() === '查看发布版本').click(); true`
+    )
     await expect
-      .poll(() =>
-        inSettings(
-          app,
-          `window.ztools.internal.dbGet('settings-general').then(data => data?.autoCheckUpdate)`
-        )
+      .poll(
+        /**
+         * 回读真实浏览器交接请求。
+         * @returns 隔离进程中记录的外链地址。
+         */
+        () =>
+          app.evaluate(
+            /**
+             * 返回隔离进程捕获的发布页地址。
+             * @returns 已记录的地址列表。
+             */
+            () => (globalThis as any).__privateReleaseLinks
+          )
       )
-      .toBe(false)
+      .toEqual([GITHUB_RELEASES_URL])
+    expect(
+      app.windows().some(
+        /**
+         * 识别旧的应用内更新窗口。
+         * @param win 当前隔离应用窗口。
+         * @returns 是否为更新窗口。
+         */
+        (win) => win.url().includes('updater.html')
+      )
+    ).toBe(false)
+    // 历史自动更新偏好仍保存在原数据中，私有策略不会因此开启后台更新。
     const pluginsBefore = await inSettings(app, 'window.ztools.internal.getAllPlugins()')
     await inSettings(
       app,
@@ -135,7 +161,7 @@ test('自有更新窗口、开发安装边界及设置与插件目录重启保�
         application,
         `window.ztools.internal.dbGet('settings-general').then(data => data?.autoCheckUpdate)`
       )
-    ).toBe(false)
+    ).toBe(true)
     expect(
       await inSettings(application, `window.ztools.db.get('update-retention-sentinel')`)
     ).toMatchObject({ data: { value: 'preserved' } })

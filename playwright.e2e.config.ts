@@ -16,13 +16,6 @@ export default defineConfig({
       url: 'http://127.0.0.1:15177',
       reuseExistingServer: false,
       timeout: 120_000
-    },
-    {
-      command:
-        'pnpm exec vite --config internal-plugins/windows-context-menu/vite.config.ts --port 15178 --strictPort',
-      url: 'http://127.0.0.1:15178',
-      reuseExistingServer: false,
-      timeout: 120_000
     }
   ],
   use: {

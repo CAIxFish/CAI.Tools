@@ -1,6 +1,6 @@
 export const EXPECTED_ELECTRON_VERSION = __ZTOOLS_TARGET_ELECTRON_VERSION__
 export const LOCAL_RUNTIME_REBUILD_INSTRUCTIONS =
-  '请从 CAI.Tools 本地版源码重新安装依赖并构建，以使用当前版本要求的 Electron 运行环境。'
+  '请从 CAI 本地版源码重新安装依赖并构建，以使用当前版本要求的 Electron 运行环境。'
 
 export interface RuntimeCompatibilityInput {
   platform: NodeJS.Platform

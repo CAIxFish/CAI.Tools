@@ -6,20 +6,23 @@ import { fileURLToPath } from 'node:url'
 import yaml from 'yaml'
 
 /**
- * 在发布前校验 Windows local 通道的元数据、安装包与打包身份。
+ * 在发布前校验 Windows 发布通道的元数据、安装包与打包身份。
  * @param {string} directory 构建输出目录。
  * @param {string} version 本次构建的完整版本号。
  * @returns {Promise<void>} 所有发布合同满足后结束的 Promise。
  * @throws {Error} 版本、身份、更新源、校验值或必要文件不匹配时拒绝发布。
  */
 export async function verifyWindowsUpdate(directory, version) {
-  // 发布仅接受当前 local 数字版本体系，防止将试用包发布为稳定版。
-  if (!/^\d+\.\d+\.\d+-local\.(0|[1-9]\d*)$/.test(version))
-    throw new Error('Expected local prerelease version')
+  // 根据版本选择元数据，保留历史 local 制品的离线核验能力。
+  const match = version.match(
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(local|preview)\.(0|[1-9]\d*))?$/
+  )
+  if (!match) throw new Error('Expected stable, preview or legacy local version')
+  const channel = match[4] || 'latest'
   const names = await fs.readdir(directory)
   const installers = names.filter((name) => name.endsWith('-setup.exe'))
   if (installers.length !== 1) throw new Error('Expected exactly one NSIS installer')
-  const metadata = yaml.parse(await fs.readFile(path.join(directory, 'local.yml'), 'utf8'))
+  const metadata = yaml.parse(await fs.readFile(path.join(directory, `${channel}.yml`), 'utf8'))
   if (metadata.version !== version) throw new Error('Update version mismatch')
   const file = metadata.files?.find((item) => item.url === installers[0])
   if (!file || metadata.files.length !== 1 || metadata.path !== installers[0])
@@ -38,9 +41,9 @@ export async function verifyWindowsUpdate(directory, version) {
   const feed = yaml.parse(await fs.readFile(path.join(resources, 'app-update.yml'), 'utf8'))
   if (
     feed.provider !== 'github' ||
-    feed.owner !== 'Caicy' ||
+    feed.owner !== 'CAIxFish' ||
     feed.repo !== 'CAI.Tools' ||
-    feed.channel !== 'local' ||
+    feed.channel !== channel ||
     feed.private ||
     feed.token
   )

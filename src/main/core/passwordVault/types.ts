@@ -1,0 +1,215 @@
+/**
+ * 密码箱条目分类。
+ */
+export type VaultCategory = 'login' | 'api-key' | 'card' | 'note' | 'other'
+
+/**
+ * AES-256-GCM 密文载荷。
+ */
+export interface EncryptedBlob {
+  iv: string
+  authTag: string
+  ciphertext: string
+}
+
+/**
+ * scrypt 密钥派生参数。
+ */
+export interface ScryptParams {
+  N: number
+  r: number
+  p: number
+  keyLen: number
+  maxmem: number
+}
+
+/**
+ * 主密码密钥槽（用主密码派生的 KEK 封装主密钥 DEK）。
+ */
+export interface PasswordKeySlot {
+  salt: string
+  scrypt: ScryptParams
+  wrapped: EncryptedBlob
+}
+
+/**
+ * 密码箱安全与交互设置。
+ */
+export interface VaultSettings {
+  autoLockMinutes: number
+  lockOnHide: boolean
+  clipboardClearSeconds: number
+  autoPromptWindowsUnlock: boolean
+}
+
+/**
+ * 持久化到设备库的密码箱配置文档。
+ */
+export interface PersistedVaultConfig {
+  version: 1
+  createdAt: number
+  updatedAt: number
+  keyCheck: EncryptedBlob
+  passwordSlot: PasswordKeySlot
+  windowsSlot?: string
+  windowsUnlockEnabled: boolean
+  settings: VaultSettings
+}
+
+/**
+ * 持久化到设备库的加密条目记录。
+ */
+export interface PersistedVaultItemRecord {
+  id: string
+  createdAt: number
+  updatedAt: number
+  encrypted: EncryptedBlob
+}
+
+/**
+ * 持久化到设备库的条目集合文档。
+ */
+export interface PersistedVaultItemsDoc {
+  version: 1
+  items: PersistedVaultItemRecord[]
+}
+
+/**
+ * 解密后的密码条目业务载荷。
+ */
+export interface VaultItemPayload {
+  title: string
+  username: string
+  password: string
+  url: string
+  category: VaultCategory
+  tags: string[]
+  notes: string
+  totpSecret: string
+  favorite: boolean
+}
+
+/**
+ * 内存中已解密的完整密码条目。
+ */
+export interface VaultItem extends VaultItemPayload {
+  id: string
+  createdAt: number
+  updatedAt: number
+}
+
+/**
+ * 返回给渲染层的密码条目摘要（不包含明文密码与密钥）。
+ */
+export interface VaultItemSummary {
+  id: string
+  title: string
+  username: string
+  url: string
+  category: VaultCategory
+  tags: string[]
+  favorite: boolean
+  hasPassword: boolean
+  hasTotp: boolean
+  hasNotes: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+/**
+ * TOTP 动态验证码计算结果。
+ */
+export interface TotpResult {
+  code: string
+  remainingSeconds: number
+  period: number
+}
+
+/**
+ * 按需查看单个条目时返回的敏感字段详情。
+ */
+export interface VaultItemSecret {
+  id: string
+  password: string
+  notes: string
+  totpSecret: string
+  totp: TotpResult | null
+}
+
+/**
+ * 随机密码生成器选项。
+ */
+export interface PasswordGeneratorOptions {
+  length: number
+  uppercase: boolean
+  lowercase: boolean
+  numbers: boolean
+  symbols: boolean
+  excludeAmbiguous: boolean
+}
+
+/**
+ * 密码强度评估结果。
+ */
+export interface PasswordStrengthResult {
+  score: 0 | 1 | 2 | 3 | 4
+  label: string
+}
+
+/**
+ * Windows 认证可用性检测结果。
+ */
+export interface WindowsAuthAvailability {
+  supported: boolean
+  available: boolean
+  method: 'windows-hello' | 'windows-credential' | 'none'
+  reason?: string
+}
+
+/**
+ * Windows 身份认证结果。
+ */
+export type WindowsAuthResult =
+  | { status: 'verified'; method: 'windows-hello' | 'windows-credential' }
+  | { status: 'canceled' | 'unavailable' | 'failed'; message: string }
+
+/**
+ * 密码箱对外状态快照。
+ */
+export interface VaultStatus {
+  initialized: boolean
+  unlocked: boolean
+  itemCount: number
+  windowsAuth: {
+    supported: boolean
+    available: boolean
+    method: 'windows-hello' | 'windows-credential' | 'none'
+    enabled: boolean
+    autoPrompt: boolean
+    reason?: string
+  }
+  settings: VaultSettings
+  lockout?: {
+    lockedUntil: number
+    remainingSeconds: number
+  }
+}
+
+/**
+ * 密码箱业务异常，消息可直接向用户展示。
+ */
+export class PasswordVaultError extends Error {
+  public readonly code?: string
+
+  /**
+   * 构造密码箱业务异常。
+   * @param message 面向用户的错误提示。
+   * @param code 可选错误码，用于状态判断。
+   * @returns PasswordVaultError 实例。
+   */
+  constructor(message: string, code?: string) {
+    super(message)
+    this.name = 'PasswordVaultError'
+    this.code = code
+  }
+}

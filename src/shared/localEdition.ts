@@ -1,4 +1,4 @@
-export const LOCAL_PRODUCT_NAME = 'CAI.Tools'
+export const LOCAL_PRODUCT_NAME = 'CAI'
 export const LOCAL_MAINTAINER_NAME = 'Caicy'
 export const LOCAL_APP_ID = 'tools.cai.local'
 export const UPSTREAM_BASE_VERSION = '3.2.0'
@@ -9,13 +9,6 @@ export interface LocalEditionInfo {
   upstreamBase: string
   officialAccount: false
   cloudSync: false
-}
-
-export interface UpstreamNotice {
-  kind: 'available' | 'up-to-date' | 'unavailable'
-  version?: string
-  releaseUrl?: string
-  message?: string
 }
 
 /**

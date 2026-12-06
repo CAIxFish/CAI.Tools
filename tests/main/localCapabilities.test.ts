@@ -124,22 +124,72 @@ describe('local capability compatibility boundary', () => {
     const { registerLocalCapabilities } =
       await import('../../src/main/api/renderer/localCapabilities')
     registerLocalCapabilities()
+    expect(await handler('handle', 'local-edition:get-info')({})).toEqual({
+      product: 'CAI',
+      upstreamBase: '3.2.0',
+      officialAccount: false,
+      cloudSync: false
+    })
+    expect(ipc.handle.mock.calls.map(([channel]) => channel)).not.toContain(
+      'local-edition:check-upstream'
+    )
     const oldChannels = [
-      ...source('src/main/api/renderer/sync.ts').matchAll(/ipcMain\.(handle|on)\(\s*'([^']+)'/g)
-    ].map((match) => ({ mode: match[1] as 'handle' | 'on', channel: match[2] }))
+      'account:get-session',
+      'sync:test-connection',
+      'sync:get-captcha-config',
+      'account:login',
+      'account:save-session',
+      'account:logout',
+      'account:change-password',
+      'account:delete',
+      'sync:login',
+      'sync:login-private',
+      'sync:logout-private',
+      'sync:save-config',
+      'sync:get-config',
+      'sync:get-state',
+      'sync:get-status',
+      'sync:get-default-import-status',
+      'sync:import-default-data',
+      'sync:skip-default-import',
+      'sync:get-account-stats',
+      'sync:get-account-credits',
+      'sync:get-ai-checkin-status',
+      'sync:ai-checkin',
+      'sync:create-ai-recharge-order',
+      'sync:get-ai-recharge-order',
+      'sync:open-ai-recharge-url',
+      'sync:close-ai-recharge-window',
+      'sync:get-account-profile',
+      'sync:upload-account-avatar',
+      'sync:get-retry-status',
+      'sync:retry-now',
+      'sync:perform-sync',
+      'sync:stop-auto-sync',
+      'sync:get-unsynced-count',
+      'sync:reset-local-sync-state',
+      'sync:get-conflict-count',
+      'sync:list-conflicts',
+      'sync:get-conflict-detail',
+      'sync:resolve-conflict',
+      'sync:force-push-all',
+      'sync:github-init-session',
+      'sync:github-open-browser',
+      'sync:github-poll-status',
+      'sync:update-nickname'
+    ]
     expect(oldChannels.length).toBeGreaterThan(40)
     const preloadChannels = [
       ...source('resources/preload.js').matchAll(
         /ipcRenderer\.(invoke|sendSync|send)\(\s*'((?:account|sync):[^']+)'/g
       )
     ].map((match) => match[2])
-    for (const { mode, channel } of oldChannels) {
-      const result = await handler(mode, channel)({ sender: { id: 1 } }, { token: 'ignored' })
+    for (const channel of oldChannels) {
+      const result = await handler('handle', channel)({ sender: { id: 1 } }, { token: 'ignored' })
       if (channel === 'account:get-session') expect(result).toBeNull()
       else expect(result).toMatchObject({ success: false, code: 'OFFICIAL_CAPABILITY_UNAVAILABLE' })
     }
-    for (const channel of preloadChannels)
-      expect(oldChannels.some((old) => old.channel === channel)).toBe(true)
+    for (const channel of preloadChannels) expect(oldChannels).toContain(channel)
     const { storageManager } = await import('../../src/main/core/lmdb/lmdbInstance')
     managers.push(storageManager)
     const { default: database } = await import('../../src/main/api/shared/database')
@@ -192,29 +242,71 @@ describe('local capability compatibility boundary', () => {
     }).outputText
     const exports: Record<string, any> = {}
     const imported: string[] = []
-    const registerContextMenus = vi.fn()
+    const registerMcpDatabaseSettings =
+      vi.fn<
+        (
+          service: unknown,
+          authorize: (event: {
+            sender: { name: string; trusted: boolean; mainFrame: object }
+            senderFrame: object
+          }) => void
+        ) => void
+      >()
+    const manageAgentQuota = vi.fn(async () => ({ status: 'idle', reading: null }))
     // 对外围服务使用惰性替身，只执行实际 IPC 注册与权限逻辑。
     vm.runInNewContext(compiled, {
       exports,
       require: (specifier: string) => {
         imported.push(specifier)
-        if (specifier.includes('windowsContextMenu'))
-          return { registerWindowsContextMenuIPC: registerContextMenus }
+        if (specifier === './mcpDatabaseSettings') return { registerMcpDatabaseSettings }
+        if (specifier === '../../core/agentQuota/agentQuota') return { manageAgentQuota }
         if (specifier === 'electron') return { ipcMain: ipc }
         if (specifier.includes('localEdition')) return { unavailableOfficialCapability }
-        if (specifier.includes('floatingBallManager'))
-          return { default: { setSettingsAuthorizer: vi.fn() } }
+        if (specifier.includes('updateSource')) return { GITHUB_RELEASES_PRIVATE: true }
         if (specifier === '../updater') return { default: selfUpdater }
         return { default: {} }
       }
     })
     const manager = {
-      getPluginInfoByWebContents: (sender: { trusted: boolean }) => ({
-        canUseInternalApi: sender.trusted
+      getPluginInfoByWebContents: (sender: { trusted: boolean; name?: string }) => ({
+        canUseInternalApi: sender.trusted,
+        name: sender.name
       })
     }
     new exports.InternalPluginAPI().init({}, manager)
-    expect(registerContextMenus).toHaveBeenCalledWith(manager)
+    // 额度会话只能由设置页顶层读取或操作。
+    const quota = handler('handle', 'internal:agent-quota')
+    const setting = { name: 'setting', trusted: true, mainFrame: {} }
+    const authorizeDb = registerMcpDatabaseSettings.mock.calls[0][1]
+    expect(() => authorizeDb({ sender: setting, senderFrame: {} })).toThrow('internal:mcp-db')
+    expect(() =>
+      authorizeDb({
+        sender: { ...setting, name: 'system' },
+        senderFrame: setting.mainFrame
+      })
+    ).toThrow('internal:mcp-db')
+    expect(() =>
+      authorizeDb({
+        sender: { ...setting, trusted: false },
+        senderFrame: setting.mainFrame
+      })
+    ).toThrow('internal:mcp-db')
+    expect(() => authorizeDb({ sender: setting, senderFrame: setting.mainFrame })).not.toThrow()
+    expect(() => quota({ sender: setting, senderFrame: {} }, 'qoder', 'inspect')).toThrow(
+      'agent-quota'
+    )
+    expect(() =>
+      quota(
+        { sender: { ...setting, name: 'system' }, senderFrame: setting.mainFrame },
+        'qoder',
+        'inspect'
+      )
+    ).toThrow('agent-quota')
+    expect(manageAgentQuota).not.toHaveBeenCalled()
+    await expect(
+      quota({ sender: setting, senderFrame: setting.mainFrame }, 'qoder', 'inspect')
+    ).resolves.toEqual({ status: 'idle', reading: null })
+    expect(manageAgentQuota).toHaveBeenCalledWith('qoder', 'inspect')
     const channels = [
       'notification-summary',
       'notification-list',
@@ -249,19 +341,11 @@ describe('local capability compatibility boundary', () => {
       )
     ).toEqual({
       success: true,
-      enabled: true
+      enabled: false
     })
+    expect(selfUpdater.setAutoCheck).toHaveBeenCalledWith(false)
     expect(ipc.fetch).not.toHaveBeenCalled()
-    // 只有已授权的主动检查可请求固定上游接口，返回值不包含官方安装包信息。
-    ipc.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        tag_name: 'v3.3.0',
-        html_url: 'https://github.com/ZToolsCenter/ZTools/releases/tag/v3.3.0',
-        draft: false,
-        prerelease: false
-      })
-    })
+    // 授权后的主程序更新操作交给 CAI 更新器。
     expect(
       await handler('handle', 'internal:updater-check-update')({ sender: { trusted: true } })
     ).toMatchObject({
@@ -278,10 +362,10 @@ describe('local capability compatibility boundary', () => {
     )
   })
 
-  // 全图需要逐文件编译以过滤类型导入，Windows 实测约 6–8 秒；只为该扫描设置独立上限。
+  // 全图逐文件编译以过滤类型导入，Windows 并行构建验收实测约 30 秒。
   it('cannot instantiate heartbeat, sync, user/payment or original updater modules from startup imports', () => {
     const reachable = reachableModules('src/main/index.ts')
-    for (const forbidden of [
+    for (const deletedLegacyFile of [
       'src/main/core/activity/heartbeatService.ts',
       'src/main/core/sync/syncClient.ts',
       'src/main/api/renderer/sync.ts',
@@ -289,6 +373,12 @@ describe('local capability compatibility boundary', () => {
       'src/main/api/plugin/user.ts',
       'src/main/api/plugin/payment.ts',
       'src/main/api/serverUpdateCatalog.ts',
+      'src/main/core/officialAIService.ts',
+      'src/main/core/account/officialAccountService.ts',
+      'src/main/core/account/userProfileStore.ts'
+    ])
+      expect(fs.existsSync(path.resolve(deletedLegacyFile)), deletedLegacyFile).toBe(false)
+    for (const forbidden of [
       'src/main/core/firstRunStorageImport.ts',
       'src/main/core/storage/legacyImportService.ts'
     ])
@@ -298,5 +388,6 @@ describe('local capability compatibility boundary', () => {
     // 本机 HTTP/MCP 继续沿用现有启停配置，不在本地版启动修改中移除。
     expect(reachable.has(path.resolve('src/main/core/httpServer.ts'))).toBe(true)
     expect(reachable.has(path.resolve('src/main/core/mcpServer.ts'))).toBe(true)
-  }, 20_000)
+    expect(reachable.has(path.resolve('src/main/api/plugin/mcpDatabaseSettings.ts'))).toBe(true)
+  }, 60_000)
 })

@@ -80,6 +80,17 @@ const homeRoutes: MenuRouterItemType[] = [
     }
   },
   {
+    path: '/agentUpdates',
+    name: 'AgentUpdates',
+    component: () => import('@/views/AgentUpdatesSetting/AgentUpdatesSetting.vue'),
+    meta: { menu: { label: 'AI 应用', icon: 'i-z-brain' } }
+  },
+  {
+    path: '/agentQuota',
+    name: 'AgentQuota',
+    redirect: '/agentUpdates'
+  },
+  {
     path: '/mcpService',
     name: 'McpService',
     component: () => import('@/views/McpServiceSetting/McpServiceSetting.vue'),
@@ -87,6 +98,17 @@ const homeRoutes: MenuRouterItemType[] = [
       menu: {
         label: 'MCP 服务',
         icon: 'i-z-mcp'
+      }
+    }
+  },
+  {
+    path: '/hybridFlows',
+    name: 'HybridFlows',
+    component: () => import('@/views/HybridFlowsSetting/HybridFlowsSetting.vue'),
+    meta: {
+      menu: {
+        label: '混合处理流',
+        icon: 'i-z-brain'
       }
     }
   },

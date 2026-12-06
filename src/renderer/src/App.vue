@@ -316,7 +316,7 @@ function launchTabTarget(target: string, text: string): void {
 
   if (!matchedCommand) {
     console.warn('[Tab Target] 未找到目标指令:', target)
-    new Notification('CAI.Tools', {
+    new Notification('CAI', {
       body: `未找到 Tab 键目标指令「${target}」，请检查设置中的指令名称是否正确`
     })
     return
@@ -818,12 +818,6 @@ onMounted(async () => {
     windowStore.updateSpaceOpenCommand(enabled)
   })
 
-  // 监听悬浮球双击目标指令更新事件
-  window.ztools.onUpdateFloatingBallDoubleClickCommand?.((command: string) => {
-    console.log('更新悬浮球双击目标指令:', command)
-    windowStore.updateFloatingBallDoubleClickCommand(command)
-  })
-
   // 监听搜索框模式更新事件
   window.ztools.onUpdateSearchMode((mode: string) => {
     windowStore.updateSearchMode(mode as 'aggregate' | 'list')
@@ -905,33 +899,6 @@ onMounted(async () => {
     }
 
     window.ztools.launch(launchOptions)
-  })
-
-  // 监听悬浮球文件拖放事件
-  window.ztools.onFloatingBallFiles((files) => {
-    console.log('收到悬浮球文件拖放:', files)
-    // 切换到搜索视图
-    currentView.value = ViewMode.Search
-    // 设置粘贴文件数据（效果等同于复制文件后粘贴）
-    pastedFilesData.value = files
-    // 聚焦搜索框
-    nextTick(() => {
-      searchBoxRef.value?.focus()
-    })
-    updateWindowHeight()
-  })
-
-  // 监听悬浮球双击事件
-  window.ztools.onFloatingBallDoubleClickCommand?.((command: string) => {
-    console.log('收到悬浮球双击事件，目标指令:', command)
-    if (!command) return
-
-    // 切换到搜索视图
-    currentView.value = ViewMode.Search
-    // 直接启动目标指令（不填充搜索框）
-    nextTick(() => {
-      launchTabTarget(command, '')
-    })
   })
 
   // 监听插件重定向搜索事件

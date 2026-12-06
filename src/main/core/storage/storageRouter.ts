@@ -85,6 +85,19 @@ export class StorageRouter extends EventEmitter {
     return mergeDocs(this.getDeviceDb().allDocs(key), this.getAccountDb().allDocs(key))
   }
 
+  /**
+   * 按原有存储归属扫描前缀，读取失败时保留错误。
+   * @param prefix 文档前缀。
+   * @returns 对应存储中的文档。
+   * @throws 任一对应数据库的读取不完整。
+   */
+  scanDocs(prefix: string): DbDoc[] {
+    const scope = getStorageScopeForKey(prefix)
+    if (scope === 'device') return this.getDeviceDb().scanDocs(prefix)
+    if (scope === 'account') return this.getAccountDb().scanDocs(prefix)
+    return mergeDocs(this.getDeviceDb().scanDocs(prefix), this.getAccountDb().scanDocs(prefix))
+  }
+
   postAttachment(id: string, attachment: Buffer | Uint8Array, type: string): DbResult {
     return this.getAccountDb().postAttachment(id, attachment, type)
   }

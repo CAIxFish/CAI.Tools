@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
+  writeToClipboard: vi.fn(),
   writeContent: vi.fn(),
   hideWindow: vi.fn(),
   getPreviousActiveWindow: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('../../src/main/core/native', () => ({
 
 vi.mock('../../src/main/managers/clipboardManager', () => ({
   default: {
+    writeToClipboard: mocks.writeToClipboard,
     writeContent: mocks.writeContent,
     activateApp: mocks.activateApp
   }
@@ -66,6 +68,14 @@ describe('clipboard write-content IPC', () => {
 
     mocks.writeContent.mockReturnValue(true)
     await expect(handler({}, data, false)).resolves.toEqual({ success: true })
+    expect(mocks.simulatePaste).not.toHaveBeenCalled()
+  })
+
+  it('does not paste old clipboard content after a history write fails', async () => {
+    mocks.writeToClipboard.mockResolvedValue(false)
+    const handler = mocks.handlers.get('clipboard:write')!
+
+    await expect(handler({}, 'unavailable', true)).resolves.toEqual({ success: false })
     expect(mocks.simulatePaste).not.toHaveBeenCalled()
   })
 })

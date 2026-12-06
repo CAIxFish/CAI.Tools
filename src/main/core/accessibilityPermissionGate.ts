@@ -2,6 +2,7 @@ import { is } from '@electron-toolkit/utils'
 import { execFile } from 'child_process'
 import { app, BrowserWindow, ipcMain, screen, shell, systemPreferences } from 'electron'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
+import { isDevelopmentRuntime } from './runtimeMode'
 
 const APP_BUNDLE_ID = 'top.z-tools'
 let permissionWindow: BrowserWindow | null = null
@@ -127,7 +128,7 @@ function showAccessibilityPermissionWindow(): Promise<void> {
     const handleReset = (event: Electron.IpcMainEvent): void => {
       if (!isPermissionWindowSender(event) || resettingPermission) return
 
-      if (!app.isPackaged) {
+      if (isDevelopmentRuntime()) {
         window.webContents.send('accessibility-permission:reset-result', {
           success: false,
           error: '开发模式下不执行权限重置，请使用打包版本测试'
@@ -146,7 +147,7 @@ function showAccessibilityPermissionWindow(): Promise<void> {
             if (!window.isDestroyed()) {
               window.webContents.send('accessibility-permission:reset-result', {
                 success: false,
-                error: '权限重置失败，请在系统设置中手动删除 ZTools'
+                error: '权限重置失败，请在系统设置中手动删除 CAI'
               })
             }
             return

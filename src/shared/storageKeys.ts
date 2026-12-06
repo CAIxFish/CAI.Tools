@@ -1,8 +1,6 @@
 export const HOST_STORAGE_KEYS = {
   settingsGeneral: 'settings-general',
-  desktopPetRunner: 'desktop-pet-runner',
-  desktopPetRunnerPosition: 'desktop-pet-runner-position',
-  desktopPetCompanion: 'desktop-pet-companion',
+  /** 旧“小屁豚”AI 反应偏好；只供迁移归档，运行时不读取。 */
   plugins: 'plugins',
   disabledPlugins: 'disabled-plugins',
   pluginOrder: 'plugin-order',
@@ -26,7 +24,17 @@ export const HOST_STORAGE_KEYS = {
   enabledMainPushPlugin: 'enabled-main-push-plugin',
   detachedWindowSizes: 'detached-window-sizes',
   devPluginRegistry: 'dev-plugin-registry',
-  mcpDisabledPlugins: 'settings-mcp-disabled-plugins'
+  mcpDisabledPlugins: 'settings-mcp-disabled-plugins',
+  mcpServerSettings: 'settings-mcp-server',
+  mcpClients: 'mcp-clients',
+  mcpDataGuard: 'mcp-data-guard',
+  mcpAuditLog: 'mcp-audit-log',
+  mcpDbSources: 'mcp-db-sources',
+  mcpDbCredentials: 'mcp-db-credentials',
+  mcpDbRecentBlocks: 'mcp-db-recent-blocks',
+  hybridFlows: 'hybrid-flows',
+  passwordVaultConfig: 'password-vault-config',
+  passwordVaultItems: 'password-vault-items'
 } as const
 
 export const LEGACY_CAMEL_CASE_STORAGE_KEYS = {

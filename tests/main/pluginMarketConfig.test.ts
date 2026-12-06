@@ -3,15 +3,7 @@ import { EventEmitter } from 'node:events'
 
 const mocks = vi.hoisted(() => ({
   http: vi.fn(),
-  netRequest: vi.fn(),
-  loadSession: vi.fn(),
-  refreshTokens: vi.fn(),
-  saveSession: vi.fn()
-}))
-vi.mock('../../src/main/core/account/officialAccountService', () => ({
-  loadOfficialAccountSession: mocks.loadSession,
-  refreshOfficialAccountTokens: mocks.refreshTokens,
-  saveOfficialAccountSession: mocks.saveSession
+  netRequest: vi.fn()
 }))
 vi.mock('../../src/main/utils/httpRequest.js', () => ({ httpRequest: mocks.http }))
 vi.mock('electron', () => ({ net: { request: mocks.netRequest }, session: { defaultSession: {} } }))
@@ -27,8 +19,6 @@ import {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  mocks.loadSession.mockResolvedValue({ token: 'official-token', refreshToken: 'refresh-token' })
-  mocks.refreshTokens.mockResolvedValue({ status: 'failed' })
   mocks.http.mockResolvedValue({ status: 200, data: { items: [] } })
 })
 afterEach(() => vi.useRealTimers())
@@ -44,11 +34,9 @@ describe('anonymous local plugin market', () => {
     }
     await requestPluginMarket('/plugins', { headers })
     expect(mocks.http).toHaveBeenCalledTimes(1)
-    expect(mocks.http.mock.calls[0][0]).toBe(`${getPluginMarketApiBase()}/plugins`)
+    expect(mocks.http.mock.calls[0][0]).toBe('https://z-tools.top/api/market/plugins')
     expect(mocks.http.mock.calls[0][1].headers).toEqual({ Accept: 'application/json' })
     expect(headers.Authorization).toBe('Bearer one')
-    expect(mocks.loadSession).not.toHaveBeenCalled()
-    expect(mocks.refreshTokens).not.toHaveBeenCalled()
   })
   it('keeps an explicit external endpoint and its downloadUrl intact', async () => {
     const data = { downloadUrl: 'https://cdn.example/demo.zpx' }
@@ -63,7 +51,6 @@ describe('anonymous local plugin market', () => {
       requestPluginMarket('/plugins/comments', { method: 'POST' }, PluginMarketAuthMode.REQUIRED)
     ).rejects.toThrow('此操作需要官方账号，本地版不提供')
     expect(mocks.http).not.toHaveBeenCalled()
-    expect(mocks.loadSession).not.toHaveBeenCalled()
   })
   it.each([401, 403, 429])(
     'exits on HTTP %s without login retry or token refresh',
@@ -79,19 +66,16 @@ describe('anonymous local plugin market', () => {
       expect(result.message).toContain(String(status))
       expect(result).not.toBeInstanceOf(PluginMarketAuthRequiredError)
       expect(mocks.http).toHaveBeenCalledTimes(1)
-      expect(mocks.loadSession).not.toHaveBeenCalled()
-      expect(mocks.refreshTokens).not.toHaveBeenCalled()
     }
   )
   it('returns no authentication headers and refuses to save official tokens', async () => {
+    expect(getPluginMarketApiBase()).toBe('https://z-tools.top/api/market')
     await expect(getPluginMarketAuthHeaders()).resolves.toEqual({})
     await expect(
       savePluginMarketTokens({ token: 'token', username: 'user' })
     ).rejects.toMatchObject({
       code: 'OFFICIAL_CAPABILITY_UNAVAILABLE'
     })
-    expect(mocks.loadSession).not.toHaveBeenCalled()
-    expect(mocks.saveSession).not.toHaveBeenCalled()
   })
   it.each([undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
     'uses a finite 15 second default for timeout %s',
@@ -114,7 +98,12 @@ describe('anonymous local plugin market', () => {
  * 建立不会自行完成的 Electron 请求替身，供真实 HTTP 包装函数驱动事件和取消。
  * @returns 可控制完成、失败及中止的请求。
  */
-function pendingRequest() {
+function pendingRequest(): EventEmitter & {
+  setHeader: ReturnType<typeof vi.fn>
+  write: ReturnType<typeof vi.fn>
+  end: ReturnType<typeof vi.fn>
+  abort: ReturnType<typeof vi.fn>
+} {
   const request = Object.assign(new EventEmitter(), {
     setHeader: vi.fn(),
     write: vi.fn(),
@@ -158,7 +147,6 @@ describe('market timeout through the actual httpRequest implementation', () => {
     expect(request.abort).toHaveBeenCalledTimes(1)
     expect(await result).toMatchObject({ code: 'ETIMEDOUT' })
     expect(mocks.netRequest).toHaveBeenCalledTimes(1)
-    expect(mocks.refreshTokens).not.toHaveBeenCalled()
     expect(vi.getTimerCount()).toBe(0)
   })
   it.each(['success', 'status-error', 'request-error', 'response-error', 'abort'])(

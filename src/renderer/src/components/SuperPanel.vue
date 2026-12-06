@@ -198,6 +198,92 @@
         <span class="translation-text">{{ translationText }}</span>
       </div>
 
+      <!-- 混合处理流与多 Agent 派发工具条（仅文本模式展示） -->
+      <div
+        v-if="currentClipboardContent?.type === 'text' && currentClipboardContent.text"
+        class="hybrid-dispatch-section"
+      >
+        <div class="hybrid-action-bar">
+          <button
+            v-for="preset in hybridPresets.slice(0, 3)"
+            :key="preset.id"
+            type="button"
+            class="hybrid-pill"
+            :class="{ active: activeHybridPresetId === preset.id && hybridRunning }"
+            :disabled="hybridRunning"
+            :title="preset.description"
+            @click="runHybridFlowPreset(preset)"
+          >
+            {{ preset.name }}
+          </button>
+          <button
+            type="button"
+            class="hybrid-pill hybrid-pill-dispatch"
+            :class="{ active: showDispatchMenu }"
+            :disabled="dispatching"
+            title="脱敏当前文本并按额度推荐派发到本机 AI Agent"
+            @click="toggleDispatchMenu"
+          >
+            派发 Agent ▾
+          </button>
+        </div>
+
+        <!-- 多 Agent 派发目标列表 -->
+        <div v-if="showDispatchMenu" class="dispatch-dropdown">
+          <div v-if="dispatchTargets.length === 0" class="dispatch-empty">
+            正在检查本机 Agent 状态...
+          </div>
+          <button
+            v-for="target in dispatchTargets"
+            :key="target.id"
+            type="button"
+            class="dispatch-option"
+            :disabled="dispatching"
+            @click="dispatchToAgent(target)"
+          >
+            <span class="dispatch-option-main">
+              <span class="dispatch-option-name">{{ target.name }}</span>
+              <span v-if="target.recommended" class="dispatch-badge-rec">推荐</span>
+              <span v-else-if="!target.installed" class="dispatch-badge-muted">未安装</span>
+            </span>
+            <span class="dispatch-option-quota">{{ target.quotaSummary }}</span>
+          </button>
+        </div>
+
+        <!-- 混合处理流内联执行结果卡片 -->
+        <div v-if="hybridRunning || hybridError || hybridResult" class="hybrid-result-card">
+          <div class="hybrid-result-header">
+            <span class="hybrid-result-title">
+              {{ hybridRunning ? '正在执行混合处理流...' : hybridResultTitle || '处理结果' }}
+            </span>
+            <span v-if="hybridResult?.redactedAny" class="hybrid-badge-redacted">已本地脱敏</span>
+            <span v-if="hybridResult" class="hybrid-result-meta">
+              {{ hybridResult.totalDurationMs }}ms
+            </span>
+            <div class="hybrid-result-actions">
+              <button
+                v-if="hybridResult"
+                type="button"
+                class="hybrid-mini-btn"
+                @click="copyHybridOutput"
+              >
+                {{ hybridCopied ? '已复制' : '复制' }}
+              </button>
+              <button
+                type="button"
+                class="hybrid-mini-btn"
+                title="关闭结果"
+                @click="clearHybridResult"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+          <div v-if="hybridError" class="hybrid-result-error">{{ hybridError }}</div>
+          <pre v-else-if="hybridResult" class="hybrid-result-body">{{ hybridResult.output }}</pre>
+        </div>
+      </div>
+
       <!-- 搜索结果列表 -->
       <div class="search-list">
         <div
@@ -414,6 +500,11 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import type {
+  AgentDispatchTarget,
+  HybridFlowPreset,
+  HybridFlowRunResult
+} from '@shared/hybridFlow/hybridFlowTypes'
 import { useSuperPanelDrag } from '../composables/useSuperPanelDrag'
 import defaultAvatar from '../assets/image/default.png'
 
@@ -507,6 +598,153 @@ const currentClipboardContent = ref<ClipboardContent | null>(null)
 // 翻译结果
 const translationText = ref('')
 const pendingTranslation = ref<{ text: string; sourceText?: string } | null>(null)
+// 混合处理流与多 Agent 派发状态
+const hybridPresets = ref<HybridFlowPreset[]>([])
+const hybridRunning = ref(false)
+const activeHybridPresetId = ref('')
+const hybridResultTitle = ref('')
+const hybridResult = ref<HybridFlowRunResult | null>(null)
+const hybridError = ref('')
+const hybridCopied = ref(false)
+const dispatchTargets = ref<AgentDispatchTarget[]>([])
+const showDispatchMenu = ref(false)
+const dispatching = ref(false)
+let hybridCopyResetTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * 清空当前混合处理流的内联执行结果与错误状态。
+ * @returns 无返回值。
+ */
+function clearHybridResult(): void {
+  hybridResult.value = null
+  hybridError.value = ''
+  hybridResultTitle.value = ''
+  hybridCopied.value = false
+  if (hybridCopyResetTimer) {
+    clearTimeout(hybridCopyResetTimer)
+    hybridCopyResetTimer = null
+  }
+}
+
+/**
+ * 切换超级面板视图或剪贴板数据时重置混合处理流与 Agent 派发菜单状态。
+ * @returns 无返回值。
+ */
+function resetHybridAndDispatchState(): void {
+  clearHybridResult()
+  showDispatchMenu.value = false
+  activeHybridPresetId.value = ''
+}
+
+/**
+ * 并行拉取混合处理流预设与结合本机额度排序的 Agent 派发候选列表。
+ * @returns 加载完成后结束的 Promise。
+ */
+async function loadHybridAndDispatchOptions(): Promise<void> {
+  // 预设与 Agent 候选彼此独立，并行请求并各自降级兜底，不阻塞搜索结果渲染。
+  const [flowsRes, targetsRes] = await Promise.all([
+    window.ztools.superPanelHybridFlowsList?.().catch(() => null),
+    window.ztools.superPanelAgentDispatchTargets?.().catch(() => null)
+  ])
+  if (flowsRes?.success && Array.isArray(flowsRes.data)) {
+    hybridPresets.value = flowsRes.data
+  }
+  if (targetsRes?.success && Array.isArray(targetsRes.data)) {
+    dispatchTargets.value = targetsRes.data
+  }
+}
+
+/**
+ * 使用当前剪贴板文本执行指定的混合处理流预设，并在面板内联展示结果。
+ * @param preset 要执行的混合处理流预设。
+ * @returns 执行完成后结束的 Promise。
+ */
+async function runHybridFlowPreset(preset: HybridFlowPreset): Promise<void> {
+  const sourceText = currentClipboardContent.value?.text
+  if (!sourceText || hybridRunning.value) return
+
+  showDispatchMenu.value = false
+  clearHybridResult()
+  hybridRunning.value = true
+  activeHybridPresetId.value = preset.id
+  hybridResultTitle.value = preset.name
+
+  try {
+    const res = await window.ztools.superPanelHybridFlowRun({
+      text: sourceText,
+      presetId: preset.id
+    })
+    if (res?.success && res.data) {
+      hybridResult.value = res.data
+    } else {
+      hybridError.value = res?.error || '混合处理流执行失败'
+    }
+  } catch (error) {
+    hybridError.value = error instanceof Error ? error.message : '混合处理流执行失败'
+  } finally {
+    hybridRunning.value = false
+  }
+}
+
+/**
+ * 将混合处理流输出显式复制到系统剪贴板，并展示短暂的已复制反馈。
+ * @returns 复制完成后结束的 Promise。
+ */
+async function copyHybridOutput(): Promise<void> {
+  const output = hybridResult.value?.output
+  if (!output) return
+
+  try {
+    await window.ztools.copyToClipboard(output)
+  } catch {
+    await navigator.clipboard?.writeText(output).catch(() => {})
+  }
+
+  hybridCopied.value = true
+  if (hybridCopyResetTimer) clearTimeout(hybridCopyResetTimer)
+  hybridCopyResetTimer = setTimeout(() => {
+    hybridCopied.value = false
+    hybridCopyResetTimer = null
+  }, 1500)
+}
+
+/**
+ * 切换多 Agent 派发下拉列表；首次展开时自动补拉最新候选。
+ * @returns 切换完成后结束的 Promise。
+ */
+async function toggleDispatchMenu(): Promise<void> {
+  showDispatchMenu.value = !showDispatchMenu.value
+  if (showDispatchMenu.value && dispatchTargets.value.length === 0) {
+    await loadHybridAndDispatchOptions()
+  }
+}
+
+/**
+ * 将当前文本经本地敏感脱敏后打包写入剪贴板，并一键唤醒所选 AI Agent 客户端。
+ * @param target 目标 Agent 候选信息。
+ * @returns 派发完成后结束的 Promise。
+ */
+async function dispatchToAgent(target: AgentDispatchTarget): Promise<void> {
+  const sourceText = currentClipboardContent.value?.text
+  if (!sourceText || dispatching.value) return
+
+  dispatching.value = true
+  try {
+    const res = await window.ztools.superPanelAgentDispatch({
+      targetId: target.id,
+      text: sourceText,
+      redactSecrets: true
+    })
+    showDispatchMenu.value = false
+    if (!res?.success) {
+      hybridError.value = res?.error || res?.data?.message || `派发到 ${target.name} 失败`
+    }
+  } catch (error) {
+    hybridError.value = error instanceof Error ? error.message : `派发到 ${target.name} 失败`
+  } finally {
+    dispatching.value = false
+  }
+}
 // 头像（默认使用内置头像）
 const avatar = ref(defaultAvatar)
 const acrylicLightOpacity = ref(78)
@@ -1420,6 +1658,7 @@ onMounted(() => {
       selectedIndex.value = 0
       currentClipboardContent.value = null
       syncTranslationForClipboardContent(null)
+      resetHybridAndDispatchState()
       scrollToTop()
     } else if (data.type === 'search') {
       mode.value = 'search'
@@ -1428,6 +1667,10 @@ onMounted(() => {
       // 保存搜索结果携带的剪贴板内容
       currentClipboardContent.value = data.clipboardContent || null
       syncTranslationForClipboardContent(currentClipboardContent.value)
+      resetHybridAndDispatchState()
+      if (currentClipboardContent.value?.type === 'text' && currentClipboardContent.value.text) {
+        void loadHybridAndDispatchOptions()
+      }
       scrollToTop()
     }
   })
@@ -2263,5 +2506,203 @@ onUnmounted(() => {
   50% {
     opacity: 0.15;
   }
+}
+
+/* ========== 混合处理流与多 Agent 派发条 ========== */
+.hybrid-dispatch-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px 4px;
+  border-bottom: 1px solid var(--border-color, rgba(128, 128, 128, 0.16));
+}
+
+.hybrid-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.hybrid-pill {
+  font-size: 11px;
+  line-height: 1.2;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.22));
+  background: var(--control-bg, rgba(128, 128, 128, 0.08));
+  color: var(--text-color);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+  white-space: nowrap;
+}
+
+.hybrid-pill:hover:not(:disabled) {
+  background: var(--hover-bg, rgba(128, 128, 128, 0.16));
+  border-color: var(--primary-color, #059669);
+}
+
+.hybrid-pill.active {
+  border-color: var(--primary-color, #059669);
+  color: var(--primary-color, #059669);
+}
+
+.hybrid-pill:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.hybrid-pill-dispatch {
+  margin-left: auto;
+  font-weight: 500;
+}
+
+.dispatch-dropdown {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--control-bg, rgba(128, 128, 128, 0.08));
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.2));
+}
+
+.dispatch-empty {
+  font-size: 11px;
+  color: var(--text-secondary, #888);
+  padding: 6px 8px;
+}
+
+.dispatch-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-color);
+  cursor: pointer;
+  font-size: 11.5px;
+}
+
+.dispatch-option:hover:not(:disabled) {
+  background: var(--hover-bg, rgba(128, 128, 128, 0.16));
+}
+
+.dispatch-option-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.dispatch-option-name {
+  font-weight: 500;
+}
+
+.dispatch-badge-rec {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary-color, #059669) 18%, transparent);
+  color: var(--primary-color, #059669);
+}
+
+.dispatch-badge-muted {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.15);
+  color: var(--text-secondary, #888);
+}
+
+.dispatch-option-quota {
+  font-size: 10.5px;
+  color: var(--text-secondary, #888);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+
+.hybrid-result-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: var(--control-bg, rgba(128, 128, 128, 0.08));
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.2));
+}
+
+.hybrid-result-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.hybrid-result-title {
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.hybrid-badge-redacted {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary-color, #059669) 18%, transparent);
+  color: var(--primary-color, #059669);
+}
+
+.hybrid-result-meta {
+  font-size: 10px;
+  color: var(--text-secondary, #888);
+}
+
+.hybrid-result-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hybrid-mini-btn {
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.24));
+  background: transparent;
+  color: var(--text-color);
+  cursor: pointer;
+}
+
+.hybrid-mini-btn:hover {
+  background: var(--hover-bg, rgba(128, 128, 128, 0.16));
+}
+
+.hybrid-result-error {
+  font-size: 11.5px;
+  color: #ef4444;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.hybrid-result-body {
+  margin: 0;
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-color);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 130px;
+  overflow-y: auto;
 }
 </style>

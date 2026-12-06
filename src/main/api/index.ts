@@ -13,7 +13,6 @@ import pluginsAPI from './renderer/plugins'
 import settingsAPI from './renderer/settings'
 import storageAPI from './renderer/storage'
 import { registerLocalCapabilities } from './renderer/localCapabilities'
-import localUpdater from './localUpdater'
 import updater from './updater'
 import systemAPI from './renderer/system'
 import { systemSettingsAPI } from './renderer/systemSettings'
@@ -53,6 +52,8 @@ import {
 import zbrowserAPI from './plugin/zbrowser'
 import pluginFFmpegAPI from './plugin/ffmpeg'
 
+import { registerClipboardHistoryIPC } from '../core/clipboardHistory/ipc'
+import { cleanupPasswordVault, registerPasswordVaultIPC } from '../core/passwordVault/ipc'
 import httpServer from '../core/httpServer'
 import mcpServer from '../core/mcpServer'
 import providerManager from '../core/provider/providerManager'
@@ -60,6 +61,7 @@ import { startProviderBridgeHost } from '../core/provider/providerBridgeHost'
 import { runStartupDataMigrations } from '../core/startupDataMigrations'
 import superPanelManager from '../core/superPanelManager'
 import translationManager from '../core/translationManager'
+import { cleanupVoiceProviders, registerVoiceProviders } from '../core/voice/voiceProviderRegistry'
 
 /**
  * 快捷键触发时携带的文件输入
@@ -106,6 +108,8 @@ class APIManager {
     // 启动时统一迁移mac图标历史遗留数据
     runStartupDataMigrations()
     clipboardAPI.init()
+    registerClipboardHistoryIPC(pluginManager)
+    registerPasswordVaultIPC(pluginManager)
     setupImageAnalysisAPI()
 
     // 初始化主程序API
@@ -119,10 +123,7 @@ class APIManager {
     storageAPI.init()
     systemAPI.init(mainWindow)
     systemSettingsAPI.init()
-    // 仅注册旧账号/同步入口的明确失败响应，不创建同步客户端。
     registerLocalCapabilities()
-    // 上游提醒与自有 GitHub 更新分别注册，更新器不加载官方服务目录。
-    localUpdater.init(mainWindow)
     updater.init(mainWindow)
     localShortcutsAPI.init(mainWindow)
     localShortcutsAPI.setCommandsCacheInvalidator(() => appsAPI.invalidateCommandsCache(false))
@@ -173,7 +174,8 @@ class APIManager {
     httpServer.init().catch((error) => {
       console.error('[API] HTTP 服务初始化失败:', error)
     })
-    // 初始化 MCP 服务
+    // 初始化 MCP 服务，并共享统一插件启动链路。
+    mcpServer.setPluginLauncher((options) => this.launchPlugin(options))
     mcpServer.init().catch((error) => {
       console.error('[API] MCP 服务初始化失败:', error)
     })
@@ -198,6 +200,9 @@ class APIManager {
         return { text: result || '', detectedFrom: from }
       }
     })
+
+    // 注册全部内置语音（TTS / STT）提供商并异步探测本地神经语音模型状态。
+    registerVoiceProviders()
 
     // 设置一些特殊的IPC处理器
     this.setupSpecialHandlers()
@@ -253,9 +258,12 @@ class APIManager {
 
   /**
    * 清理 API 管理器持有的运行时资源。
+   * @returns 无返回值。
    */
   public cleanup(): void {
     settingsAPI.cleanup()
+    cleanupVoiceProviders()
+    cleanupPasswordVault()
   }
 
   /**
@@ -606,7 +614,7 @@ class APIManager {
           const msg = `[API] 未找到插件: ${pluginDescription}`
           console.error(msg)
           if (Notification.isSupported()) {
-            new Notification({ title: 'CAI.Tools', body: msg }).show()
+            new Notification({ title: 'CAI', body: msg }).show()
           }
           return
         }
@@ -616,7 +624,7 @@ class APIManager {
           const msg = `[API] 未找到命令: ${pluginDescription}/${cmdName}`
           console.error(msg)
           if (Notification.isSupported()) {
-            new Notification({ title: 'CAI.Tools', body: msg }).show()
+            new Notification({ title: 'CAI', body: msg }).show()
           }
           return
         }
@@ -654,7 +662,7 @@ class APIManager {
           const msg = `[API] 未找到命令: ${cmdName}`
           console.error(msg)
           if (Notification.isSupported()) {
-            new Notification({ title: 'CAI.Tools', body: msg }).show()
+            new Notification({ title: 'CAI', body: msg }).show()
           }
           return
         }
@@ -667,7 +675,7 @@ class APIManager {
           const msg = `[API] 多个指令匹配「${cmdName}」: ${matchNames.join('、')}，请使用「插件名称/${cmdName}」格式精确指定`
           console.warn(msg)
           if (Notification.isSupported()) {
-            new Notification({ title: 'CAI.Tools', body: msg }).show()
+            new Notification({ title: 'CAI', body: msg }).show()
           }
           return
         }

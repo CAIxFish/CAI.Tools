@@ -6,6 +6,7 @@ import {
   EXPECTED_ELECTRON_VERSION,
   LOCAL_RUNTIME_REBUILD_INSTRUCTIONS
 } from './runtimeCompatibility'
+import { isDevelopmentRuntime } from './core/runtimeMode'
 
 app.setName(LOCAL_PRODUCT_NAME)
 if (process.platform === 'win32') app.setAppUserModelId(LOCAL_APP_ID)
@@ -13,7 +14,7 @@ if (process.platform === 'win32') app.setAppUserModelId(LOCAL_APP_ID)
 const gotTheLock = app.requestSingleInstanceLock()
 const runtimeCompatibility = checkRuntimeCompatibility({
   platform: process.platform,
-  isPackaged: app.isPackaged,
+  isPackaged: !isDevelopmentRuntime(),
   runtimeElectronVersion: process.versions.electron
 })
 
@@ -27,7 +28,7 @@ async function showBlockingRuntimePrompt(): Promise<void> {
     await app.whenReady()
     await dialog.showMessageBox({
       type: 'warning',
-      title: '需要重新构建 CAI.Tools',
+      title: '需要重新构建 CAI',
       message: '当前运行环境与本地版要求不兼容',
       detail: LOCAL_RUNTIME_REBUILD_INSTRUCTIONS,
       buttons: ['退出应用'],

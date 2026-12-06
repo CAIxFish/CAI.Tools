@@ -5,11 +5,14 @@ import {
   encodeUnicode,
   organizeLines,
   joinText,
-  replaceText
+  replaceText,
+  applyLineAction
 } from './transforms.mjs'
 
 import {
   FLOW_TOOLS,
+  QUICK_ACTIONS,
+  DEVELOPMENT_ACTIONS,
   FLOW_FEATURE_PREFIX,
   cloneFlow as clone,
   flowIdentity as identity,
@@ -18,22 +21,49 @@ import {
   duplicateFlowName
 } from './flowModel.mjs'
 import { createFlowStorage } from './flowStorage.mjs'
-import { convertUrl, convertBase64, convertJsonString } from './codecs.mjs'
+import {
+  QUICK_ACTION_LIMIT,
+  rankQuickActions,
+  readQuickActions,
+  updateQuickActions
+} from './quickActions.mjs'
+import {
+  convertUrl,
+  convertBase64,
+  convertJsonString,
+  convertUrlQuery,
+  timestampToUtc
+} from './codecs.mjs'
+import { formatJsonDocument } from './jsonDocument.mjs'
 
 const source = document.querySelector('#source')
 const output = document.querySelector('#output')
 const modal = document.querySelector('#modal')
+const workspaceMenu = document.querySelector('#workspace-menu')
+const toolMenu = document.querySelector('#tool-menu')
+const toolChoices = document.querySelector('#tool-choices')
+const quickActions = document.querySelector('#quick-actions')
 const tools = FLOW_TOOLS
 const storage = createFlowStorage(window.ztools)
 const lastOptions = {}
+const extractExamples = {
+  ticket: { pattern: String.raw`\b[A-Z][A-Z0-9]*-\d+\b`, capture: false },
+  email: { pattern: String.raw`[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}`, capture: false },
+  order: { pattern: String.raw`\border_id=(\d+)\b`, capture: true }
+}
 let persistenceError = ''
 let syncError = ''
 let initialized = false
+let sourceSnapshot = null
+let sourceFromClipboard = false
+let resultText = ''
+let sourceError = ''
 let draftName = ''
 let generation = 0
 let cancelWorker = null
 let toastTimer = null
 let favorites = []
+let quickPreferences = { pinned: [], counts: {} }
 let chain = []
 let selected = 0
 let activeId = null
@@ -94,6 +124,8 @@ function stepName(step) {
     return step.options.mode === 'decode' ? 'Unicode 解码' : 'Unicode 编码'
   if (step.tool === 'join') return step.options.separator === ',' ? '拼接 · 逗号' : '自定义拼接'
   if (step.tool === 'lines') return step.options.unique ? '行整理 · 去重' : '行整理'
+  if (step.tool === 'json-format')
+    return step.options.mode === 'compact' ? 'JSON 压缩' : 'JSON 格式化'
   if (['url', 'base64', 'json'].includes(step.tool))
     return `${tools[step.tool].name} · ${step.options.mode === 'encode' ? '编码' : '解码'}`
   return tools[step.tool].name
@@ -126,23 +158,36 @@ function hideToast() {
  */
 function renderChrome() {
   const preset = activePreset()
-  // 单步工作台只显示选择工具，流程操作在存在多个步骤时出现。
+  // 单步临时转换只需要动作与选项；规则名称、步骤和保存状态按需出现。
   const multipleSteps = chain.length > 1
-  document.querySelector('.chain-section').classList.toggle('single-step', !multipleSteps)
-  document.querySelector('#tool-picker-label').textContent = multipleSteps ? '当前步骤' : '选择工具'
+  const currentTool = chain[selected].tool
+  document.querySelector('.chain-heading').hidden = !multipleSteps && !preset && !draftName
+  document.querySelector('.step-rail').hidden = !multipleSteps
+  document.querySelector('.step-actions').hidden = !multipleSteps
+  document.querySelector('.options-panel').hidden =
+    !multipleSteps &&
+    Object.hasOwn(QUICK_ACTIONS, currentTool) &&
+    !!quickActions.querySelector(`[data-tool="${currentTool}"]`)
+  document.querySelector('#step-count').hidden = !multipleSteps
+  document
+    .querySelector('#quick-actions')
+    .setAttribute('aria-label', multipleSteps ? '当前步骤动作' : '处理动作')
+  for (const button of document.querySelectorAll('[data-action="select-tool"]'))
+    button.setAttribute('aria-pressed', String(button.dataset.tool === currentTool))
   document.querySelector('#intermediate').hidden = !multipleSteps
   let html = ''
   for (const item of favorites)
     html += `<button class="favorite" data-action="preset" data-id="${item.id}" aria-pressed="${item.id === activeId}"><span class="mini-symbol" aria-hidden="true">${item.steps.length > 1 ? '↳' : item.origin === 'sql' ? 'IN' : item.origin === 'lines' ? '≡' : '‚'}</span>${escapeHtml(item.name)}${item.steps.length > 1 ? `<span class="muted">${item.steps.length}</span>` : ''}</button>`
-  document.querySelector('#favorites').innerHTML =
-    html || '<span class="muted">还没有常用项，配置步骤后保存到这里</span>'
+  document.querySelector('#favorites').innerHTML = html
+  document.querySelector('#favorites').hidden = !html
   document.querySelector('#chain-name').textContent =
     preset?.name || draftName || (multipleSteps ? '新处理流' : tools[chain[0].tool].name)
   const dirtyLabel = document.querySelector('#dirty-label')
   dirtyLabel.textContent = !preset && !isDirty() ? '临时使用' : isDirty() ? '未保存修改' : '已保存'
   dirtyLabel.className = isDirty() || !preset ? 'dirty-label' : 'saved-label'
   document.querySelector('#step-count').textContent = `${chain.length} 个步骤`
-  document.querySelector('#save').textContent = preset ? '保存修改' : '保存到常用'
+  document.querySelector('#save').textContent = preset ? '保存修改' : '存为常用'
+  document.querySelector('#save').hidden = !!preset && !isDirty()
   document.querySelector('#save').disabled = !!persistenceError || (!!preset && !isDirty())
   document.querySelector('#save-as').hidden = !preset
   document.querySelector('#save-as').disabled = !!persistenceError
@@ -213,8 +258,9 @@ function segments(key, values, options) {
 function renderOptions() {
   const step = chain[selected]
   const options = step.options
-  document.querySelector('#tool-select').value = step.tool
-  document.querySelector('#tool-hint').textContent = tools[step.tool].hint
+  document.querySelector('#current-tool').textContent = tools[step.tool].name
+  document.querySelector('#current-tool').dataset.tool = step.tool
+  document.querySelector('#tool-hint').textContent = tools[step.tool].hint ?? ''
   let html = ''
   if (step.tool === 'sql')
     html =
@@ -268,7 +314,17 @@ function renderOptions() {
     html =
       textField('search', '查找', options) +
       textField('replacement', '替换为', options) +
-      `<details class="advanced"><summary>高级设置</summary><div class="advanced-fields">${checkbox('regex', '正则表达式', options)}${checkbox('all', '替换全部', options)}${checkbox('ignoreCase', '忽略大小写', options)}${checkbox('multiline', '多行锚点', options)}</div></details>`
+      `<details class="advanced"><summary>高级设置</summary><div class="advanced-fields">${checkbox('regex', '正则表达式', options)}${checkbox('all', '替换全部', options)}${checkbox('ignoreCase', '忽略大小写', options)}${checkbox('multiline', '多行锚点', options)}${checkbox('interpretNewlines', '解释换行符（\\n、\\r）', options)}</div></details>`
+  if (step.tool === 'extract')
+    html =
+      textField('pattern', '正则表达式', options) +
+      checkbox('capture', '只输出第一个捕获组', options) +
+      selectField(
+        'extract-example',
+        '填入示例',
+        { '': '选择示例…', ticket: '工单号', email: '邮箱', order: 'order_id 的值' },
+        {}
+      )
   if (['url', 'base64', 'json'].includes(step.tool))
     html =
       segments(
@@ -278,6 +334,10 @@ function renderOptions() {
           : { decode: '解码 → 文本', encode: '文本 → 编码' },
         options
       ) + (step.tool === 'url' ? checkbox('plusAsSpace', '解码时将 + 作为空格', options) : '')
+  if (step.tool === 'json-format')
+    html = segments('mode', { format: '格式化', compact: '压缩' }, options)
+  if (step.tool === 'timestamp-utc')
+    html = segments('unit', { auto: '自动', seconds: '秒', milliseconds: '毫秒' }, options)
   document.querySelector('#options').innerHTML = html
 }
 
@@ -294,27 +354,28 @@ function refresh(optionsChanged = true) {
 }
 
 /**
- * 执行可终止的正则替换，避免处理界面被表达式阻塞。
+ * 执行可终止的正则操作，避免处理界面被表达式阻塞。
+ * @param {string} tool 正则工具标识。
  * @param {string} text 当前步骤输入。
- * @param {object} options 当前替换配置。
- * @returns {Promise<string>} 替换结果。
+ * @param {object} options 当前步骤配置。
+ * @returns {Promise<{output: string, count?: number}>} 正则处理结果。
  */
-function regexReplace(text, options) {
+function runRegex(tool, text, options) {
   // 将正则工作隔离到可终止线程，并为每一步单独计时。
-  return new Promise(executeReplacement)
+  return new Promise(executeRegex)
   /**
    * 建立一次隔离工作线程及超时清理。
    * @param {Function} resolve 成功回调。
    * @param {Function} reject 失败回调。
    * @returns {void} 无返回值。
    */
-  function executeReplacement(resolve, reject) {
+  function executeRegex(resolve, reject) {
     const worker = new Worker(new URL('./replace-worker.mjs', import.meta.url), { type: 'module' })
     const timer = setTimeout(timeout, 1000)
     cancelWorker = cancel
     worker.onmessage = receive
     worker.onerror = workerFailed
-    worker.postMessage({ text, options })
+    worker.postMessage({ tool, text, options })
     /**
      * 清理本次线程与计时器。
      * @returns {void} 无返回值。
@@ -332,7 +393,7 @@ function regexReplace(text, options) {
     function receive(event) {
       cleanup()
       if (event.data.error) reject(new Error(event.data.error))
-      else resolve(event.data.output)
+      else resolve(event.data.result)
     }
     /**
      * 报告超时并结束当前任务。
@@ -370,6 +431,7 @@ function regexReplace(text, options) {
 async function executeStep(text, step) {
   // 只传递文本结果；统计与警告由预览层单独发布。
   const options = step.options
+  if (Object.hasOwn(QUICK_ACTIONS, step.tool)) return { output: applyLineAction(text, step.tool) }
   if (step.tool === 'sql') {
     const result = buildSqlList(text, options)
     return {
@@ -395,12 +457,33 @@ async function executeStep(text, step) {
   if (step.tool === 'url') return { output: convertUrl(text, options) }
   if (step.tool === 'base64') return { output: convertBase64(text, options) }
   if (step.tool === 'json') return { output: convertJsonString(text, options) }
-  return {
-    output:
-      options.regex && options.search
-        ? await regexReplace(text, options)
-        : replaceText(text, options)
+  if (step.tool === 'json-format') return { output: formatJsonDocument(text, options) }
+  if (step.tool === 'url-query') return { output: convertUrlQuery(text) }
+  if (step.tool === 'timestamp-utc') return { output: timestampToUtc(text, options) }
+  if (step.tool === 'extract') {
+    if (!options.pattern) return { output: '', detail: '请填写正则表达式' }
+    const result = await runRegex('extract', text, options)
+    return {
+      output: result.output,
+      detail: result.count ? `提取 ${result.count} 条` : '提取 0 条 · 未找到匹配'
+    }
   }
+  if (options.regex && options.search) return runRegex('replace', text, options)
+  return { output: replaceText(text, options) }
+}
+
+/**
+ * 设置编辑区和原文来源，保留会被 textarea 规范化的换行。
+ * @param {string} text 当前原文。
+ * @param {{fromClipboard?: boolean, sourceError?: string}} origin 原文来源和读取错误。
+ * @returns {void} 无返回值。
+ */
+function setSource(text, origin = {}) {
+  const { fromClipboard = false, sourceError: error = '' } = origin
+  sourceSnapshot = text
+  sourceFromClipboard = fromClipboard
+  sourceError = error
+  source.value = text
 }
 
 /**
@@ -412,20 +495,36 @@ async function preview() {
   const current = ++generation
   cancelWorker?.()
   const snapshot = clone(chain)
-  let text = source.value
+  let text = sourceSnapshot ?? source.value
   const nextStages = []
   const warnings = []
+  const extractions = []
   failedIndex = -1
+  resultText = ''
   output.value = ''
   document.querySelector('#copy').disabled = true
   document.querySelector('#use-output').disabled = true
   document.querySelector('#result-state').textContent = '处理中'
   document.querySelector('#result-state').className = 'result-state'
+  document.querySelector('#source-note').textContent = sourceFromClipboard ? '来自剪贴板' : ''
   document.querySelector('#source-count').textContent =
     `${Array.from(text).length} 字符 · ${text ? text.split(/\r\n|[\r\n]/).length : 0} 行`
   document.querySelector('#output-count').textContent = '正在从原文重新处理…'
   document.querySelector('#status').dataset.kind = ''
   document.querySelector('#status').textContent = '正在从原文执行处理流…'
+  // 剪贴板没有可用原文时停止执行，旧结果和中间值也必须撤回。
+  if (sourceError) {
+    stages = []
+    document.querySelector('#result-state').textContent = '原文不可用'
+    document.querySelector('#result-state').className = 'result-state error'
+    document.querySelector('#output-count').textContent = ''
+    document.querySelector('#run-summary').textContent = ''
+    document.querySelector('#status').textContent = sourceError
+    document.querySelector('#status').dataset.kind = 'error'
+    renderChrome()
+    renderIntermediate()
+    return
+  }
   for (let index = 0; index < snapshot.length; index += 1) {
     const input = text
     try {
@@ -440,6 +539,10 @@ async function preview() {
         warning: result.warning
       })
       if (result.warning) warnings.push(`第 ${index + 1} 步：${result.warning}`)
+      if (snapshot[index].tool === 'extract')
+        extractions.push(
+          snapshot.length === 1 ? result.detail : `第 ${index + 1} 步：${result.detail}`
+        )
     } catch (error) {
       if (current !== generation) return
       // 某步失败后不继续发布后续结果，也不回退到上一次输出。
@@ -461,16 +564,17 @@ async function preview() {
   }
   if (current !== generation) return
   stages = nextStages
+  // textarea 会把 CRLF 规范化成 LF；复制使用这轮实际计算的文本。
+  resultText = text
   output.value = text
   document.querySelector('#copy').disabled = !text
   document.querySelector('#use-output').disabled = !text
-  document.querySelector('#result-state').textContent = text ? '已完成' : '结果为空'
+  document.querySelector('#result-state').textContent = text ? '' : '结果为空'
   document.querySelector('#output-count').textContent =
     `${Array.from(text).length} 字符 · ${text ? text.split(/\r\n|[\r\n]/).length : 0} 行`
   document.querySelector('#run-summary').textContent =
-    `${snapshot.length} / ${snapshot.length} 步完成`
-  document.querySelector('#status').textContent =
-    warnings.join('；') || '所有步骤已完成。原文保留，结果由你决定何时复制。'
+    snapshot.length > 1 ? `${snapshot.length} / ${snapshot.length} 步完成` : ''
+  document.querySelector('#status').textContent = [...extractions, ...warnings].join('；')
   document.querySelector('#status').dataset.kind = warnings.length ? 'warning' : ''
   renderChrome()
   renderIntermediate()
@@ -498,7 +602,8 @@ function renderIntermediate() {
 function requestTransition(transition) {
   // 切换请求不提前改原文，取消时仍保留完整的当前草稿。
   pendingTransition = transition
-  if (isDirty()) {
+  const temporarySwitch = transition.local && !activePreset() && !draftName && chain.length === 1
+  if (isDirty() && !temporarySwitch) {
     openGuard()
     return
   }
@@ -540,12 +645,13 @@ function applyTransition() {
     activeId = null
     draftName = ''
     baseSnapshot = JSON.stringify(chain)
+    if (target.trackUsage) recordQuickAction(target.tool)
   }
   // 进入参数只在切换获确认后发布，取消时原文保持原样。
-  if (typeof target.text === 'string') source.value = target.text
+  if (typeof target.text === 'string') setSource(target.text, target)
   selected = 0
-  document.querySelector('#tool-menu').hidden = true
-  document.querySelector('[data-action="toggle-add"]').setAttribute('aria-expanded', 'false')
+  setToolPicker()
+  workspaceMenu.open = false
   if (modal.open) modal.close()
   modalMode = null
   refresh()
@@ -635,7 +741,7 @@ function saveCurrent() {
 function openManage() {
   modalMode = 'manage'
   let html =
-    '<p class="modal-description">保存后可在主搜索输入下方指令，打开处理流并预览。原文及结果不会保存。</p><div class="manage-list">'
+    '<p class="modal-description">在主搜索执行下方指令，直接预览当前剪贴板文本。原文及结果不会保存。</p><div class="manage-list">'
   for (let index = 0; index < favorites.length; index += 1) {
     const preset = favorites[index]
     const id = escapeHtml(preset.id)
@@ -651,20 +757,43 @@ function openManage() {
 }
 
 /**
- * 使用宿主剪贴板读写，任何失败均保留当前原文。
+ * 读取宿主剪贴板纯文本。
+ * @returns {string} 当前剪贴板文本。
+ * @throws {Error} 剪贴板服务未就绪或读取失败。
+ */
+function readClipboardText() {
+  if (!window.stringTools?.readClipboard) throw new Error('剪贴板服务未就绪')
+  return window.stringTools.readClipboard()
+}
+
+/**
+ * 取得显式处理指令的原文快照，并把无文本或读取失败作为可恢复状态。
+ * @returns {{text: string, fromClipboard?: boolean, sourceError?: string}} 本次原文或读取提示。
+ */
+function snapshotClipboardInput() {
+  // 在未保存规则确认前读取，避免等待期间剪贴板变化影响本次输入。
+  try {
+    const text = readClipboardText()
+    if (text) return { text, fromClipboard: true }
+    return { text: '', sourceError: '剪贴板没有可用文本，请复制文本后重试，或直接输入原文。' }
+  } catch (cause) {
+    return { text: '', sourceError: `读取剪贴板失败：${cause.message}。请重试或直接输入原文。` }
+  }
+}
+
+/**
+ * 使用宿主剪贴板读写，手动读取失败时保留当前原文。
  * @param {string} action paste 或 copy。
  * @returns {Promise<void>} 操作完成的 Promise。
  */
 async function clipboardAction(action) {
   try {
     if (action === 'paste') {
-      if (!window.stringTools?.readClipboard) throw new Error('剪贴板服务未就绪')
-      const text = window.stringTools.readClipboard()
-      source.value = text
+      setSource(readClipboardText(), { fromClipboard: true })
       void preview()
     } else {
       if (document.querySelector('#copy').disabled) return
-      if (!window.ztools?.copyText(output.value)) throw new Error('剪贴板暂不可用')
+      if (!window.ztools?.copyText(resultText)) throw new Error('剪贴板暂不可用')
       toast('已复制最终结果')
     }
   } catch (error) {
@@ -680,6 +809,10 @@ async function clipboardAction(action) {
 function handleInput(event) {
   const target = event.target
   if (target === source) {
+    // 用户开始编辑后，以编辑器中的内容作为原文。
+    sourceSnapshot = null
+    sourceFromClipboard = false
+    sourceError = ''
     void preview()
     return
   }
@@ -689,22 +822,19 @@ function handleInput(event) {
 }
 
 /**
- * 处理离散配置与当前工具的变更。
+ * 处理离散配置的变更。
  * @param {Event} event 字段变化事件。
  * @returns {void} 无返回值。
  */
 function handleChange(event) {
   const target = event.target
-  if (target.id === 'tool-select') {
-    if (chain.length === 1) {
-      // 单步选工具是切换工作场景，先恢复选择框并复用未保存保护。
-      const tool = target.value
-      target.value = chain[selected].tool
-      requestTransition({ kind: 'static', tool })
-      return
-    }
-    chain[selected] = newStep(target.value)
+  if (target.dataset.option === 'extract-example') {
+    const example = extractExamples[target.value]
+    if (!example) return
+    // 只应用示例的规则，保留用户当前原文并聚焦到可继续编辑的表达式。
+    Object.assign(chain[selected].options, example)
     refresh()
+    document.querySelector('[data-option="pattern"]').focus()
     return
   }
   if (!target.matches('#options select, #options input[type="checkbox"]')) return
@@ -760,37 +890,206 @@ function handleSubmit(event) {
 }
 
 /**
+ * 生成可直接点选的工具按钮，快捷区和完整列表共用同一工具目录。
+ * @param {object} catalog 要显示的工具。
+ * @param {string} action 选择工具或追加步骤的操作。
+ * @returns {string} 工具按钮模板。
+ */
+function toolButtons(catalog, action) {
+  let html = ''
+  for (const [key, tool] of Object.entries(catalog))
+    html += `<button type="button" class="action-choice" data-action="${action}" data-tool="${key}">${escapeHtml(tool.name)}</button>`
+  return html
+}
+
+/**
+ * 按已保存的顺序发布顶部快捷动作，重排时保留按钮焦点。
+ * @returns {void} 无返回值。
+ */
+function renderQuickActions() {
+  const ids = rankQuickActions(quickPreferences)
+  const shown = [...quickActions.children].map((button) => button.dataset.tool)
+  if (ids.join() !== shown.join()) {
+    // 仅在顺序变化时重建，避免重复点击或录入原文时丢失焦点。
+    const focused =
+      quickActions.contains(document.activeElement) && document.activeElement.dataset.tool
+    quickActions.innerHTML = toolButtons(
+      Object.fromEntries(ids.map((tool) => [tool, tools[tool]])),
+      'select-tool'
+    )
+    if (focused) quickActions.querySelector(`[data-tool="${focused}"]`)?.focus()
+  }
+  for (const button of quickActions.children) {
+    const tool = button.dataset.tool
+    button.setAttribute('aria-pressed', String(tool === chain[selected].tool))
+    button.title = quickPreferences.pinned.includes(tool) ? '已固定' : ''
+  }
+}
+
+/**
+ * 记录一次主动使用，只在存储确认后更新排序。
+ * @param {string} tool 用户选中的动作标识。
+ * @returns {void} 无返回值。
+ */
+function recordQuickAction(tool) {
+  try {
+    quickPreferences = updateQuickActions(window.ztools.db, tool, 'use')
+    renderQuickActions()
+  } catch (error) {
+    // 统计失败不能阻止文本转换。
+    toast(`未保存快捷动作使用次数：${error.message}`)
+  }
+}
+
+/**
+ * 显示快捷动作固定入口和剩余名额。
+ * @returns {void} 无返回值。
+ */
+function openQuickActionManager() {
+  let notice = ''
+  try {
+    quickPreferences = readQuickActions(window.ztools.db).preferences
+    renderQuickActions()
+    renderChrome()
+  } catch (error) {
+    notice = `读取快捷动作失败：${error.message}`
+  }
+  let rows = ''
+  for (const [tool, item] of Object.entries(tools)) {
+    rows += `<div class="manage-row"><div class="manage-info"><strong>${escapeHtml(item.name)}</strong><small>使用 ${quickPreferences.counts[tool] ?? 0} 次</small></div><button class="outline-button" type="button" data-action="toggle-pin" data-tool="${tool}"></button></div>`
+  }
+  showModal(
+    '管理快捷动作',
+    `<p id="quick-pin-count" class="modal-description" role="status"></p><div class="manage-list">${rows}</div>`,
+    '<button class="primary-button" data-action="close-modal">完成</button>'
+  )
+  renderQuickActionPins()
+  if (notice) reportNotice(notice)
+}
+
+/**
+ * 原位更新管理对话框的固定按钮和名额提示，保留滚动位置与焦点。
+ * @returns {void} 无返回值。
+ */
+function renderQuickActionPins() {
+  const { pinned } = quickPreferences
+  const full = pinned.length === QUICK_ACTION_LIMIT
+  document.querySelector('#quick-pin-count').textContent = full
+    ? '已固定 4 个。要固定其他动作，请先取消一个。'
+    : `已固定 ${pinned.length} / ${QUICK_ACTION_LIMIT} 个，其余名额按使用次数排列。`
+  for (const button of modal.querySelectorAll('[data-action="toggle-pin"]')) {
+    const tool = button.dataset.tool
+    const isPinned = pinned.includes(tool)
+    button.textContent = isPinned ? '取消固定' : '固定'
+    button.setAttribute('aria-label', `${button.textContent}${tools[tool].name}`)
+    button.disabled = full && !isPinned
+  }
+}
+
+/**
+ * 按用户选择固定或取消固定一个动作，并回显已保存状态。
+ * @param {string} tool 用户选择的动作。
+ * @returns {void} 无返回值。
+ */
+function toggleQuickActionPin(tool) {
+  const change = quickPreferences.pinned.includes(tool) ? 'unpin' : 'pin'
+  try {
+    quickPreferences = updateQuickActions(window.ztools.db, tool, change)
+    renderQuickActions()
+    renderChrome()
+    renderQuickActionPins()
+    reportNotice('')
+  } catch (error) {
+    reportNotice(`修改快捷动作失败：${error.message}`)
+  }
+}
+
+/**
+ * 展开工具列表，只有点选动作时才切换或追加步骤。
+ * @param {string} mode select、add，空值时收起列表。
+ * @returns {void} 无返回值。
+ */
+function setToolPicker(mode = '') {
+  toolMenu.hidden = !mode
+  toolMenu.dataset.mode = mode
+  document
+    .querySelector('[data-action="toggle-tools"]')
+    .setAttribute('aria-expanded', String(mode === 'select'))
+  document
+    .querySelector('[data-action="toggle-add"]')
+    .setAttribute('aria-expanded', String(mode === 'add'))
+  if (!mode) return
+
+  // 选择和追加共用入口，避免列表常驻占用编辑区。
+  document.querySelector('#tool-menu-title').textContent = mode === 'add' ? '下一步' : '全部动作'
+  toolChoices.innerHTML = toolButtons(tools, mode === 'add' ? 'add-tool' : 'select-tool')
+  renderChrome()
+  const firstChoice =
+    toolChoices.querySelector('[aria-pressed="true"]') ?? toolChoices.firstElementChild
+  firstChoice.focus()
+}
+
+/**
  * 路由工作台操作；规则显式保存成功后才发布到常用栏。
  * @param {MouseEvent} event 点击事件。
  * @returns {void} 无返回值。
  */
 function handleClick(event) {
+  if (workspaceMenu.open && !workspaceMenu.contains(event.target)) workspaceMenu.open = false
   const button = event.target.closest('button[data-action]')
   if (!button || button.disabled) return
   const action = button.dataset.action
   const id = button.dataset.id
+  if (workspaceMenu.contains(button)) workspaceMenu.open = false
   if (action === 'preset') {
     requestTransition({ kind: 'preset', id })
     return
   }
   if (action === 'select-step') {
     selected = Number(button.dataset.index)
+    setToolPicker()
     renderChrome()
     renderOptions()
     return
   }
-  if (action === 'toggle-add') {
-    const menu = document.querySelector('#tool-menu')
-    menu.hidden = !menu.hidden
-    button.setAttribute('aria-expanded', String(!menu.hidden))
+  if (action === 'toggle-add' || action === 'toggle-tools') {
+    const mode = action === 'toggle-add' ? 'add' : 'select'
+    setToolPicker(toolMenu.dataset.mode === mode ? '' : mode)
+    return
+  }
+  if (action === 'close-tools') {
+    setToolPicker()
+    document.querySelector('[data-action="toggle-tools"]').focus()
+    return
+  }
+  if (action === 'select-tool') {
+    const tool = button.dataset.tool
+    if (toolMenu.contains(button)) {
+      setToolPicker()
+      document.querySelector('[data-action="toggle-tools"]').focus()
+    }
+    if (tool === chain[selected].tool) {
+      recordQuickAction(tool)
+      renderChrome()
+      return
+    }
+    // 单步切到临时工具，多步只替换选中的步骤。
+    if (chain.length === 1)
+      requestTransition({ kind: 'static', tool, local: true, trackUsage: true })
+    else {
+      chain[selected] = newStep(tool)
+      recordQuickAction(tool)
+      refresh()
+    }
     return
   }
   if (action === 'add-tool') {
     chain.push(newStep(button.dataset.tool))
     selected = chain.length - 1
-    document.querySelector('#tool-menu').hidden = true
-    document.querySelector('[data-action="toggle-add"]').setAttribute('aria-expanded', 'false')
+    recordQuickAction(button.dataset.tool)
+    setToolPicker()
     refresh()
+    source.focus()
     return
   }
   if (action === 'move-up' || action === 'move-down') {
@@ -823,6 +1122,14 @@ function handleClick(event) {
     openManage()
     return
   }
+  if (action === 'manage-quick-actions') {
+    openQuickActionManager()
+    return
+  }
+  if (action === 'toggle-pin') {
+    toggleQuickActionPin(button.dataset.tool)
+    return
+  }
   if (action === 'close-modal') {
     closeModal()
     return
@@ -843,7 +1150,7 @@ function handleClick(event) {
     return
   }
   if (action === 'clear') {
-    source.value = ''
+    setSource('')
     void preview()
     return
   }
@@ -852,7 +1159,7 @@ function handleClick(event) {
     return
   }
   if (action === 'use-output') {
-    source.value = output.value
+    setSource(resultText)
     void preview()
     toast('已将结果放入原文，并按当前处理链重新预览')
     return
@@ -939,8 +1246,13 @@ function handleKeydown(event) {
     if (!document.querySelector('#copy').disabled) void clipboardAction('copy')
   }
   if (event.key === 'Escape') {
-    document.querySelector('#tool-menu').hidden = true
-    document.querySelector('[data-action="toggle-add"]').setAttribute('aria-expanded', 'false')
+    if (workspaceMenu.open) {
+      workspaceMenu.open = false
+      workspaceMenu.querySelector('summary').focus()
+    } else if (!toolMenu.hidden) {
+      setToolPicker()
+      document.querySelector('[data-action="toggle-tools"]').focus()
+    }
   }
 }
 
@@ -1043,23 +1355,13 @@ function persistFavorites(next) {
 }
 
 /**
- * 解析宿主入口，切换规则与上下文原文必须一起经过未保存保护。
+ * 解析宿主入口，将本次原文和规则一起交给未保存保护。
  * @param {{code?: string, type?: string, payload?: unknown}} action 宿主进入动作。
  * @returns {void} 无返回值。
  */
 function handlePluginEnter(action = {}) {
   retryFeatureSync()
-  let text
-  const context = ['over', 'regex'].includes(action.type) && typeof action.payload === 'string'
-  if (context) text = action.payload
-  else if (!initialized) {
-    try {
-      if (!window.stringTools?.readClipboard) throw new Error('剪贴板服务未就绪')
-      text = window.stringTools.readClipboard()
-    } catch (error) {
-      reportNotice(`读取剪贴板失败：${error.message}`)
-    }
-  }
+  const firstEntry = !initialized
   initialized = true
   const code = action.code || ''
   if (code.startsWith(FLOW_FEATURE_PREFIX)) {
@@ -1070,19 +1372,55 @@ function handlePluginEnter(action = {}) {
       reportNotice('处理流已删除或不可用，请重新选择常用项')
       return
     }
-    requestTransition({ kind: 'preset', id, text })
+    requestTransition({ kind: 'preset', id, ...snapshotClipboardInput() })
     return
   }
-  const tool = code.endsWith('-encode') ? code.slice(0, -7) : code
+  if (code === 'json-format' || code === 'json-compact') {
+    requestTransition({
+      kind: 'static',
+      tool: 'json-format',
+      trackUsage: true,
+      direction: code === 'json-compact' ? 'compact' : 'format',
+      ...snapshotClipboardInput()
+    })
+    return
+  }
+  const directAction =
+    Object.hasOwn(QUICK_ACTIONS, code) || Object.hasOwn(DEVELOPMENT_ACTIONS, code)
+  if (directAction && !['over', 'regex'].includes(action.type)) {
+    requestTransition({ kind: 'static', tool: code, trackUsage: true, ...snapshotClipboardInput() })
+    return
+  }
+  let text
+  let fromClipboard = false
+  const context = ['over', 'regex'].includes(action.type) && typeof action.payload === 'string'
+  if (context) text = action.payload
+  else if (firstEntry) {
+    try {
+      text = readClipboardText()
+      fromClipboard = Boolean(text)
+    } catch (error) {
+      reportNotice(`读取剪贴板失败：${error.message}`)
+    }
+  }
+  const tool =
+    code === 'workspace' ? 'comma-to-lines' : code.endsWith('-encode') ? code.slice(0, -7) : code
   if (Object.hasOwn(tools, tool)) {
     const direction = ['unicode', 'url', 'base64', 'json'].includes(tool)
       ? code.endsWith('-encode')
         ? 'encode'
         : 'decode'
       : undefined
-    requestTransition({ kind: 'static', tool, direction, text })
+    requestTransition({
+      kind: 'static',
+      tool,
+      direction,
+      text,
+      fromClipboard,
+      trackUsage: code !== 'workspace'
+    })
   } else if (!code) {
-    if (typeof text === 'string') source.value = text
+    if (typeof text === 'string') setSource(text, { fromClipboard })
     void preview()
   } else if (code) reportNotice('此字符串工具入口不可用，请重新选择')
 }
@@ -1103,17 +1441,14 @@ try {
   persistenceError = error.message
   favorites = error.usableFavorites || []
 }
-activeId = favorites[0]?.id || null
-chain = activeId ? clone(favorites[0].steps) : [newStep('sql')]
+chain = [newStep('comma-to-lines')]
 baseSnapshot = JSON.stringify(chain)
-let toolSelectHtml = ''
-let toolMenuHtml = ''
-for (const [key, tool] of Object.entries(tools)) {
-  toolSelectHtml += `<option value="${key}">${tool.name}</option>`
-  toolMenuHtml += `<button data-action="add-tool" data-tool="${key}">${tool.name}</button>`
+try {
+  quickPreferences = readQuickActions(window.ztools.db).preferences
+} catch (error) {
+  reportNotice(`读取快捷动作失败：${error.message}`)
 }
-document.querySelector('#tool-select').innerHTML = toolSelectHtml
-document.querySelector('#tool-menu').innerHTML = toolMenuHtml
+renderQuickActions()
 const themeQuery = window.matchMedia('(prefers-color-scheme: dark)')
 updateTheme(themeQuery)
 themeQuery.addEventListener('change', updateTheme)

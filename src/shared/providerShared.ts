@@ -12,7 +12,7 @@
 /**
  * 提供商类型。预留扩展位，未来可在此追加新类型。
  */
-export type ProviderType = 'translation' | 'ocr'
+export type ProviderType = 'translation' | 'ocr' | 'tts' | 'stt'
 
 /**
  * 插件在 plugin.json 中声明的单个 provider。
@@ -85,12 +85,88 @@ export interface OcrOutput {
   confidence?: number
 }
 
+// ==================== 语音合成（TTS）契约 ====================
+
+/** 语音合成允许输出的音频 MIME 类型。 */
+export type VoiceAudioMimeType = 'audio/mpeg' | 'audio/wav' | 'audio/ogg' | 'audio/webm'
+
+/** 单个可选语音合成音色元数据。 */
+export interface TtsVoiceInfo {
+  /** 提供商内部音色标识 */
+  id: string
+  /** 展示名称 */
+  name: string
+  /** 语言区域标签（如 zh-CN / en-US） */
+  locale?: string
+  /** 风格或性别说明（如 女 · 通用） */
+  tag?: string
+  /** 是否为该提供商的默认音色 */
+  default?: boolean
+}
+
+/** 语音合成输入参数。 */
+export interface TtsInput {
+  /** 待合成文本 */
+  text: string
+  /** 可选音色标识；缺省或空串表示跟随提供商默认 */
+  voice?: string
+  /** 语速表达式（如 "+0%"、"+20%"、"-15%"） */
+  rate?: string
+}
+
+/** 语音合成输出结果。 */
+export interface TtsOutput {
+  /** 音频字节的 Base64 编码（不含 data: 前缀） */
+  audioBase64: string
+  /** 实际音频 MIME 类型 */
+  mimeType: VoiceAudioMimeType
+  /** 实际生效的音色标识（可选） */
+  voiceId?: string
+}
+
+// ==================== 语音识别（STT）契约 ====================
+
+/** 语音识别输入参数。 */
+export interface SttInput {
+  /** 16kHz 单声道 PCM16 WAV 字节的 Base64 编码（不含 data: 前缀） */
+  audioBase64: string
+  /** 音频 MIME 类型，缺省为 audio/wav */
+  mimeType?: 'audio/wav'
+  /** 可选语言提示（BCP-47，如 zh / en / zh-CN） */
+  language?: string
+}
+
+/** 语音识别输出结果。 */
+export interface SttOutput {
+  /** 识别得到的纯文本（空串表示无人声） */
+  text: string
+  /** 实际识别到的语言（可选） */
+  detectedLanguage?: string
+}
+
+/** 离线或按需下载型引擎的运行时状态。 */
+export interface ProviderRuntimeStatus {
+  status: 'idle' | 'downloading' | 'extracting' | 'initializing' | 'ready' | 'error'
+  /** 0-100 的下载或准备进度（可选） */
+  progress?: number
+  /** 当前阶段可读说明 */
+  message?: string
+  /** 失败时的脱敏原因 */
+  error?: string
+  /** 模型与运行时是否已落盘 */
+  installed?: boolean
+  /** 已占用磁盘字节数 */
+  diskBytes?: number
+}
+
 /**
  * 每种 type 对应的输入/输出类型映射，便于在 providerManager 中做类型收口。
  */
 export interface ProviderContractMap {
   translation: { input: TranslationInput; output: TranslationOutput }
   ocr: { input: OcrInput; output: OcrOutput }
+  tts: { input: TtsInput; output: TtsOutput }
+  stt: { input: SttInput; output: SttOutput }
 }
 
 /**
@@ -205,4 +281,4 @@ export function normalizeProviderSettings(raw: unknown): ProviderSettings {
 /**
  * 全部受支持的 type 列表（用于设置页 tab 渲染顺序）。
  */
-export const ALL_PROVIDER_TYPES: ProviderType[] = ['translation', 'ocr']
+export const ALL_PROVIDER_TYPES: ProviderType[] = ['translation', 'ocr', 'tts', 'stt']

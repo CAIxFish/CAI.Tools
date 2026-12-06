@@ -5,12 +5,19 @@ import path from 'node:path'
 import AdmZip from 'adm-zip'
 import { packZpx } from '../../src/main/utils/zpxArchive'
 
-const state = vi.hoisted(() => ({
-  pluginDir: `/tmp/ztools-plugin-installer-${process.pid}`
-}))
+// 插件根目录必须在系统临时目录内；硬编码 `/tmp` 在 Windows 会落到盘根 `C:\tmp`，
+// 普通用户无写权限，全量运行时表现为 EPERM mkdir。
+const state = vi.hoisted(() => {
+  const fs = process.getBuiltinModule('node:fs') as typeof import('node:fs')
+  const os = process.getBuiltinModule('node:os') as typeof import('node:os')
+  const path = process.getBuiltinModule('node:path') as typeof import('node:path')
+  return { pluginDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ztools-plugin-installer-')) }
+})
 
 vi.mock('electron', () => ({
-  app: { getPath: () => '/tmp' },
+  app: {
+    getPath: () => (process.getBuiltinModule('node:os') as typeof import('node:os')).tmpdir()
+  },
   shell: { showItemInFolder: vi.fn() }
 }))
 

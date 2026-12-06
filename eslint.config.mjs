@@ -12,20 +12,30 @@ export default defineConfig(
       '**/out',
       'build/**',
       'resources/**',
+      'internal-plugins/string-tools/public/vendor/jsonc-parser.mjs',
+      'native/**',
       'ztools-api-types/**',
-      'ztools-plugin-cli/templates/**'
+      'ztools-plugin-cli/**'
     ]
   },
   tseslint.configs.recommended,
   eslintPluginVue.configs['flat/recommended'],
   {
     // 静态内置插件直接运行 JavaScript，返回契约由 JSDoc 描述。
-    files: ['internal-plugins/string-tools/public/*.{js,mjs}'],
+    files: [
+      'internal-plugins/string-tools/public/*.{js,mjs}',
+      'internal-plugins/clipboard-history/public/*.{js,mjs}',
+      'internal-plugins/password-vault/public/*.{js,mjs}'
+    ],
     rules: { '@typescript-eslint/explicit-function-return-type': 'off' }
   },
   {
     // Electron 自定义 preload 由宿主按 CommonJS 加载。
-    files: ['internal-plugins/string-tools/public/preload.js'],
+    files: [
+      'internal-plugins/string-tools/public/preload.js',
+      'internal-plugins/clipboard-history/public/preload.js',
+      'internal-plugins/password-vault/public/preload.js'
+    ],
     rules: { '@typescript-eslint/no-require-imports': 'off' }
   },
   {

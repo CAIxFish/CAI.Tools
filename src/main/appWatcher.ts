@@ -32,6 +32,7 @@ class AppWatcher {
   private recursiveWatcher: FSWatcher | null = null
   private flatRootWatcher: FSWatcher | null = null
   private mainWindow: BrowserWindow | null = null
+  private onApplicationsChanged?: (sourcePath: string) => void
   private debounceTimer: NodeJS.Timeout | null = null
   private pendingRefreshType: 'full' | 'uwp' | null = null
   private started = false
@@ -41,10 +42,15 @@ class AppWatcher {
    * 初始化应用目录与 UWP 包变化监听器。
    *
    * @param mainWindow 接收应用列表变化通知的主窗口。
+   * @param onApplicationsChanged 合并后收到安装变化的可选订阅者。
    * @returns 无返回值。
    */
-  public init(mainWindow: BrowserWindow): void {
+  public init(
+    mainWindow: BrowserWindow,
+    onApplicationsChanged?: (sourcePath: string) => void
+  ): void {
     this.mainWindow = mainWindow
+    this.onApplicationsChanged = onApplicationsChanged
     if (this.started) {
       return
     }
@@ -294,6 +300,7 @@ class AppWatcher {
       // 先释放防抖状态，让刷新执行期间到达的新事件能够进入下一轮。
       this.pendingRefreshType = null
       this.debounceTimer = null
+      this.onApplicationsChanged?.(sourcePath)
 
       // UWP 包变化只替换 UWP 条目，快捷方式变化才执行 Win32 全量扫描。
       if (refreshType === 'uwp') {
@@ -310,6 +317,7 @@ class AppWatcher {
    * @returns 无返回值。
    */
   public stop(): void {
+    this.onApplicationsChanged = undefined
     const watchers = [this.recursiveWatcher, this.flatRootWatcher]
     for (const watcher of watchers) {
       if (watcher) {

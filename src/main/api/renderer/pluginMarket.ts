@@ -1,5 +1,6 @@
 import databaseAPI from '../shared/database'
 import type { PluginReleaseHistoryResult } from '../../../shared/pluginReleaseHistory'
+import { isBundledInternalPlugin } from '../../core/internalPlugins'
 import {
   PluginMarketAuthRequiredError,
   PluginMarketAuthMode,
@@ -564,7 +565,7 @@ export class PluginMarketAPI {
 
   /**
    * 用市场返回的权威来源类型补齐旧安装记录。
-   * 早期版本的本地插件注册表没有 sourceType，刷新市场后即可恢复闭源插件的限制。
+   * 为已安装的第三方插件补齐市场来源类型，恢复旧版本的闭源插件限制。
    */
   private syncInstalledPluginSourceTypes(plugins: PluginMarketPlugin[]): void {
     const installed = databaseAPI.dbGet('plugins')
@@ -582,7 +583,12 @@ export class PluginMarketAPI {
     )
     let changed = false
     const next = installed.map((plugin: any) => {
-      if (!plugin || plugin.isDevelopment === true || typeof plugin.name !== 'string') {
+      if (
+        !plugin ||
+        plugin.isDevelopment === true ||
+        typeof plugin.name !== 'string' ||
+        isBundledInternalPlugin(plugin.name)
+      ) {
         return plugin
       }
       const sourceType = sourceTypes.get(plugin.name)

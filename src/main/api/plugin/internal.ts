@@ -6,25 +6,26 @@ import logCollector from '../../core/logCollector.js'
 import { NativeLogger } from '../../core/native/index.js'
 import clipboardManager from '../../managers/clipboardManager.js'
 import detachedWindowManager from '../../core/detachedWindowManager.js'
-import floatingBallManager from '../../core/floatingBallManager.js'
 import httpServer from '../../core/httpServer.js'
-import mcpServer from '../../core/mcpServer.js'
+import mcpServer, { mcpDatabaseSettings, mcpOnboarding } from '../../core/mcpServer.js'
+import { registerMcpDatabaseSettings } from './mcpDatabaseSettings'
 import superPanelManager from '../../core/superPanelManager.js'
 import translationManager from '../../core/translationManager.js'
+import { localNeuralVoiceManager } from '../../core/voice/voiceProviderRegistry'
+import type { LocalNeuralVoiceKind } from '../../core/voice/localNeuralVoiceManager'
 import providerManager from '../../core/provider/providerManager.js'
 import aiModelsAPI from '../renderer/aiModels.js'
 import commandsAPI from '../renderer/commands.js'
 import pluginsAPI from '../renderer/plugins.js'
 import type { DeletePluginOptions } from '../renderer/plugins'
 import { promises as fs } from 'fs'
-import { registerWindowsContextMenuIPC } from './windowsContextMenu'
 import settingsAPI from '../renderer/settings.js'
 import systemAPI from '../renderer/system.js'
 import windowAPI from '../renderer/window.js'
-import pluginToolsAPI from './tools'
 import databaseAPI from '../shared/database'
 import { analyzeImage } from '../shared/imageAnalysis'
 import { unavailableOfficialCapability } from '../../../shared/localEdition'
+import { GITHUB_RELEASES_PRIVATE } from '../../../shared/updateSource'
 import updater from '../updater'
 import {
   COMMAND_ALIASES_KEY,
@@ -32,6 +33,17 @@ import {
   type CommandAliasStore
 } from '@shared/commandShared'
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
+import type {
+  McpClientCreateInput,
+  McpClientUpdatePatch,
+  McpDataGuardConfig,
+  McpOnboardingAgentId,
+  McpServerConfig
+} from '../../../shared/mcp/mcpTypes'
+import agentUpdates from '../../core/agentUpdates/agentUpdatesMonitor'
+import { manageAgentQuota } from '../../core/agentQuota/agentQuota'
+import { hybridFlowService } from '../../core/hybridFlow/hybridFlowService'
+import type { HybridFlowStep } from '../../../shared/hybridFlow/hybridFlowTypes'
 
 /**
  * 权限错误类
@@ -85,33 +97,84 @@ export class InternalPluginAPI {
   public init(mainWindow: Electron.BrowserWindow, pluginManager: PluginManager): void {
     this.mainWindow = mainWindow
     this.pluginManager = pluginManager
-    // 未知 WebContents 不享有浮窗配置权限。
-    floatingBallManager.setSettingsAuthorizer(
-      /**
-       * 按宿主身份或明确插件授权判断配置权限。
-       * @param event 配置调用事件。
-       * @returns 是否允许配置。
-       */
-      (event) =>
-        event.sender === mainWindow.webContents ||
-        pluginManager.getPluginInfoByWebContents(event.sender)?.canUseInternalApi === true
-    )
     this.setupIPC()
   }
 
   /**
-   * 验证浮窗配置调用来自主窗口或明确授权的插件主 frame。
+   * 设备设置能力只授予可信宿主和 setting 顶层。
    * @param event 当前调用事件。
+   * @param capability 被调用的能力名称。
    * @returns 无返回值。
-   * @throws 身份不满足时抛出权限错误。
+   * @throws 身份或 frame 不符合时抛错。
    */
-  private requireDesktopPetSettings(event: IpcMainInvokeEvent): void {
+  private requireSettingsPage(event: IpcMainInvokeEvent, capability: string): void {
+    const plugin = this.pluginManager?.getPluginInfoByWebContents(event.sender)
     const allowed =
       event.sender === this.mainWindow?.webContents ||
-      this.pluginManager?.getPluginInfoByWebContents(event.sender)?.canUseInternalApi === true
-    if (!allowed || event.senderFrame !== event.sender.mainFrame) {
-      throw new PermissionDeniedError('desktop-pet-settings')
-    }
+      (plugin?.name === 'setting' && plugin.canUseInternalApi === true)
+    if (!allowed || event.senderFrame !== event.sender.mainFrame)
+      throw new PermissionDeniedError(capability)
+  }
+
+  /**
+   * 为设置页注册第三方应用检查和官方页面交接。
+   * @returns 无返回值。
+   */
+  private registerAgentUpdatesIPC(): void {
+    ipcMain.handle(
+      'internal:get-agent-updates',
+      /**
+       * 返回当前设备的 AI 应用列表。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 应用更新快照。
+       * @throws 未经授权时拒绝。
+       */
+      (event) => {
+        this.requireSettingsPage(event, 'agent-updates')
+        return agentUpdates.inspect()
+      }
+    )
+    ipcMain.handle(
+      'internal:check-agent-updates',
+      /**
+       * 为本机已装应用检查更新。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 已完成检查的快照。
+       * @throws 未经授权时拒绝。
+       */
+      (event) => {
+        this.requireSettingsPage(event, 'agent-updates')
+        return agentUpdates.check()
+      }
+    )
+    ipcMain.handle(
+      'internal:set-agent-updates-auto-check',
+      /**
+       * 记录后台检查偏好。
+       * @param event 当前顶层 IPC 事件。
+       * @param enabled 新的开关状态。
+       * @returns 设置生效后的快照。
+       * @throws 未经授权或开关无效时拒绝。
+       */
+      (event, enabled: unknown) => {
+        this.requireSettingsPage(event, 'agent-updates')
+        return agentUpdates.setAutoCheck(enabled)
+      }
+    )
+    ipcMain.handle(
+      'internal:open-agent-update-page',
+      /**
+       * 按已识别应用的标识打开官方更新入口。
+       * @param event 当前顶层 IPC 事件。
+       * @param id 本机应用标识。
+       * @returns 系统处理链接请求后的 Promise。
+       * @throws 未经授权或应用不可用时拒绝。
+       */
+      (event, id: unknown) => {
+        this.requireSettingsPage(event, 'agent-updates')
+        return agentUpdates.openUpdatePage(id)
+      }
+    )
   }
 
   /**
@@ -119,40 +182,26 @@ export class InternalPluginAPI {
    * @returns 无返回值
    */
   private setupIPC(): void {
-    registerWindowsContextMenuIPC(this.pluginManager)
-
+    this.registerAgentUpdatesIPC()
     ipcMain.handle(
-      'internal:get-desktop-pet-config',
+      'internal:agent-quota',
       /**
-       * 验证身份后返回桌面入口快照。
-       * @param event IPC调用事件。
-       * @returns 当前配置与错误信息。
-       * @throws 未授权时拒绝请求。
+       * 在设备设置中管理第三方应用的浏览器授权和只读额度查询。
+       * @param event 当前顶层 IPC 事件。
+       * @param id 当前服务商标识。
+       * @param action 用户触发的额度操作。
+       * @returns 去除账号凭据后的额度状态。
+       * @throws 未经授权或操作无效时拒绝。
        */
-      (event) => {
-        this.requireDesktopPetSettings(event)
-        return floatingBallManager.getSnapshot()
+      (event, id: unknown, action: unknown) => {
+        this.requireSettingsPage(event, 'agent-quota')
+        return manageAgentQuota(id, action)
       }
     )
-    ipcMain.handle(
-      'internal:set-desktop-pet-config',
-      /**
-       * 验证身份后保存桌面入口配置。
-       * @param event IPC调用事件。
-       * @param config 待验证配置。
-       * @returns 保存后的配置快照。
-       * @throws 身份、参数或持久化无效时拒绝请求。
-       */
-      (event, config: unknown) => {
-        this.requireDesktopPetSettings(event)
-        return floatingBallManager.setPetConfig(config)
-      }
-    )
-    // ==================== 数据库 API (ZTOOLS/ 命名空间) ====================
     ipcMain.handle(
       'internal:db-put',
       /**
-       * 保存宿主设置；宠物配置由专用接口管理，避免过期通用表单覆盖。
+       * 保存宿主设置，保护由专用接口更新的剪贴板配置。
        * @param event 当前 IPC 事件。
        * @param key 宿主数据键。
        * @param value 待保存的数据。
@@ -163,11 +212,14 @@ export class InternalPluginAPI {
         if (!requireInternalPlugin(this.pluginManager, event)) {
           throw new PermissionDeniedError('internal:db-put')
         }
-        // 在同一主进程调用内保留最新宠物字段，消除页面先读后写的竞态。
+        // 在同一主进程调用内保留专用设置，避免过期表单覆盖新值。
         if (key === 'settings-general' && value && typeof value === 'object') {
           const current = databaseAPI.dbGet(key)
-          if (current?.desktopPet !== undefined)
-            value = { ...value, desktopPet: current.desktopPet }
+          value = { ...value }
+          for (const field of ['clipboardHistoryPaused', 'clipboardRetentionDays'] as const) {
+            if (current?.[field] !== undefined) value[field] = current[field]
+            else delete value[field]
+          }
         }
         return databaseAPI.dbPut(key, value)
       }
@@ -899,6 +951,139 @@ export class InternalPluginAPI {
       }
     )
 
+    // 语音提供商音色枚举、试听与本地神经语音生命周期管理（仅限设置内置插件）。
+    ipcMain.handle('internal:providers-list-voices', async (event, providerId?: string) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:providers-list-voices')
+      }
+      try {
+        const data = await providerManager.listVoices(providerId)
+        return { success: true, data }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '获取音色列表失败'
+        }
+      }
+    })
+
+    ipcMain.handle(
+      'internal:providers-test-voice',
+      async (
+        event,
+        payload?: { providerId?: string; text?: string; voice?: string; rate?: string }
+      ) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:providers-test-voice')
+        }
+        try {
+          const text =
+            typeof payload?.text === 'string' && payload.text.trim()
+              ? payload.text.trim()
+              : '你好，这是 CAI 语音合成试听测试。'
+          const data = await providerManager.invoke(
+            'tts',
+            {
+              text,
+              ...(payload?.voice ? { voice: payload.voice } : {}),
+              ...(payload?.rate ? { rate: payload.rate } : {})
+            },
+            payload?.providerId ? { providerId: payload.providerId } : undefined
+          )
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '语音试听失败'
+          }
+        }
+      }
+    )
+
+    ipcMain.handle('internal:providers-local-voice-status', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:providers-local-voice-status')
+      }
+      try {
+        await localNeuralVoiceManager.init()
+        return {
+          success: true,
+          data: {
+            ...localNeuralVoiceManager.getAllStatus(),
+            manifests: {
+              tts: {
+                engineName: localNeuralVoiceManager.getManifest('tts').engineName,
+                license: localNeuralVoiceManager.getManifest('tts').license,
+                approxSizeLabel: localNeuralVoiceManager.getManifest('tts').approxSizeLabel
+              },
+              stt: {
+                engineName: localNeuralVoiceManager.getManifest('stt').engineName,
+                license: localNeuralVoiceManager.getManifest('stt').license,
+                approxSizeLabel: localNeuralVoiceManager.getManifest('stt').approxSizeLabel
+              }
+            }
+          }
+        }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '读取本地语音引擎状态失败'
+        }
+      }
+    })
+
+    ipcMain.handle(
+      'internal:providers-local-voice-download',
+      async (event, kind: LocalNeuralVoiceKind) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:providers-local-voice-download')
+        }
+        if (kind !== 'tts' && kind !== 'stt') {
+          return { success: false, error: '不支持的本地语音能力类型' }
+        }
+        // 后台启动下载，设置页通过轮询状态展示实时进度与最终结果。
+        void localNeuralVoiceManager.downloadAndInstall(kind).catch((error) => {
+          console.warn(`[Voice] 本地语音(${kind})下载失败:`, error)
+        })
+        return { success: true, data: localNeuralVoiceManager.getStatus(kind) }
+      }
+    )
+
+    ipcMain.handle(
+      'internal:providers-local-voice-cancel',
+      async (event, kind: LocalNeuralVoiceKind) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:providers-local-voice-cancel')
+        }
+        if (kind !== 'tts' && kind !== 'stt') {
+          return { success: false, error: '不支持的本地语音能力类型' }
+        }
+        localNeuralVoiceManager.cancelDownload(kind)
+        return { success: true, data: localNeuralVoiceManager.getStatus(kind) }
+      }
+    )
+
+    ipcMain.handle(
+      'internal:providers-local-voice-uninstall',
+      async (event, kind: LocalNeuralVoiceKind) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:providers-local-voice-uninstall')
+        }
+        if (kind !== 'tts' && kind !== 'stt') {
+          return { success: false, error: '不支持的本地语音能力类型' }
+        }
+        try {
+          const data = await localNeuralVoiceManager.uninstall(kind)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '卸载本地语音模型失败'
+          }
+        }
+      }
+    )
+
     // ==================== 全局快捷键 API ====================
     ipcMain.handle(
       'internal:register-global-shortcut',
@@ -1270,21 +1455,6 @@ export class InternalPluginAPI {
       return { success: true }
     })
 
-    // 通知主渲染进程更新悬浮球双击目标指令
-    ipcMain.handle(
-      'internal:update-floating-ball-double-click-command',
-      async (event, command: string) => {
-        if (!requireInternalPlugin(this.pluginManager, event)) {
-          throw new PermissionDeniedError('internal:update-floating-ball-double-click-command')
-        }
-        // 广播到主渲染进程
-        this.mainWindow?.webContents.send('update-floating-ball-double-click-command', command)
-        // 同步更新 floatingBallManager 的双击命令，使其立即生效
-        floatingBallManager.setDoubleClickCommand(command)
-        return { success: true }
-      }
-    )
-
     // 通知主渲染进程更新本地应用搜索配置
     ipcMain.handle('internal:update-local-app-search', async (event, enabled: boolean) => {
       if (!requireInternalPlugin(this.pluginManager, event)) {
@@ -1347,7 +1517,7 @@ export class InternalPluginAPI {
     // ==================== 应用更新 API ====================
     // 保留发送方权限检查，所有更新操作只交给自有 GitHub 更新器。
     /**
-     * 为受信任的内置插件检查 CAI.Tools 自有预发布版本。
+     * 为受信任的内置插件检查 CAI 自有预发布版本。
      * @param event 用于验证插件身份的 IPC 事件。
      * @returns 自有版本检查结果。
      * @throws 调用方不是内置插件时拒绝访问。
@@ -1374,7 +1544,7 @@ export class InternalPluginAPI {
     })
 
     /**
-     * 更新受信任插件请求的自动检查开关。
+     * 应用受信任插件请求的自动检查开关；私有分发返回实际关闭状态。
      * @param event 用于验证插件身份的 IPC 事件。
      * @param enabled 旧调用方请求的开关状态。
      * @returns 已应用的开关状态。
@@ -1384,8 +1554,10 @@ export class InternalPluginAPI {
       if (!requireInternalPlugin(this.pluginManager, event)) {
         throw new PermissionDeniedError('internal:updater-set-auto-check')
       }
-      updater.setAutoCheck(enabled)
-      return { success: true, enabled }
+      // 私有分发不允许启用自动检查，响应必须与宿主实际执行的策略一致。
+      const appliedEnabled = enabled && !GITHUB_RELEASES_PRIVATE
+      updater.setAutoCheck(appliedEnabled)
+      return { success: true, enabled: appliedEnabled }
     })
 
     // ==================== 其他 API ====================
@@ -1618,6 +1790,27 @@ export class InternalPluginAPI {
       return { success: true, running: httpServer.isRunning() }
     })
 
+    // 数据库凭据和权限配置固定在设置插件顶层。
+    registerMcpDatabaseSettings(
+      mcpDatabaseSettings,
+      /**
+       * 核验数据库设置来可信 setting 顶层页面。
+       * @param event 当前 IPC 调用。
+       * @returns 无返回值。
+       * @throws 未通过身份或 frame 检查时拒绝。
+       */
+      (event) => {
+        const plugin = this.pluginManager?.getPluginInfoByWebContents(event.sender)
+        if (
+          plugin?.name !== 'setting' ||
+          !plugin.canUseInternalApi ||
+          event.senderFrame !== event.sender.mainFrame
+        ) {
+          throw new PermissionDeniedError('internal:mcp-db')
+        }
+      }
+    )
+
     // ==================== MCP 服务 API ====================
     ipcMain.handle('internal:mcp-server-get-config', async (event) => {
       if (!requireInternalPlugin(this.pluginManager, event)) {
@@ -1637,20 +1830,23 @@ export class InternalPluginAPI {
 
     ipcMain.handle(
       'internal:mcp-server-save-config',
-      async (event, config: { enabled: boolean; port: number; apiKey: string }) => {
+      async (event, config: Partial<McpServerConfig>) => {
         if (!requireInternalPlugin(this.pluginManager, event)) {
           throw new PermissionDeniedError('internal:mcp-server-save-config')
         }
         try {
           const wasRunning = mcpServer.isRunning()
+          const prevConfig = mcpServer.getConfig()
           const savedConfig = await mcpServer.saveConfig(config)
+          const bindChanged =
+            prevConfig.bindHost !== savedConfig.bindHost || prevConfig.port !== savedConfig.port
 
           // 配置变更后按运行状态决定启动、停止或重启服务。
           if (savedConfig.enabled && !wasRunning) {
             mcpServer.start()
           } else if (!savedConfig.enabled && wasRunning) {
             mcpServer.stop()
-          } else if (savedConfig.enabled && wasRunning) {
+          } else if (savedConfig.enabled && wasRunning && bindChanged) {
             mcpServer.stop()
             mcpServer.start()
           }
@@ -1670,7 +1866,7 @@ export class InternalPluginAPI {
         throw new PermissionDeniedError('internal:mcp-server-regenerate-key')
       }
       try {
-        // 仅更新密钥，不直接改动启停状态，由现有服务继续使用新配置。
+        // 仅更新旧版兼容密钥，不直接改动启停状态。
         const newKey = mcpServer.generateApiKey()
         await mcpServer.saveConfig({ apiKey: newKey })
         return { success: true, apiKey: newKey }
@@ -1690,17 +1886,331 @@ export class InternalPluginAPI {
       return { success: true, running: mcpServer.isRunning() }
     })
 
-    // 获取所有已安装插件中声明的 MCP 工具列表
+    // 获取全部内置与已安装插件声明的 MCP 工具列表
     ipcMain.handle('internal:mcp-server-tools', async (event) => {
       if (!requireInternalPlugin(this.pluginManager, event)) {
         throw new PermissionDeniedError('internal:mcp-server-tools')
       }
       return {
         success: true,
-        // 返回所有已安装插件声明的工具，供设置页展示与调试。
-        data: pluginToolsAPI.getAllDeclaredToolEntries()
+        data: mcpServer.listAllTools()
       }
     })
+
+    // 切换 MCP 全局紧急熔断开关
+    ipcMain.handle('internal:mcp-set-kill-switch', async (event, enabled: boolean) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-set-kill-switch')
+      }
+      try {
+        const config = mcpServer.setKillSwitch(enabled === true)
+        return { success: true, config }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '更新紧急熔断状态失败'
+        }
+      }
+    })
+
+    // 列出全部 MCP 客户端公开档案
+    ipcMain.handle('internal:mcp-clients-list', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-clients-list')
+      }
+      return { success: true, data: mcpServer.listClients() }
+    })
+
+    // 创建 MCP 客户端并签发一次性明文 Token
+    ipcMain.handle('internal:mcp-client-create', async (event, input: McpClientCreateInput) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-client-create')
+      }
+      try {
+        const data = mcpServer.createClient(input)
+        return { success: true, data }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '创建客户端失败'
+        }
+      }
+    })
+
+    // 更新指定 MCP 客户端配置
+    ipcMain.handle(
+      'internal:mcp-client-update',
+      async (event, clientId: string, patch: McpClientUpdatePatch) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-client-update')
+        }
+        try {
+          const client = mcpServer.updateClient(clientId, patch)
+          if (!client) {
+            return { success: false, error: '未找到指定客户端' }
+          }
+          return { success: true, data: client }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '更新客户端失败'
+          }
+        }
+      }
+    )
+
+    // 轮换指定 MCP 客户端的 Bearer Token
+    ipcMain.handle('internal:mcp-client-rotate-token', async (event, clientId: string) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-client-rotate-token')
+      }
+      try {
+        const data = mcpServer.rotateClientToken(clientId)
+        if (!data) {
+          return { success: false, error: '未找到指定客户端' }
+        }
+        return { success: true, data }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '轮换密钥失败'
+        }
+      }
+    })
+
+    // 删除指定 MCP 客户端档案
+    ipcMain.handle('internal:mcp-client-delete', async (event, clientId: string) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-client-delete')
+      }
+      const deleted = mcpServer.deleteClient(clientId)
+      return deleted ? { success: true } : { success: false, error: '未找到指定客户端' }
+    })
+
+    // 读取 Data Guard 数据守卫配置
+    ipcMain.handle('internal:mcp-data-guard-get', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-data-guard-get')
+      }
+      return { success: true, data: mcpServer.getDataGuardConfig() }
+    })
+
+    // 保存 Data Guard 数据守卫配置
+    ipcMain.handle(
+      'internal:mcp-data-guard-save',
+      async (event, patch: Partial<McpDataGuardConfig>) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-data-guard-save')
+        }
+        try {
+          const data = mcpServer.saveDataGuardConfig(patch)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '保存数据守卫配置失败'
+          }
+        }
+      }
+    )
+
+    // 查询本机 MCP 调用审计日志
+    ipcMain.handle(
+      'internal:mcp-audit-list',
+      async (event, options?: { limit?: number; clientId?: string }) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-audit-list')
+        }
+        return { success: true, data: mcpServer.listAuditLogs(options) }
+      }
+    )
+
+    // 清空本机 MCP 调用审计日志
+    ipcMain.handle('internal:mcp-audit-clear', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-audit-clear')
+      }
+      mcpServer.clearAuditLogs()
+      return { success: true }
+    })
+
+    // 探测本机支持一键接入的 AI 客户端及配置状态
+    ipcMain.handle('internal:mcp-onboarding-detect', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-onboarding-detect')
+      }
+      try {
+        const data = await mcpOnboarding.detect()
+        return { success: true, data }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '探测本机 Agent 失败'
+        }
+      }
+    })
+
+    // 生成指定客户端的 MCP 接入配置预览与原文件哈希
+    ipcMain.handle(
+      'internal:mcp-onboarding-preview',
+      async (event, agentId: McpOnboardingAgentId, plainToken?: string) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-onboarding-preview')
+        }
+        try {
+          const data = await mcpOnboarding.preview(agentId, plainToken)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '生成接入配置预览失败'
+          }
+        }
+      }
+    )
+
+    // 校验原文件哈希后安全备份并写入目标客户端配置
+    ipcMain.handle(
+      'internal:mcp-onboarding-apply',
+      async (
+        event,
+        agentId: McpOnboardingAgentId,
+        plainToken: string,
+        expectedHash: string | null
+      ) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-onboarding-apply')
+        }
+        try {
+          const data = await mcpOnboarding.apply(agentId, plainToken, expectedHash)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '写入配置失败'
+          }
+        }
+      }
+    )
+
+    // 从备份快照回滚目标客户端配置
+    ipcMain.handle(
+      'internal:mcp-onboarding-rollback',
+      async (event, agentId: McpOnboardingAgentId) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-onboarding-rollback')
+        }
+        try {
+          await mcpOnboarding.rollback(agentId)
+          return { success: true }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '回滚配置失败'
+          }
+        }
+      }
+    )
+
+    // 向本机 MCP 服务发起真实连通性探测
+    ipcMain.handle('internal:mcp-onboarding-probe', async (event, plainToken: string) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-onboarding-probe')
+      }
+      try {
+        const data = await mcpOnboarding.probe(plainToken)
+        return { success: true, data }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '连通性探测失败'
+        }
+      }
+    })
+
+    // 列出本机内置与用户自定义混合处理流预设
+    ipcMain.handle('internal:hybrid-flows-list', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:hybrid-flows-list')
+      }
+      try {
+        return { success: true, data: hybridFlowService.listPresets() }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '读取混合处理流列表失败'
+        }
+      }
+    })
+
+    // 新增或更新用户自定义混合处理流预设
+    ipcMain.handle(
+      'internal:hybrid-flow-save',
+      async (
+        event,
+        input: {
+          id?: string
+          name: string
+          description?: string
+          steps: HybridFlowStep[]
+        }
+      ) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:hybrid-flow-save')
+        }
+        try {
+          const data = hybridFlowService.savePreset(input)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '保存混合处理流失败'
+          }
+        }
+      }
+    )
+
+    // 删除用户自定义混合处理流预设
+    ipcMain.handle('internal:hybrid-flow-delete', async (event, id: string) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:hybrid-flow-delete')
+      }
+      try {
+        const deleted = hybridFlowService.deletePreset(id)
+        return { success: true, data: { deleted } }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '删除混合处理流失败'
+        }
+      }
+    })
+
+    // 在设置页试运行混合处理流（支持预设 ID 或草稿步骤链）
+    ipcMain.handle(
+      'internal:hybrid-flow-run',
+      async (
+        event,
+        params: {
+          text: string
+          presetId?: string
+          steps?: HybridFlowStep[]
+        }
+      ) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:hybrid-flow-run')
+        }
+        try {
+          const data = await hybridFlowService.run(params)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '试运行混合处理流失败'
+          }
+        }
+      }
+    )
   }
 }
 

@@ -1,454 +1,581 @@
-import { app } from 'electron'
-import { createServer, IncomingMessage, ServerResponse, Server } from 'http'
-import { randomBytes } from 'crypto'
+import fsSync from 'fs'
+import path from 'path'
+import { app, BrowserWindow, dialog, powerMonitor } from 'electron'
+import {
+  AGENT_QUOTA_PROVIDERS,
+  type AgentQuotaId,
+  type AgentQuotaState
+} from '../../shared/agentQuota'
+import type {
+  McpOnboardingAgentId,
+  McpOnboardingAgentInfo,
+  McpOnboardingPreview,
+  McpOnboardingProbeResult
+} from '../../shared/mcp/mcpTypes'
 import pluginToolsAPI from '../api/plugin/tools'
 import databaseAPI from '../api/shared/database'
+import { manageAgentQuota } from './agentQuota/agentQuota'
+import agentUpdates from './agentUpdates/agentUpdatesMonitor'
+import { hybridFlowService } from './hybridFlow/hybridFlowService'
+import lmdbInstance from './lmdb/lmdbInstance'
+import {
+  registerDatabaseBuiltinTools,
+  registerMvpBuiltinTools,
+  registerV2BuiltinTools
+} from './mcp/builtinTools'
+import { DbCredentialStore } from './mcp/db/dbCredentialStore'
+import { DbSourceStore } from './mcp/db/dbSourceStore'
+import { DbQueryExecutor } from './mcp/db/dbQueryExecutor'
+import { DbSettingsService } from './mcp/db/dbSettingsService'
+import type { McpDesktopWindowInfo, McpRegionCaptureOutput } from './mcp/builtinTools/desktopTools'
+import { McpAgentOnboarding } from './mcp/mcpAgentOnboarding'
+import { McpApprovalCoordinator } from './mcp/mcpApprovalCoordinator'
+import { McpApprovalWindow } from './mcp/mcpApprovalWindow'
+import { McpHttpServer, type McpServerDependencies } from './mcp/mcpHttpServer'
+import type { McpKeyValueStore } from './mcp/mcpStorageAdapter'
+import { ScreenCapture, WindowManager } from './native'
+import { isDevelopmentRuntime } from './runtimeMode'
+import { handleLinuxScreenShot, screenWindow } from './screenCapture'
+import translationManager from './translationManager'
+import zbrowserManager from './zbrowser/zbrowserManager'
+
+const ZBROWSER_MCP_NAMESPACE = 'cai-mcp'
 
 /**
- * MCP 服务持久化配置。
+ * 基于主进程 LMDB databaseAPI 的默认键值存储适配器。
  */
-interface McpServerConfig {
-  enabled: boolean
-  port: number
-  apiKey: string
-}
-
-/**
- * MCP 当前使用的 JSON-RPC 请求结构。
- */
-interface JsonRpcRequest {
-  jsonrpc?: string
-  id?: string | number | null
-  method?: string
-  params?: Record<string, unknown>
-}
-
-/**
- * JSON-RPC 响应结构。
- */
-interface JsonRpcResponse {
-  jsonrpc: '2.0'
-  id: string | number | null
-  result?: unknown
-  error?: {
-    code: number
-    message: string
-    data?: unknown
-  }
-}
-
-/**
- * 用于把内部路由错误映射为标准 JSON-RPC error。
- */
-class McpProtocolError extends Error {
-  constructor(
-    public readonly code: number,
-    message: string,
-    public readonly data?: unknown
-  ) {
-    super(message)
-  }
-}
-
-const DB_KEY = 'settings-mcp-server'
-const DEFAULT_PORT = 36579
-const MCP_PROTOCOL_VERSION = '2025-06-18'
-
-/**
- * MCP 服务实现。
- * 当前使用单一 HTTP 端点 `/mcp` 承载 JSON-RPC 2.0 请求。
- */
-class McpServer {
-  private server: Server | null = null
-  private config: McpServerConfig = {
-    enabled: false,
-    port: DEFAULT_PORT,
-    apiKey: ''
-  }
+const defaultDatabaseStore: McpKeyValueStore = {
+  /**
+   * 从 ZTOOLS 设备库读取文档。
+   * @param key 不含 `ZTOOLS/` 前缀的文档键。
+   * @returns 存储的数据或 null。
+   */
+  get<T = unknown>(key: string): T | null {
+    return (databaseAPI.dbGet(key) as T | null) ?? null
+  },
 
   /**
-   * 初始化服务配置，并在启用状态下自动启动。
+   * 写入文档到 ZTOOLS 设备库。
+   * @param key 不含 `ZTOOLS/` 前缀的文档键。
+   * @param value 待持久化数据。
+   * @returns 无返回值。
    */
-  public async init(): Promise<void> {
-    await this.loadConfig()
-    if (this.config.enabled) {
-      this.start()
-    }
+  put<T = unknown>(key: string, value: T): void {
+    databaseAPI.dbPut(key, value)
   }
+}
 
+export { McpHttpServer as McpServer, type McpServerDependencies }
+
+const dbStore: McpKeyValueStore = {
+  get: defaultDatabaseStore.get,
   /**
-   * 从数据库加载 MCP 服务配置。
+   * 持久化数据库设置，写入失败交由调用方回滚。
+   * @param key 设备存储键。
+   * @param value 要保存的数据。
+   * @returns 无返回值。
+   * @throws 存储拒绝或写入失败时抛错。
    */
-  public async loadConfig(): Promise<McpServerConfig> {
-    try {
-      const saved = databaseAPI.dbGet(DB_KEY)
-      if (saved) {
-        this.config = {
-          enabled: saved.enabled ?? false,
-          port: saved.port ?? DEFAULT_PORT,
-          apiKey: saved.apiKey || this.generateApiKey()
-        }
+  put(key, value) {
+    if (!databaseAPI.dbPut(key, value)?.ok) throw new Error('数据库设置写入失败')
+  }
+}
+const dbCredentials = new DbCredentialStore(dbStore)
+const dbSources = new DbSourceStore(dbStore, dbCredentials)
+const dbExecutor = new DbQueryExecutor(dbSources, dbCredentials)
+const server = new McpHttpServer({
+  store: defaultDatabaseStore,
+  pluginTools: pluginToolsAPI,
+  getAppVersion: () => app.getVersion(),
+  powerMonitor,
+  /**
+   * 停服和熔断时先撤销查询，再异步回收连接。
+   * @returns 无返回值。
+   */
+  onStopProtectedTools: () => {
+    void dbExecutor.close()
+  },
+  /**
+   * 全局禁用或删除客户端时移除其数据库授权。
+   * @param clientId 被吊销的客户端。
+   * @returns 无返回值。
+   */
+  onClientRevoked: (clientId) => dbSources.revokeClientAcrossAllSources(clientId)
+})
+registerDatabaseBuiltinTools(server, dbSources, dbExecutor)
+export const mcpDatabaseSettings = new DbSettingsService(
+  dbSources,
+  dbCredentials,
+  dbExecutor,
+  () => server.listClients(),
+  () => server.getDataGuardConfig().maxTextResponseBytes
+)
+
+let approvalWindow: McpApprovalWindow | null = null
+const approvalCoordinator = new McpApprovalCoordinator({
+  presenter: {
+    /**
+     * 延迟创建非抢焦审批窗口并显示当前队列快照。
+     * @param snapshot 当前审批队首与等待数。
+     * @returns 无返回值。
+     */
+    show: (snapshot) => {
+      if (!approvalWindow) {
+        approvalWindow = new McpApprovalWindow((resolution) => {
+          approvalCoordinator.resolve(resolution)
+        })
       }
-    } catch (error) {
-      console.error('[McpServer] 加载配置失败:', error)
+      approvalWindow.show(snapshot)
+    },
+    /**
+     * 队列清空后隐藏审批浮窗。
+     * @returns 无返回值。
+     */
+    hide: () => {
+      approvalWindow?.hide()
+    },
+    /**
+     * 销毁审批浮窗资源。
+     * @returns 无返回值。
+     */
+    destroy: () => {
+      approvalWindow?.destroy()
+      approvalWindow = null
     }
-    return this.config
+  }
+})
+
+server.setApprovalHandler(
+  (params) => approvalCoordinator.requestApproval(params),
+  () => approvalCoordinator.cancelAll('denied')
+)
+
+app.once('will-quit', () => {
+  void dbExecutor.close()
+  approvalCoordinator.destroy()
+})
+
+/**
+ * 解析开发态与打包态下的 `cai-mcp-bridge.mjs` 绝对路径。
+ * 打包后 `resources/**` 会解包至 `app.asar.unpacked/resources/`，外部 Node 进程只能执行解包路径。
+ * @returns bridge 脚本绝对路径。
+ */
+function resolveBridgeScriptPath(): string {
+  if (isDevelopmentRuntime()) {
+    return path.resolve(app.getAppPath(), 'resources', 'cai-mcp-bridge.mjs')
+  }
+  if (typeof process.resourcesPath === 'string') {
+    const unpackedCandidate = path.join(
+      process.resourcesPath,
+      'app.asar.unpacked',
+      'resources',
+      'cai-mcp-bridge.mjs'
+    )
+    if (fsSync.existsSync(unpackedCandidate)) return unpackedCandidate
+    const directCandidate = path.join(process.resourcesPath, 'cai-mcp-bridge.mjs')
+    if (fsSync.existsSync(directCandidate)) return directCandidate
+    return unpackedCandidate
+  }
+  return path.resolve(app.getAppPath(), 'resources', 'cai-mcp-bridge.mjs')
+}
+
+const onboardingService = new McpAgentOnboarding({
+  bridgeScriptPath: resolveBridgeScriptPath(),
+  detectInstalledAppIds: async () => {
+    const snapshot = await agentUpdates.inspect()
+    return snapshot.rows.filter((row) => row.installedVersion !== null).map((row) => row.id)
+  }
+})
+
+/**
+ * 解析本机回环 MCP 端点地址。
+ * @returns 指向当前监听端口的 HTTP 端点 URL。
+ */
+function getLoopbackEndpoint(): string {
+  return `http://127.0.0.1:${server.getListeningPort()}/mcp`
+}
+
+/**
+ * 面向内置设置插件暴露的一键接入向导门面。
+ */
+export const mcpOnboarding = {
+  /**
+   * 扫描本机已安装的 AI 客户端及配置状态。
+   * @returns 客户端列表。
+   */
+  detect: async (): Promise<McpOnboardingAgentInfo[]> => {
+    return await onboardingService.detectAgents()
+  },
+  /**
+   * 生成指定客户端的配置片段与合并差异预览。
+   * @param agentId 目标客户端 ID。
+   * @param plainToken 可选客户端 Bearer Token。
+   * @returns 配置预览载荷。
+   */
+  preview: async (
+    agentId: McpOnboardingAgentId,
+    plainToken?: string
+  ): Promise<McpOnboardingPreview> => {
+    return await onboardingService.previewConfig(agentId, getLoopbackEndpoint(), plainToken)
+  },
+  /**
+   * 校验哈希并安全备份后原子写入配置文件。
+   * @param agentId 目标客户端 ID。
+   * @param plainToken 客户端明文 Token。
+   * @param expectedHash 预览期获取的文件哈希。
+   * @returns 更新后的预览信息。
+   */
+  apply: async (
+    agentId: McpOnboardingAgentId,
+    plainToken: string,
+    expectedHash: string | null
+  ): Promise<McpOnboardingPreview> => {
+    return await onboardingService.applyConfig(
+      agentId,
+      getLoopbackEndpoint(),
+      plainToken,
+      expectedHash
+    )
+  },
+  /**
+   * 从 `.cai-mcp.bak` 快照恢复目标配置文件。
+   * @param agentId 目标客户端 ID。
+   * @returns 回滚是否成功。
+   */
+  rollback: async (agentId: McpOnboardingAgentId): Promise<boolean> => {
+    return await onboardingService.rollbackConfig(agentId)
+  },
+  /**
+   * 使用客户端 Token 对本机 MCP 服务发起真实探测。
+   * @param plainToken 客户端明文 Token。
+   * @returns 探测结果。
+   */
+  probe: async (plainToken: string): Promise<McpOnboardingProbeResult> => {
+    return await onboardingService.probeEndpoint(getLoopbackEndpoint(), plainToken)
+  }
+}
+
+/**
+ * 触发用户交互式区域截图并兼容 AbortSignal 提前取消。
+ * @param signal 请求级取消信号。
+ * @returns 截图结果与 PNG base64。
+ */
+async function captureRegionInteractive(signal?: AbortSignal): Promise<McpRegionCaptureOutput> {
+  if (signal?.aborted) {
+    return { success: false }
   }
 
-  /**
-   * 保存 MCP 服务配置到数据库。
-   */
-  public async saveConfig(config: Partial<McpServerConfig>): Promise<McpServerConfig> {
-    this.config = { ...this.config, ...config }
-    databaseAPI.dbPut(DB_KEY, {
-      enabled: this.config.enabled,
-      port: this.config.port,
-      apiKey: this.config.apiKey
+  return await new Promise<McpRegionCaptureOutput>((resolve) => {
+    let settled = false
+    const finish = (output: McpRegionCaptureOutput): void => {
+      if (settled) return
+      settled = true
+      signal?.removeEventListener('abort', onAbort)
+      resolve(output)
+    }
+    const onAbort = (): void => {
+      finish({ success: false })
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+
+    if (process.platform === 'linux') {
+      handleLinuxScreenShot((image) => {
+        finish({ success: Boolean(image), base64: image || undefined })
+      })
+      return
+    }
+
+    ScreenCapture.start({ autoConfirm: true }, (result) => {
+      if (result.success && result.base64) {
+        finish({
+          success: true,
+          base64: result.base64,
+          width: result.width,
+          height: result.height,
+          x: result.x,
+          y: result.y
+        })
+        return
+      }
+      // 部分环境下原生回调不直接携带 base64，回退到 screenWindow 从剪贴板读出刚截取的图像。
+      if (result.success) {
+        screenWindow(
+          (image, bounds) => {
+            finish({
+              success: Boolean(image),
+              base64: image || undefined,
+              width: bounds?.width ?? result.width,
+              height: bounds?.height ?? result.height,
+              x: bounds?.x ?? result.x,
+              y: bounds?.y ?? result.y
+            })
+          },
+          { autoConfirm: true }
+        )
+        return
+      }
+      finish({ success: false })
     })
-    return this.config
-  }
+  })
+}
 
-  /**
-   * 获取当前配置；若缺少 API Key，会即时生成并落库。
-   */
-  public getConfig(): McpServerConfig {
-    if (!this.config.apiKey) {
-      this.config.apiKey = this.generateApiKey()
-      this.saveConfig({ apiKey: this.config.apiKey })
+/**
+ * 创建绑定到 CAI MCP 专用隔离 Session 的受控 ZBrowser 窗口。
+ * @param options 窗口显示与尺寸配置。
+ * @returns BrowserWindow 实例。
+ */
+function createMcpZBrowserWindow(options: {
+  show: boolean
+  width?: number
+  height?: number
+}): BrowserWindow {
+  const sess = zbrowserManager.getOrCreateSession(ZBROWSER_MCP_NAMESPACE, 'CAI MCP')
+  const win = new BrowserWindow({
+    width: options.width ?? 1100,
+    height: options.height ?? 760,
+    show: options.show,
+    webPreferences: {
+      session: sess,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true
     }
-    return { ...this.config }
-  }
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  return win
+}
 
-  /**
-   * 生成用于本地 MCP 访问鉴权的随机 API Key。
-   */
-  public generateApiKey(): string {
-    return randomBytes(16).toString('hex')
-  }
-
-  /**
-   * 启动 MCP HTTP 服务。
-   */
-  public start(): boolean {
-    if (this.server) {
-      this.stop()
+// 延迟加载 clipboardManager 与 pluginToastAPI，避免与 api/index 初始化产生循环依赖。
+registerMvpBuiltinTools(server, {
+  clipboard: {
+    getHistory: async (page, pageSize) => {
+      const { default: clipboardManager } = await import('../managers/clipboardManager')
+      return await clipboardManager.getHistory(page, pageSize)
+    },
+    getItemById: async (id) => {
+      const { default: clipboardManager } = await import('../managers/clipboardManager')
+      return await clipboardManager.getItemById(id)
+    },
+    previewHistoryImage: async (id) => {
+      const { default: clipboardManager } = await import('../managers/clipboardManager')
+      return await clipboardManager.previewHistoryImage(id)
+    },
+    writeContent: (data) => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const clipboardManager = require('../managers/clipboardManager').default
+      return clipboardManager.writeContent(data)
+    },
+    getDataGuardConfig: () => server.getDataGuardConfig()
+  },
+  desktop: {
+    getActiveWindow: (): McpDesktopWindowInfo | null => {
+      const active = WindowManager.getActiveWindow()
+      if (!active) return null
+      return {
+        app: active.app,
+        title: active.title,
+        bundleId: active.bundleId,
+        pid: active.pid,
+        className: active.className
+      }
+    },
+    getLastWindow: (): McpDesktopWindowInfo | null => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const clipboardManager = require('../managers/clipboardManager').default
+      return clipboardManager.getCurrentWindow()
+    },
+    captureRegion: captureRegionInteractive,
+    getDataGuardConfig: () => server.getDataGuardConfig()
+  },
+  flow: {
+    readSavedFlowsDoc: () => lmdbInstance.get('PLUGIN/string-tools/string-flows-v1'),
+    hybridFlow: {
+      listPresets: () => hybridFlowService.listPresets(),
+      runPreset: (params, signal) => hybridFlowService.run(params, signal)
     }
+  },
+  hub: {
+    getTranslationStatus: () => translationManager.getStatus(),
+    translateOffline: (text) => translationManager.translate(text),
+    getAgentUpdatesSnapshot: () => agentUpdates.inspect(),
+    getAgentQuotaStates: async () => {
+      const entries = await Promise.all(
+        (Object.keys(AGENT_QUOTA_PROVIDERS) as AgentQuotaId[]).map(async (id) => [
+          id,
+          await manageAgentQuota(id, 'inspect')
+        ])
+      )
+      return Object.fromEntries(entries) as Record<AgentQuotaId, AgentQuotaState>
+    },
+    showToast: (title, message) => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const pluginToastAPI = require('../api/plugin/toast').default
+      pluginToastAPI.showToast({ message: `${title}：${message}`, type: 'info' })
+    }
+  }
+})
 
+// 注册 V2 进阶内置桌面工具（窗口激活、交互确认、ZBrowser、指令启动与受控粘贴）。
+registerV2BuiltinTools(server, {
+  activateWindow: (target) => {
+    const id = process.platform === 'win32' ? target.pid : target.bundleId || target.appName
+    if (!id) return false
     try {
-      this.server = createServer((req, res) => this.handleRequest(req, res))
-
-      this.server.on('error', (error: NodeJS.ErrnoException) => {
-        console.error('[McpServer] 服务器错误:', error)
-        if (error.code === 'EADDRINUSE') {
-          console.error(`[McpServer] 端口 ${this.config.port} 已被占用`)
-        }
-        this.server = null
-      })
-
-      // 监听全部网卡地址，允许局域网内其他设备通过本机 IP 访问。
-      this.server.listen(this.config.port, '0.0.0.0', () => {
-        console.log(`[McpServer] 服务已启动: http://0.0.0.0:${this.config.port}/mcp`)
-      })
-
-      return true
-    } catch (error) {
-      console.error('[McpServer] 启动失败:', error)
-      this.server = null
+      return WindowManager.activateWindow(id)
+    } catch {
       return false
     }
-  }
-
-  /**
-   * 停止 MCP HTTP 服务。
-   */
-  public stop(): void {
-    if (this.server) {
-      this.server.close(() => {
-        console.log('[McpServer] 服务已停止')
-      })
-      this.server = null
+  },
+  askUserConfirm: async ({ title, message, options, signal }) => {
+    if (signal?.aborted) {
+      return { cancelled: true, selectedIndex: -1 }
     }
-  }
-
-  /**
-   * 返回服务当前是否处于监听状态。
-   */
-  public isRunning(): boolean {
-    return this.server !== null && this.server.listening
-  }
-
-  /**
-   * 发送 JSON 响应，并附带 MCP 所需的基础 CORS 头。
-   */
-  private sendRawJson(res: ServerResponse, statusCode: number, body: unknown): void {
-    res.writeHead(statusCode, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+    const cancelId = options.length
+    const result = await dialog.showMessageBox({
+      type: 'question',
+      title,
+      message,
+      buttons: [...options, '取消'],
+      cancelId
     })
-    res.end(JSON.stringify(body))
-  }
-
-  /**
-   * 返回空响应，主要用于 OPTIONS 和 JSON-RPC notification。
-   */
-  private sendNoContent(res: ServerResponse): void {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
-    })
-    res.end()
-  }
-
-  /**
-   * 处理所有进入 MCP 服务的 HTTP 请求。
-   */
-  private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (req.method === 'OPTIONS') {
-      this.sendNoContent(res)
-      return
+    if (result.response >= options.length || result.response < 0) {
+      return { cancelled: true, selectedIndex: -1 }
     }
-
-    const requestUrl = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`)
-    const pathname = requestUrl.pathname
-
-    if (req.method === 'GET' && pathname === '/mcp') {
-      this.sendRawJson(res, 200, {
-        name: 'CAI.Tools MCP',
-        protocolVersion: MCP_PROTOCOL_VERSION,
-        message: 'Use POST /mcp with JSON-RPC 2.0'
-      })
-      return
-    }
-
-    if (req.method !== 'POST' || pathname !== '/mcp') {
-      this.sendMcpError(res, null, -32601, 'Method not found')
-      return
-    }
-
-    // 同时支持标准 Authorization: Bearer 和 ?key= 查询参数鉴权。
-    const authHeader = req.headers['authorization']
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null
-    const queryToken = requestUrl.searchParams.get('key')
-    const token = bearerToken || queryToken
-    if (!token || token !== this.config.apiKey) {
-      this.sendMcpError(res, null, -32001, 'API 密钥无效')
-      return
-    }
-
-    try {
-      const body = await this.readBody(req)
-      await this.handleMcpRequest(res, body)
-    } catch (error) {
-      console.error('[McpServer] 请求处理失败:', error)
-      this.sendMcpError(
-        res,
-        null,
-        -32603,
-        error instanceof Error ? error.message : 'Internal error'
-      )
-    }
-  }
-
-  /**
-   * 读取并解析请求体，仅接受 JSON 对象。
-   */
-  private readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-    return new Promise((resolve, reject) => {
-      const chunks: Buffer[] = []
-      let size = 0
-      const maxBodySize = 1024 * 1024
-
-      req.on('data', (chunk: Buffer) => {
-        size += chunk.length
-        if (size > maxBodySize) {
-          reject(new Error('请求体过大'))
-          req.destroy()
-          return
-        }
-        chunks.push(chunk)
-      })
-
-      req.on('end', () => {
-        const raw = Buffer.concat(chunks).toString('utf-8')
-        if (!raw) {
-          resolve({})
-          return
-        }
-        try {
-          resolve(JSON.parse(raw))
-        } catch {
-          reject(new Error('无效的 JSON 格式'))
-        }
-      })
-
-      req.on('error', reject)
-    })
-  }
-
-  /**
-   * 校验 JSON-RPC 基础结构，并将请求转发到 MCP 路由层。
-   */
-  private async handleMcpRequest(
-    res: ServerResponse,
-    body: Record<string, unknown>
-  ): Promise<void> {
-    const request = body as JsonRpcRequest
-    const id = request.id ?? null
-
-    try {
-      // 这里只接受标准 JSON-RPC 2.0 请求，避免把普通 HTTP 调用混入 MCP 入口。
-      if (request.jsonrpc !== '2.0' || typeof request.method !== 'string' || !request.method) {
-        this.sendMcpError(res, id, -32600, 'Invalid Request')
-        return
-      }
-
-      const result = await this.routeMcpRequest(request)
-      if (request.id === undefined) {
-        this.sendNoContent(res)
-        return
-      }
-      this.sendMcpResult(res, id, result)
-    } catch (error: unknown) {
-      if (error instanceof McpProtocolError) {
-        this.sendMcpError(res, id, error.code, error.message, error.data)
-        return
-      }
-      this.sendMcpError(res, id, -32603, error instanceof Error ? error.message : 'Internal error')
-    }
-  }
-
-  /**
-   * 路由 MCP 方法。
-   * 当前仅实现 initialize、ping、tools/list、tools/call 等基础能力。
-   */
-  private async routeMcpRequest(request: JsonRpcRequest): Promise<unknown> {
-    switch (request.method) {
-      case 'initialize':
-        return {
-          protocolVersion: MCP_PROTOCOL_VERSION,
-          capabilities: {
-            tools: {}
-          },
-          serverInfo: {
-            name: 'cai-tools-mcp',
-            version: app.getVersion()
-          }
-        }
-      case 'notifications/initialized':
-        return {}
-      case 'ping':
-        return {}
-      case 'tools/list':
-        return {
-          tools: pluginToolsAPI
-            .getAllDeclaredToolEntries({ includeDisabled: false })
-            .map((tool) => ({
-              name: tool.mcpName,
-              title: `${tool.pluginName} / ${tool.toolName}`,
-              description: tool.description,
-              inputSchema: tool.inputSchema
-            }))
-        }
-      case 'tools/call':
-        return await this.handleToolCall(request.params)
-      default:
-        throw new McpProtocolError(-32601, `Method not found: ${request.method}`)
-    }
-  }
-
-  /**
-   * 执行 tools/call：
-   * 先解析工具名，再按需唤起插件，最后调用 preload 中注册的 handler。
-   */
-  private async handleToolCall(params?: Record<string, unknown>): Promise<unknown> {
-    const toolName = typeof params?.name === 'string' ? params.name : ''
-    if (!toolName) {
-      throw new McpProtocolError(-32602, 'tools/call 缺少 name 参数')
-    }
-
-    const toolEntry = pluginToolsAPI
-      .getAllDeclaredToolEntries({ includeDisabled: false })
-      .find((tool) => tool.mcpName === toolName)
-    if (!toolEntry) {
-      throw new McpProtocolError(-32602, `未找到工具: ${toolName}`)
-    }
-
-    const webContents = await pluginToolsAPI.ensurePluginToolReady(
-      toolEntry.pluginPath,
-      toolEntry.toolName
-    )
-    if (!webContents) {
-      throw new McpProtocolError(-32000, `插件 "${toolEntry.pluginName}" 未能就绪`)
-    }
-
-    const result = await pluginToolsAPI.executeRegisteredTool(
-      webContents,
-      toolEntry.toolName,
-      params?.arguments ?? {}
-    )
-
-    // 插件可直接返回 MCP 标准 content 数组（支持 text/image 等多模态内容）
-    if (result && typeof result === 'object' && Array.isArray((result as any).content)) {
-      return { content: (result as any).content }
-    }
-
     return {
-      // 同时返回文本结果和结构化结果，方便标准 MCP 客户端和调试工具消费。
-      content: [
-        {
-          type: 'text',
-          text: this.stringifyToolResult(result)
-        }
-      ],
-      ...(result !== undefined ? { structuredContent: result } : {})
+      cancelled: false,
+      selectedIndex: result.response,
+      selectedOption: options[result.response]
     }
-  }
-
-  /**
-   * 将任意工具返回值转成 MCP 文本内容，便于通用客户端展示。
-   */
-  private stringifyToolResult(result: unknown): string {
-    if (typeof result === 'string') return result
-    if (result === undefined) return ''
-    return JSON.stringify(result)
-  }
-
-  /**
-   * 发送 JSON-RPC 成功结果。
-   */
-  private sendMcpResult(res: ServerResponse, id: string | number | null, result: unknown): void {
-    const response: JsonRpcResponse = {
-      jsonrpc: '2.0',
-      id,
-      result
+  },
+  fetchBrowserPageHtml: async (url, waitMs, signal) => {
+    const win = createMcpZBrowserWindow({ show: false })
+    const onAbort = (): void => {
+      if (!win.isDestroyed()) win.destroy()
     }
-    this.sendRawJson(res, 200, response)
-  }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    try {
+      await win.loadURL(url)
+      if (waitMs > 0) {
+        await new Promise((r) => setTimeout(r, waitMs))
+      }
+      const currentUrl = win.webContents.getURL()
+      const title = win.getTitle()
+      const html = (await win.webContents.executeJavaScript(
+        'document.documentElement ? document.documentElement.outerHTML : ""'
+      )) as string
+      return { url: currentUrl, title, html }
+    } finally {
+      signal?.removeEventListener('abort', onAbort)
+      if (!win.isDestroyed()) win.destroy()
+    }
+  },
+  openInteractiveBrowser: async (url, options) => {
+    const win = createMcpZBrowserWindow({
+      show: true,
+      width: options?.width,
+      height: options?.height
+    })
+    zbrowserManager.addIdleWindow(ZBROWSER_MCP_NAMESPACE, win.id)
+    win.on('closed', () => {
+      zbrowserManager.removeIdleWindow(ZBROWSER_MCP_NAMESPACE, win.id)
+    })
+    await win.loadURL(url)
+    return {
+      windowId: win.id,
+      url: win.webContents.getURL(),
+      title: win.getTitle()
+    }
+  },
+  runBrowserSteps: async (windowId, steps, validateUrl) => {
+    const win = BrowserWindow.fromId(windowId)
+    if (!win || win.isDestroyed()) {
+      throw new Error(`ZBrowser 窗口不存在或已关闭: ${windowId}`)
+    }
+    const currentUrl = win.webContents.getURL()
+    const check = validateUrl(currentUrl)
+    if (!check.allowed) {
+      throw new Error(check.reason || '当前页面不在白名单内，拒绝执行步骤')
+    }
 
-  /**
-   * 发送 JSON-RPC 错误结果。
-   */
-  private sendMcpError(
-    res: ServerResponse,
-    id: string | number | null,
-    code: number,
-    message: string,
-    data?: unknown
-  ): void {
-    const response: JsonRpcResponse = {
-      jsonrpc: '2.0',
-      id,
-      error: {
-        code,
-        message,
-        ...(data !== undefined ? { data } : {})
+    const results: unknown[] = []
+    for (const step of steps) {
+      if (step.action === 'wait') {
+        await new Promise((r) => setTimeout(r, step.ms ?? 300))
+        results.push({ action: 'wait', ms: step.ms ?? 300 })
+        continue
+      }
+      if (step.action === 'click') {
+        const clicked = await win.webContents.executeJavaScript(
+          `(() => { const el = document.querySelector(${JSON.stringify(step.selector)}); if (!el) return false; el.click(); return true; })()`
+        )
+        results.push({ action: 'click', selector: step.selector, ok: Boolean(clicked) })
+        continue
+      }
+      if (step.action === 'fill') {
+        const filled = await win.webContents.executeJavaScript(
+          `(() => { const el = document.querySelector(${JSON.stringify(step.selector)}); if (!el) return false; el.value = ${JSON.stringify(step.value ?? '')}; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`
+        )
+        results.push({ action: 'fill', selector: step.selector, ok: Boolean(filled) })
+        continue
+      }
+      if (step.action === 'extract_text') {
+        const text = await win.webContents.executeJavaScript(
+          `(() => { const el = document.querySelector(${JSON.stringify(step.selector)}); return el ? (el.innerText || el.textContent || '') : null; })()`
+        )
+        results.push({ action: 'extract_text', selector: step.selector, text })
       }
     }
-    this.sendRawJson(res, 200, response)
-  }
-}
 
-export default new McpServer()
+    return { url: win.webContents.getURL(), results }
+  },
+  launchCommand: async ({ pluginName, featureCode, payload }) => {
+    const plugins = databaseAPI.dbGet('plugins')
+    if (!Array.isArray(plugins)) {
+      return { success: false, error: '未读取到已安装插件列表' }
+    }
+    const matched = plugins.find(
+      (item: { name?: string; path?: string }) => item?.name === pluginName
+    ) as { name: string; path: string } | undefined
+    if (!matched?.path) {
+      return { success: false, error: `未找到已安装插件: ${pluginName}` }
+    }
+    const res = await server.launchPluginCommand({
+      path: matched.path,
+      type: 'plugin',
+      name: matched.name,
+      featureCode,
+      ...(payload !== undefined
+        ? {
+            cmdType: 'over',
+            param: { type: 'over', code: featureCode || '', payload }
+          }
+        : {})
+    })
+    return {
+      success: res?.success !== false,
+      error: typeof res?.error === 'string' ? res.error : undefined
+    }
+  },
+  pasteToActiveWindow: async (text) => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const clipboardManager = require('../managers/clipboardManager').default
+    clipboardManager.temporaryCancelWatch()
+    const written = clipboardManager.writeContent({ type: 'text', content: text })
+    if (!written) return false
+    return WindowManager.simulatePaste()
+  },
+  getActiveWindow: () => {
+    const active = WindowManager.getActiveWindow()
+    if (!active) return null
+    return {
+      app: active.app,
+      title: active.title,
+      bundleId: active.bundleId,
+      pid: active.pid
+    }
+  },
+  getDataGuardConfig: () => server.getDataGuardConfig(),
+  getClientDomainAllowlist: (clientId) => server.getClientDomainAllowlist(clientId)
+})
+
+export default server

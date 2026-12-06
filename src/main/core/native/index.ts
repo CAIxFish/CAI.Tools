@@ -4,6 +4,7 @@ import { execSync, fork, spawnSync } from 'child_process'
 import { app, clipboard } from 'electron'
 import macZToolsNative from '../../../../resources/lib/mac/ztools_native.node?asset'
 import winZToolsNative from '../../../../resources/lib/win/ztools_native.node?asset'
+import { isDevelopmentRuntime } from '../runtimeMode'
 
 // 原生日志默认关闭：只有设置里的调试控制台开启时才向临时目录写入日志
 // （NativeLogger.setEnabled 联动）。必须在下方 require 原生模块之前设置——
@@ -1211,14 +1212,14 @@ export class WindowsShortcutScanner {
       const runnerStartedAt = process.hrtime.bigint()
 
       // packaged runner 位于 asarUnpack，开发环境则直接使用仓库 resources。
-      const runnerPath = app.isPackaged
-        ? path.join(
+      const runnerPath = isDevelopmentRuntime()
+        ? path.join(app.getAppPath(), 'resources', 'windows-shortcut-scanner-runner.cjs')
+        : path.join(
             process.resourcesPath,
             'app.asar.unpacked',
             'resources',
             'windows-shortcut-scanner-runner.cjs'
           )
-        : path.join(app.getAppPath(), 'resources', 'windows-shortcut-scanner-runner.cjs')
       const child = fork(runnerPath, [winZToolsNative], {
         env: {
           ...process.env,

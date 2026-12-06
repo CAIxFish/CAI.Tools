@@ -65,9 +65,11 @@ describe('providerShared', () => {
   })
 
   describe('ALL_PROVIDER_TYPES', () => {
-    it('includes translation and ocr', () => {
+    it('includes translation, ocr, tts and stt', () => {
       expect(ALL_PROVIDER_TYPES).toContain('translation')
       expect(ALL_PROVIDER_TYPES).toContain('ocr')
+      expect(ALL_PROVIDER_TYPES).toContain('tts')
+      expect(ALL_PROVIDER_TYPES).toContain('stt')
       expect(ALL_PROVIDER_TYPES).not.toContain('ai')
     })
   })

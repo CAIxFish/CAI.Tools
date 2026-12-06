@@ -1,0 +1,69 @@
+param(
+    [Parameter(Mandatory)] [string] $Installer
+)
+
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    throw 'The installer isolation check requires a disposable GitHub-hosted Windows runner.'
+}
+
+$installRoot = Join-Path $env:RUNNER_TEMP ('cai-isolation-' + [guid]::NewGuid())
+$legacyId = 'link.eiot.ztools'
+$legacyRun = '"C:\CAI-Isolation-Test\ZTools.exe"'
+$legacyApproval = [byte[]](2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+$foreignAssociation = 'ZTools.IsolationFixture'
+
+$registry = [Microsoft.Win32.Registry]::CurrentUser
+$runKey = $registry.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Run')
+$approvalKey = $registry.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run')
+$zpxKey = $registry.CreateSubKey('Software\Classes\.zpx')
+$fixturesWritten = $false
+
+function Assert-ForeignRegistrations {
+    if ($runKey.GetValue($legacyId) -ne $legacyRun) {
+        throw 'The installer changed the ZTools startup command.'
+    }
+    if (($approvalKey.GetValue($legacyId) -join ',') -ne ($legacyApproval -join ',')) {
+        throw 'The installer changed the ZTools startup approval.'
+    }
+    if ($zpxKey.GetValue('') -ne $foreignAssociation) {
+        throw 'The installer changed an existing .zpx association.'
+    }
+}
+
+try {
+    if ($null -ne $runKey.GetValue($legacyId) -or
+        $null -ne $approvalKey.GetValue($legacyId) -or
+        $null -ne $zpxKey.GetValue('')) {
+        throw 'The registry fixtures must start in an unused test profile.'
+    }
+
+    # Seed the registrations another app owns before running the real installer.
+    $fixturesWritten = $true
+    $runKey.SetValue($legacyId, $legacyRun)
+    $approvalKey.SetValue($legacyId, $legacyApproval, 'Binary')
+    $zpxKey.SetValue('', $foreignAssociation)
+
+    $setup = Start-Process -FilePath $Installer -ArgumentList "/S /currentuser /D=$installRoot" -Wait -PassThru
+    if ($setup.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $installRoot 'CAI.Tools.exe'))) {
+        throw "CAI installation failed with exit code $($setup.ExitCode)."
+    }
+    Assert-ForeignRegistrations
+
+    $uninstaller = Join-Path $installRoot 'Uninstall CAI.exe'
+    $remove = Start-Process -FilePath $uninstaller -ArgumentList '/S /currentuser' -Wait -PassThru
+    if ($remove.ExitCode -ne 0 -or (Test-Path -LiteralPath (Join-Path $installRoot 'CAI.Tools.exe'))) {
+        throw "CAI uninstall failed with exit code $($remove.ExitCode)."
+    }
+    Assert-ForeignRegistrations
+    Write-Host 'CAI install and uninstall preserved the existing startup and .zpx registrations.'
+} finally {
+    if ($fixturesWritten) {
+        $runKey.DeleteValue($legacyId, $false)
+        $approvalKey.DeleteValue($legacyId, $false)
+        $zpxKey.DeleteValue('', $false)
+    }
+    $zpxKey.Dispose()
+    $approvalKey.Dispose()
+    $runKey.Dispose()
+}

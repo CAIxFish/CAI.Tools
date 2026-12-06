@@ -277,7 +277,7 @@ try {
   await writeStatus()
   expect(external, '启动、设置通用页及静置期间出现非本机请求').toEqual([])
 
-  // 观察结束后才进行用户主动允许的市场与上游查询。
+  // 观察结束后才主动访问插件市场。
   phase = 'active-allowed-network'
   await writeStatus()
   const market = await inSettings('window.ztools.internal.fetchPluginMarket()')
@@ -286,9 +286,6 @@ try {
     count: Array.isArray(market) ? market.length : market?.data?.length
   }
   expect(status.market.success).toBe(true)
-  const upstream = await inSettings('window.ztools.internal.checkUpstreamUpdate()')
-  status.upstream = upstream
-  expect(['available', 'up-to-date', 'unavailable']).toContain(upstream.kind)
   if (installMarket) {
     const installed = await inSettings(
       `window.ztools.internal.installPluginFromMarket({ name: 'code-snippets', version: '1.2.0' })`

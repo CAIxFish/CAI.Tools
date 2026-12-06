@@ -1,8 +1,8 @@
 {
-  "$schema": "node_modules/@ztools-center/ztools-api-types/resource/ztools.schema.json",
+  "$schema": "../../../ztools-api-types/resource/ztools.schema.json",
   "name": "setting",
   "title": "设置",
-  "description": "CAI.Tools 内置设置插件",
+  "description": "CAI 内置设置插件",
   "author": "Caicy",
   "version": "1.0.0",
   "main": "index.html",
@@ -11,6 +11,12 @@
     "main": "http://localhost:5177"
   },
   "features": [
+    {
+      "code": "ui.router?router=AgentQuota",
+      "explain": "查看 AI 应用额度",
+      "icon": "logo.png",
+      "cmds": ["查额度", "AI 应用额度", "TRAE 积分"]
+    },
     {
       "code": "ui.router?router=GeneralSetting",
       "explain": "应用设置",
@@ -82,9 +88,9 @@
     },
     {
       "code": "ui.router?router=About",
-      "explain": "关于 CAI.Tools",
+      "explain": "关于 CAI",
       "icon": "logo.png",
-      "cmds": ["关于 CAI.Tools"]
+      "cmds": ["关于 CAI"]
     },
     {
       "code": "function.local-launch-add?router=LocalLaunch",
@@ -114,9 +120,9 @@
     },
     {
       "code": "function.exit",
-      "explain": "退出 CAI.Tools",
+      "explain": "退出 CAI",
       "icon": "logo.png",
-      "cmds": ["退出 CAI.Tools"]
+      "cmds": ["退出 CAI"]
     }
   ]
 }

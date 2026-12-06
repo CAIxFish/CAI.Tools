@@ -1,9 +1,11 @@
-import { app } from 'electron'
 import fsSync from 'fs'
 import path from 'path'
 import { pathToFileURL } from 'url'
 import api from '../api/index'
 import { BUNDLED_INTERNAL_PLUGIN_NAMES, getInternalPluginPath } from './internalPlugins'
+import { isDevelopmentRuntime } from './runtimeMode'
+
+const RETIRED_BUNDLED_PLUGINS = new Set(['companion', 'windows-context-menu'])
 
 /**
  * 加载所有内置插件，并在应用启动时将插件信息写入数据库。
@@ -12,13 +14,20 @@ import { BUNDLED_INTERNAL_PLUGIN_NAMES, getInternalPluginPath } from './internal
 export function loadInternalPlugins(): void {
   console.log('[InternalPlugin] 开始加载内置插件...')
 
-  const isDev = !app.isPackaged
+  const isDev = isDevelopmentRuntime()
   const existingPlugins = api.dbGet('plugins') || []
 
-  // 移除旧的内置插件记录（基于名称判断）
-  const filteredPlugins = existingPlugins.filter(
-    (p: any) => !BUNDLED_INTERNAL_PLUGIN_NAMES.includes(p.name)
-  )
+  // 旧版记录可能仍指向随包内置的已下线插件。仅移除这类注册记录，保留用户安装项和数据。
+  const filteredPlugins = existingPlugins.filter((plugin: { name: string; path?: string }) => {
+    if (BUNDLED_INTERNAL_PLUGIN_NAMES.includes(plugin.name)) return false
+    if (!RETIRED_BUNDLED_PLUGINS.has(plugin.name) || typeof plugin.path !== 'string') return true
+
+    const normalizedPath = plugin.path.replaceAll('\\', '/').replace(/\/+$/, '')
+    return !(
+      normalizedPath.endsWith(`/app.asar.unpacked/internal-plugins/${plugin.name}`) ||
+      normalizedPath.endsWith(`/internal-plugins/${plugin.name}/public`)
+    )
+  })
 
   // 重新加载所有内置插件
   for (const pluginName of BUNDLED_INTERNAL_PLUGIN_NAMES) {

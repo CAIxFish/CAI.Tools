@@ -367,7 +367,7 @@ class WindowManager {
     // 根据平台设置不同的窗口配置
     const windowConfig: Electron.BrowserWindowConstructorOptions = {
       type: 'panel',
-      title: 'CAI.Tools',
+      title: 'CAI',
       width: WINDOW_WIDTH,
       height: initialHeight,
       alwaysOnTop: true,
@@ -639,7 +639,7 @@ class WindowManager {
     this.tray = new Tray(icon)
 
     // 设置托盘提示文字
-    this.tray.setToolTip('CAI.Tools')
+    this.tray.setToolTip('CAI')
 
     // 创建右键菜单
     this.createTrayMenu()
@@ -1626,9 +1626,13 @@ class WindowManager {
   }
 
   /**
-   * 显示设置页面
+   * 显示设置插件中的受信内置页面。
+   * @param route 可信的设置路由名。
+   * @returns 页面打开处理完成的 Promise。
    */
-  public async showSettings(): Promise<void> {
+  public async showSettings(
+    route: 'GeneralSetting' | 'AgentUpdates' = 'GeneralSetting'
+  ): Promise<void> {
     if (!this.mainWindow) return
 
     // 如果当前有插件在显示，先隐藏插件
@@ -1660,7 +1664,7 @@ class WindowManager {
       const result = await api.launchPlugin({
         path: settingPlugin.path,
         type: 'plugin',
-        featureCode: 'main',
+        featureCode: route === 'GeneralSetting' ? 'main' : `ui.router?router=${route}`,
         name: '设置'
       })
 

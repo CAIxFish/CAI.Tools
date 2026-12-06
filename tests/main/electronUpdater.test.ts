@@ -90,7 +90,10 @@ describe('ElectronUpdaterService cancellation', () => {
     expect(updaterMocks.quitAndInstall).not.toHaveBeenCalled()
   })
 
-  it('pins the public CAI.Tools local channel and refuses a foreign feed', async () => {
+  it('pins the public CAI.Tools stable channel and refuses a foreign feed' /**
+   * 验证正式版使用自有 latest 通道，且调用方不能指定外部更新源。
+   * @returns 来源约束断言完成后的 Promise。
+   */, async () => {
     const { autoUpdater } = await import('electron-updater')
     const service = new ElectronUpdaterService({
       onDownloadStart: vi.fn(),
@@ -102,11 +105,11 @@ describe('ElectronUpdaterService cancellation', () => {
     })
     expect(updaterMocks.setFeedURL).toHaveBeenCalledWith({
       provider: 'github',
-      owner: 'Caicy',
+      owner: 'CAIxFish',
       repo: 'CAI.Tools',
       private: false
     })
-    expect(autoUpdater.channel).toBe('local')
+    expect(autoUpdater.channel).toBe('latest')
     expect(autoUpdater.allowDowngrade).toBe(false)
     await expect(
       service.downloadAndInstall({
@@ -117,6 +120,42 @@ describe('ElectronUpdaterService cancellation', () => {
     ).resolves.toMatchObject({ success: false })
     expect(updaterMocks.downloadUpdate).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['3.2.0-preview.1', 'preview', true],
+    ['3.2.0-local.22', 'local', true],
+    ['3.2.0', 'latest', false]
+  ])(
+    'uses the matching channel for installed version %s',
+    /**
+     * 验证运行时通道与发布策略一致，正式版不会自动订阅预览版。
+     * @param version 当前安装版本。
+     * @param channel 预期的更新元数据通道。
+     * @param prerelease 是否允许读取预发布版本。
+     * @returns 通道配置断言完成后的 Promise。
+     */ async (version, channel, prerelease) => {
+      const { autoUpdater } = await import('electron-updater')
+      const originalVersion = autoUpdater.currentVersion.version
+      Object.assign(autoUpdater.currentVersion, { version })
+      let service: ElectronUpdaterService | undefined
+      try {
+        service = new ElectronUpdaterService({
+          onDownloadStart: vi.fn(),
+          onDownloadProgress: vi.fn(),
+          onDownloadCancelled: vi.fn(),
+          onDownloaded: vi.fn(),
+          onDownloadFailed: vi.fn(),
+          onBeforeInstall: vi.fn()
+        })
+        expect(autoUpdater.channel).toBe(channel)
+        expect(autoUpdater.allowPrerelease).toBe(prerelease)
+        expect(autoUpdater.allowDowngrade).toBe(false)
+      } finally {
+        service?.cleanup()
+        Object.assign(autoUpdater.currentVersion, { version: originalVersion })
+      }
+    }
+  )
 
   it('keeps the downloaded update and restores quit state when installation throws', async () => {
     const callbacks = {

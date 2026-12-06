@@ -3,6 +3,7 @@ import { NsisUpdater } from 'electron-updater'
 import { GitHubProvider } from 'electron-updater/out/providers/GitHubProvider'
 import type { AppAdapter } from 'electron-updater/out/AppAdapter'
 import type { ElectronHttpExecutor } from 'electron-updater/out/electronHttpExecutor'
+import { getGitHubUpdateChannel } from '../../src/shared/updateSource'
 
 /**
  * 使用实际 electron-updater 和隔离适配器建立版本策略测试实例。
@@ -12,21 +13,27 @@ import type { ElectronHttpExecutor } from 'electron-updater/out/electronHttpExec
 function updaterFor(version: string): NsisUpdater {
   const updater = new NsisUpdater(undefined, {
     version,
-    name: 'CAI.Tools',
+    name: 'CAI',
     isPackaged: true
   } as AppAdapter)
-  updater.channel = 'local'
-  updater.allowPrerelease = true
+  updater.channel = getGitHubUpdateChannel(version)
+  updater.allowPrerelease = updater.channel !== 'latest'
   updater.allowDowngrade = false
   updater.autoDownload = false
   return updater
 }
 
-describe('installed electron-updater local channel behavior', () => {
+describe('installed electron-updater release channel behavior', () => {
   it.each([
     ['3.2.0-local.9', '3.2.0-local.10', true],
     ['3.2.0-local.10', '3.2.0-local.9', false],
-    ['3.2.0-local.10', '3.2.0-local.10', false]
+    ['3.2.0-local.10', '3.2.0-local.10', false],
+    ['3.2.0-preview.1', '3.2.0-preview.2', true],
+    ['3.2.0-preview.2', '3.2.0-preview.1', false],
+    ['3.2.0-preview.1', '3.2.0-preview.1', false],
+    ['3.2.0', '3.2.1', true],
+    ['3.2.1', '3.2.0', false],
+    ['3.2.0', '3.2.0', false]
   ])('compares %s -> %s using real SemVer', async (current, next, available) => {
     const updater = updaterFor(current)
     // 只测试依赖内的版本策略，不读真实设备 staging 标识。
@@ -38,13 +45,13 @@ describe('installed electron-updater local channel behavior', () => {
     const request = vi.fn(async (options) => {
       if (options.path.endsWith('.atom'))
         return `<?xml version="1.0"?><feed>
-        <entry><title>stable</title><link href="https://github.com/Caicy/CAI.Tools/releases/tag/v99.0.0"/></entry>
-        <entry><title>local</title><link href="https://github.com/Caicy/CAI.Tools/releases/tag/v3.2.0-local.10"/></entry>
+        <entry><title>stable</title><link href="https://github.com/CAIxFish/CAI.Tools/releases/tag/v99.0.0"/></entry>
+        <entry><title>local</title><link href="https://github.com/CAIxFish/CAI.Tools/releases/tag/v3.2.0-local.10"/></entry>
       </feed>`
-      return 'version: 3.2.0-local.10\nfiles:\n  - url: CAI.Tools-setup.exe\n    sha512: fixture\n    size: 123\n'
+      return 'version: 3.2.0-local.10\nfiles:\n  - url: CAI-setup.exe\n    sha512: fixture\n    size: 123\n'
     })
     const provider = new GitHubProvider(
-      { provider: 'github', owner: 'Caicy', repo: 'CAI.Tools' },
+      { provider: 'github', owner: 'CAIxFish', repo: 'CAI.Tools' },
       updaterFor('3.2.0-local.9'),
       {
         platform: 'win32',
@@ -55,10 +62,10 @@ describe('installed electron-updater local channel behavior', () => {
     const update = await provider.getLatestVersion()
     expect(update.version).toBe('3.2.0-local.10')
     expect(request.mock.calls[1][0].path).toBe(
-      '/Caicy/CAI.Tools/releases/download/v3.2.0-local.10/local.yml'
+      '/CAIxFish/CAI.Tools/releases/download/v3.2.0-local.10/local.yml'
     )
     expect(provider.resolveFiles(update)[0].url.toString()).toBe(
-      'https://github.com/Caicy/CAI.Tools/releases/download/v3.2.0-local.10/CAI.Tools-setup.exe'
+      'https://github.com/CAIxFish/CAI.Tools/releases/download/v3.2.0-local.10/CAI-setup.exe'
     )
     expect(request.mock.calls.every(([options]) => options.hostname === 'github.com')).toBe(true)
   })

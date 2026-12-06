@@ -2,8 +2,15 @@
 /// <reference types="@ztools-center/ztools-api-types" />
 
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
-import type { DesktopPetConfig, PetSnapshot } from '@shared/desktopPetTypes'
-import type { LocalEditionInfo, UpstreamNotice } from '@shared/localEdition'
+import type { DbSettingsApi } from '@shared/mcp/mcpDbSettingsTypes'
+import type { LocalEditionInfo } from '@shared/localEdition'
+import type { AgentAppId, AgentUpdatesSnapshot } from '@shared/agentUpdates'
+import type { AgentQuotaAction, AgentQuotaId, AgentQuotaState } from '@shared/agentQuota'
+import type {
+  HybridFlowPreset,
+  HybridFlowRunResult,
+  HybridFlowStep
+} from '@shared/hybridFlow/hybridFlowTypes'
 import type {
   AiProviderInput,
   AiProviderMutationResult,
@@ -38,11 +45,12 @@ declare global {
       hideMainWindow: (isRestorePreWindow?: boolean) => boolean | Promise<boolean>
 
       internal: {
+        getAgentUpdates: () => Promise<AgentUpdatesSnapshot>
+        checkAgentUpdates: () => Promise<AgentUpdatesSnapshot>
+        setAgentUpdatesAutoCheck: (enabled: boolean) => Promise<AgentUpdatesSnapshot>
+        openAgentUpdatePage: (id: AgentAppId) => Promise<void>
+        agentQuota: (id: AgentQuotaId, action: AgentQuotaAction) => Promise<AgentQuotaState>
         getLocalEditionInfo: () => Promise<LocalEditionInfo>
-        checkUpstreamUpdate: () => Promise<UpstreamNotice>
-        openUpstreamRelease: (
-          url: string
-        ) => Promise<{ success: boolean; code?: string; error?: string }>
         // 数据库操作（主程序专用，直接操作 ZTOOLS 命名空间）
         dbPut: (key: string, data: any) => Promise<any>
         dbGet: (key: string) => Promise<any>
@@ -419,22 +427,15 @@ declare global {
         updateLocalAppSearch: (enabled: boolean) => Promise<void>
         updateRecentRows: (rows: number) => Promise<void>
         updatePinnedRows: (rows: number) => Promise<void>
-        updateClipboardConfig: (config: { retentionDays: number }) => Promise<void>
         updateSearchMode: (searchMode: 'aggregate' | 'list') => Promise<void>
         updateTabKeyFunction: (mode: 'navigate' | 'target-command') => Promise<void>
         updateTabTarget: (target: string) => Promise<void>
         updateSpaceOpenCommand: (enabled: boolean) => Promise<void>
-        updateFloatingBallDoubleClickCommand: (command: string) => Promise<void>
         setTheme: (theme: string) => Promise<void>
         updatePrimaryColor: (primaryColor: string, customColor?: string) => Promise<void>
         setTrayIconVisible: (visible: boolean) => Promise<void>
         setGameMode: (v: boolean) => Promise<void>
         setIgnoreHotkeysOnFullscreen: (v: boolean) => Promise<void>
-        setFloatingBallEnabled: (enabled: boolean) => Promise<{ success: boolean }>
-        getDesktopPetConfig: () => Promise<PetSnapshot>
-        setDesktopPetConfig: (config: DesktopPetConfig) => Promise<PetSnapshot>
-        setFloatingBallLetter: (letter: string) => Promise<{ success: boolean }>
-        getFloatingBallLetter: () => Promise<string>
         setLaunchAtLogin: (enable: boolean) => Promise<void>
         getLaunchAtLogin: () => Promise<boolean>
         setProxyConfig: (config: { enabled: boolean; url: string }) => Promise<{
@@ -884,9 +885,11 @@ declare global {
           ) => Promise<{ success: boolean; data?: AiRemoteModel[]; error?: string }>
         }
 
-        // Provider（翻译 / OCR 等）管理
+        // Provider（翻译 / OCR / 语音等）管理
         providers: {
-          getAll: <T extends 'translation' | 'ocr' = 'translation' | 'ocr'>(
+          getAll: <
+            T extends 'translation' | 'ocr' | 'tts' | 'stt' = 'translation' | 'ocr' | 'tts' | 'stt'
+          >(
             type?: T
           ) => Promise<{
             success: boolean
@@ -905,8 +908,8 @@ declare global {
           getSettings: () => Promise<{
             success: boolean
             data?: {
-              enabled: Partial<Record<'translation' | 'ocr', string[]>>
-              defaultId: Partial<Record<'translation' | 'ocr', string>>
+              enabled: Partial<Record<'translation' | 'ocr' | 'tts' | 'stt', string[]>>
+              defaultId: Partial<Record<'translation' | 'ocr' | 'tts' | 'stt', string>>
               params: Record<string, Record<string, unknown>>
             }
             error?: string
@@ -917,20 +920,20 @@ declare global {
           ) => Promise<{
             success: boolean
             data?: {
-              enabled: Partial<Record<'translation' | 'ocr', string[]>>
-              defaultId: Partial<Record<'translation' | 'ocr', string>>
+              enabled: Partial<Record<'translation' | 'ocr' | 'tts' | 'stt', string[]>>
+              defaultId: Partial<Record<'translation' | 'ocr' | 'tts' | 'stt', string>>
               params: Record<string, Record<string, unknown>>
             }
             error?: string
           }>
           setDefault: (
-            type: 'translation' | 'ocr',
+            type: 'translation' | 'ocr' | 'tts' | 'stt',
             providerId: string
           ) => Promise<{
             success: boolean
             data?: {
-              enabled: Partial<Record<'translation' | 'ocr', string[]>>
-              defaultId: Partial<Record<'translation' | 'ocr', string>>
+              enabled: Partial<Record<'translation' | 'ocr' | 'tts' | 'stt', string[]>>
+              defaultId: Partial<Record<'translation' | 'ocr' | 'tts' | 'stt', string>>
               params: Record<string, Record<string, unknown>>
             }
             error?: string
@@ -948,6 +951,69 @@ declare global {
             error?: string
           }>
           setTranslationEnabled: (enabled: boolean) => Promise<{ success: boolean }>
+          // 语音提供商音色、试听与本地神经语音管理
+          listVoices: (providerId?: string) => Promise<{
+            success: boolean
+            data?: Array<{
+              id: string
+              name: string
+              locale?: string
+              tag?: string
+              default?: boolean
+            }>
+            error?: string
+          }>
+          testVoice: (payload?: {
+            providerId?: string
+            text?: string
+            voice?: string
+            rate?: string
+          }) => Promise<{
+            success: boolean
+            data?: { audioBase64: string; mimeType: string; voiceId?: string }
+            error?: string
+          }>
+          getLocalVoiceStatus: () => Promise<{
+            success: boolean
+            data?: {
+              tts: {
+                status: 'idle' | 'downloading' | 'extracting' | 'initializing' | 'ready' | 'error'
+                progress?: number
+                message?: string
+                error?: string
+                installed?: boolean
+                diskBytes?: number
+              }
+              stt: {
+                status: 'idle' | 'downloading' | 'extracting' | 'initializing' | 'ready' | 'error'
+                progress?: number
+                message?: string
+                error?: string
+                installed?: boolean
+                diskBytes?: number
+              }
+              manifests?: {
+                tts?: { engineName: string; license: string; approxSizeLabel: string }
+                stt?: { engineName: string; license: string; approxSizeLabel: string }
+              }
+            }
+            error?: string
+          }>
+          downloadLocalVoice: (kind: 'tts' | 'stt') => Promise<{
+            success: boolean
+            data?: any
+            error?: string
+          }>
+          cancelLocalVoiceDownload: (kind: 'tts' | 'stt') => Promise<{
+            success: boolean
+            data?: any
+            error?: string
+          }>
+          uninstallLocalVoice: (kind: 'tts' | 'stt') => Promise<{
+            success: boolean
+            data?: any
+            error?: string
+          }>
         }
 
         // 网页快开
@@ -1044,25 +1110,37 @@ declare global {
           error?: string
         }>
         // MCP 服务配置与状态管理
+        mcpDb: DbSettingsApi
         mcpServerGetConfig: () => Promise<{
           success: boolean
           config?: {
             enabled: boolean
             port: number
             apiKey: string
+            bindHost?: '127.0.0.1' | '0.0.0.0'
+            allowLan?: boolean
+            killSwitch?: boolean
+            allowLegacyApiKey?: boolean
           }
           error?: string
         }>
         mcpServerSaveConfig: (config: {
-          enabled: boolean
-          port: number
-          apiKey: string
+          enabled?: boolean
+          port?: number
+          apiKey?: string
+          allowLan?: boolean
+          killSwitch?: boolean
+          allowLegacyApiKey?: boolean
         }) => Promise<{
           success: boolean
           config?: {
             enabled: boolean
             port: number
             apiKey: string
+            bindHost?: '127.0.0.1' | '0.0.0.0'
+            allowLan?: boolean
+            killSwitch?: boolean
+            allowLegacyApiKey?: boolean
           }
           error?: string
         }>
@@ -1076,12 +1154,14 @@ declare global {
           running?: boolean
           error?: string
         }>
-        // 当前已安装插件中声明的 MCP 工具列表
+        // 当前内置与已安装插件中声明的 MCP 工具列表
         mcpServerTools: () => Promise<{
           success: boolean
           data?: Array<{
-            pluginName: string
-            pluginPath: string
+            source?: 'builtin' | 'plugin'
+            riskLevel?: 'R0' | 'R1' | 'R2' | 'R3'
+            pluginName?: string
+            pluginPath?: string
             pluginLogo?: string
             toolName: string
             mcpName: string
@@ -1090,6 +1170,260 @@ declare global {
             outputSchema?: Record<string, unknown>
             enabled: boolean
           }>
+          error?: string
+        }>
+        mcpSetKillSwitch: (enabled: boolean) => Promise<{
+          success: boolean
+          config?: {
+            enabled: boolean
+            port: number
+            apiKey: string
+            bindHost?: '127.0.0.1' | '0.0.0.0'
+            allowLan?: boolean
+            killSwitch?: boolean
+            allowLegacyApiKey?: boolean
+          }
+          error?: string
+        }>
+        mcpClientsList: () => Promise<{
+          success: boolean
+          data?: Array<{
+            clientId: string
+            displayName: string
+            tokenPrefix: string
+            preset: 'observer' | 'developer' | 'custom'
+            enabled: boolean
+            toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            pluginPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            domainAllowlist: string[]
+            createdAt: number
+            lastSeenAt?: number
+          }>
+          error?: string
+        }>
+        mcpClientCreate: (input: {
+          displayName: string
+          preset?: 'observer' | 'developer' | 'custom'
+        }) => Promise<{
+          success: boolean
+          data?: {
+            client: {
+              clientId: string
+              displayName: string
+              tokenPrefix: string
+              preset: 'observer' | 'developer' | 'custom'
+              enabled: boolean
+              toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+              pluginPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+              domainAllowlist: string[]
+              createdAt: number
+              lastSeenAt?: number
+            }
+            plainToken: string
+          }
+          error?: string
+        }>
+        mcpClientUpdate: (
+          clientId: string,
+          patch: {
+            displayName?: string
+            preset?: 'observer' | 'developer' | 'custom'
+            enabled?: boolean
+            toolPolicies?: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            pluginPolicies?: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            domainAllowlist?: string[]
+          }
+        ) => Promise<{
+          success: boolean
+          data?: {
+            clientId: string
+            displayName: string
+            tokenPrefix: string
+            preset: 'observer' | 'developer' | 'custom'
+            enabled: boolean
+            toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            pluginPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            domainAllowlist: string[]
+            createdAt: number
+            lastSeenAt?: number
+          }
+          error?: string
+        }>
+        mcpClientRotateToken: (clientId: string) => Promise<{
+          success: boolean
+          data?: {
+            client: {
+              clientId: string
+              displayName: string
+              tokenPrefix: string
+              preset: 'observer' | 'developer' | 'custom'
+              enabled: boolean
+              toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+              pluginPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+              domainAllowlist: string[]
+              createdAt: number
+              lastSeenAt?: number
+            }
+            plainToken: string
+          }
+          error?: string
+        }>
+        mcpClientDelete: (clientId: string) => Promise<{
+          success: boolean
+          error?: string
+        }>
+        mcpDataGuardGet: () => Promise<{
+          success: boolean
+          data?: {
+            redactSecrets: boolean
+            privacyAppBlacklist: string[]
+            allowFavoriteClipboardSearch: boolean
+            maxTextResponseBytes: number
+            rateLimitPerMinute: number
+            browserDomainAllowlist: string[]
+          }
+          error?: string
+        }>
+        mcpDataGuardSave: (patch: {
+          redactSecrets?: boolean
+          privacyAppBlacklist?: string[]
+          allowFavoriteClipboardSearch?: boolean
+          maxTextResponseBytes?: number
+          rateLimitPerMinute?: number
+          browserDomainAllowlist?: string[]
+        }) => Promise<{
+          success: boolean
+          data?: {
+            redactSecrets: boolean
+            privacyAppBlacklist: string[]
+            allowFavoriteClipboardSearch: boolean
+            maxTextResponseBytes: number
+            rateLimitPerMinute: number
+            browserDomainAllowlist: string[]
+          }
+          error?: string
+        }>
+        mcpAuditList: (options?: { limit?: number; clientId?: string }) => Promise<{
+          success: boolean
+          data?: Array<{
+            id: string
+            timestamp: number
+            clientId: string
+            clientDisplayName: string
+            toolName: string
+            riskLevel: 'R0' | 'R1' | 'R2' | 'R3'
+            decision:
+              | 'allow'
+              | 'approved_once'
+              | 'approved_session'
+              | 'denied'
+              | 'timeout'
+              | 'aborted'
+              | 'rate_limited'
+              | 'kill_switch'
+              | 'failed'
+            redacted: boolean
+            durationMs: number
+            argSummary: string
+            rowCount?: number
+          }>
+          error?: string
+        }>
+        mcpAuditClear: () => Promise<{
+          success: boolean
+          error?: string
+        }>
+        mcpOnboardingDetect: () => Promise<{
+          success: boolean
+          data?: Array<{
+            agentId: 'antigravity' | 'codex' | 'trae' | 'qoder'
+            displayName: string
+            installed: boolean
+            configPath: string
+            configFormat: 'json' | 'toml'
+            configured: boolean
+            supportsAutoApply: boolean
+            hasBackup: boolean
+          }>
+          error?: string
+        }>
+        mcpOnboardingPreview: (
+          agentId: 'antigravity' | 'codex' | 'trae' | 'qoder',
+          plainToken?: string
+        ) => Promise<{
+          success: boolean
+          data?: {
+            agentId: 'antigravity' | 'codex' | 'trae' | 'qoder'
+            configPath: string
+            expectedHash: string | null
+            httpSnippet: string
+            stdioSnippet: string
+            mergedConfigPreview: string
+            supportsAutoApply: boolean
+          }
+          error?: string
+        }>
+        mcpOnboardingApply: (
+          agentId: 'antigravity' | 'codex' | 'trae' | 'qoder',
+          plainToken: string,
+          expectedHash: string | null
+        ) => Promise<{
+          success: boolean
+          data?: {
+            agentId: 'antigravity' | 'codex' | 'trae' | 'qoder'
+            configPath: string
+            expectedHash: string | null
+            httpSnippet: string
+            stdioSnippet: string
+            mergedConfigPreview: string
+            supportsAutoApply: boolean
+          }
+          error?: string
+        }>
+        mcpOnboardingRollback: (agentId: 'antigravity' | 'codex' | 'trae' | 'qoder') => Promise<{
+          success: boolean
+          error?: string
+        }>
+        mcpOnboardingProbe: (plainToken: string) => Promise<{
+          success: boolean
+          data?: {
+            ok: boolean
+            latencyMs: number
+            toolCount: number
+            protocolVersion?: string
+            error?: string
+          }
+          error?: string
+        }>
+
+        // 混合处理流管理
+        hybridFlowsList: () => Promise<{
+          success: boolean
+          data?: HybridFlowPreset[]
+          error?: string
+        }>
+        hybridFlowSave: (input: {
+          id?: string
+          name: string
+          description?: string
+          steps: HybridFlowStep[]
+        }) => Promise<{
+          success: boolean
+          data?: HybridFlowPreset
+          error?: string
+        }>
+        hybridFlowDelete: (id: string) => Promise<{
+          success: boolean
+          data?: { deleted: boolean }
+          error?: string
+        }>
+        hybridFlowRun: (params: {
+          text: string
+          presetId?: string
+          steps?: HybridFlowStep[]
+        }) => Promise<{
+          success: boolean
+          data?: HybridFlowRunResult
           error?: string
         }>
 

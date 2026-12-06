@@ -14,12 +14,29 @@ import {
   type ProviderContractMap,
   type ProviderDeclaration,
   type ProviderEntry,
+  type ProviderRuntimeStatus,
   type ProviderSettings,
-  type ProviderType
+  type ProviderType,
+  type SttInput,
+  type SttOutput,
+  type TtsInput,
+  type TtsOutput,
+  type TtsVoiceInfo
 } from '@shared/providerShared'
+import {
+  assertValidSttWav,
+  assertValidTtsAudio,
+  decodeBoundedBase64,
+  MAX_STT_AUDIO_BYTES,
+  MAX_TTS_AUDIO_BYTES,
+  normalizeSpeechLanguage,
+  normalizeTtsText,
+  normalizeVoiceId,
+  parseRatePercent
+} from '../voice/audioUtils'
 
 /** 内置 provider 的本地实现（主进程内直接提供，不经插件）。 */
-interface BuiltinProviderDefinition {
+export interface BuiltinProviderDefinition {
   /** 内置 provider 名称，用于拼装 id（builtin-<name>） */
   name: string
   type: ProviderType
@@ -27,8 +44,12 @@ interface BuiltinProviderDefinition {
   description: string
   /** 实际调用实现；为空表示该 provider 仅有声明、暂不可调用（如尚未就绪的引擎） */
   invoke?: (input: never) => Promise<unknown>
-  /** 是否就绪（影响 UI 提示与是否可被设为默认） */
+  /** 是否就绪（影响 UI 提示与默认回退选择） */
   isReady?: () => boolean
+  /** 可选运行时状态（供离线/按需下载引擎向设置页报告状态） */
+  getStatus?: () => ProviderRuntimeStatus
+  /** 可选音色列表查询（仅 tts 类型使用） */
+  listVoices?: () => Promise<TtsVoiceInfo[]>
 }
 
 /** 等待插件 provider 注册完成的超时时间 */
@@ -201,19 +222,53 @@ class ProviderManager {
   }
 
   /**
+   * 查询指定内置提供商的运行时状态（如离线模型的下载/就绪状态）。
+   * @param providerId 提供商唯一标识。
+   * @returns 运行时状态快照；无状态报告能力时返回 null。
+   */
+  public getProviderStatus(providerId: string): ProviderRuntimeStatus | null {
+    const def = this.builtinProviders.get(providerId)
+    return def?.getStatus ? def.getStatus() : null
+  }
+
+  /**
+   * 查询指定或默认 TTS 提供商的可选音色列表。
+   * @param providerId 可选 TTS 提供商标识；缺省时自动解析当前默认 TTS 提供商。
+   * @returns 音色元数据数组；无可用提供商或不支持枚举时返回空数组。
+   */
+  public async listVoices(providerId?: string): Promise<TtsVoiceInfo[]> {
+    const targetId = this.resolveProviderId('tts', providerId)
+    if (!targetId) return []
+    if (targetId.startsWith(BUILTIN_PROVIDER_PREFIX)) {
+      const def = this.builtinProviders.get(targetId)
+      if (!def?.listVoices) return []
+      return await def.listVoices()
+    }
+    return []
+  }
+
+  /**
    * 按 type 调用默认 provider（或显式指定 providerId）。
+   * 对 tts / stt 类型执行统一的输入与二进制音频边界校验。
+   * @param type 提供商能力类型。
+   * @param input 能力入参。
+   * @param options 可选显式 providerId。
+   * @returns 经校验后的能力输出。
+   * @throws 无可用提供商、入参非法或返回数据越界损坏时抛错。
    */
   public async invoke<T extends ProviderType>(
     type: T,
     input: ProviderContractMap[T]['input'],
     options?: { providerId?: string }
   ): Promise<ProviderContractMap[T]['output']> {
+    const normalizedInput = this.validateInvokeInput(type, input)
     const targetId = this.resolveProviderId(type, options?.providerId)
 
     if (!targetId) {
       throw new Error(`没有可用的 ${type} 提供商，请在设置中安装或启用对应插件`)
     }
 
+    let rawOutput: unknown
     // 内置 provider
     if (targetId.startsWith(BUILTIN_PROVIDER_PREFIX)) {
       const def = this.builtinProviders.get(targetId)
@@ -221,42 +276,133 @@ class ProviderManager {
       if (typeof def.invoke !== 'function') {
         throw new Error(`内置 provider "${def.label}" 暂不可用`)
       }
-      return (await def.invoke(input as never)) as ProviderContractMap[T]['output']
+      rawOutput = await def.invoke(normalizedInput as never)
+    } else {
+      // 插件 provider
+      const entry = this.getAllProviders(type).find((p) => p.id === targetId)
+      if (!entry || entry.source !== 'plugin' || !entry.pluginPath || !entry.key) {
+        throw new Error(`未找到 provider: ${targetId}`)
+      }
+      const webContents = await this.ensurePluginProviderReady(entry.pluginPath, entry.key)
+      if (!webContents) {
+        throw new Error(`provider 所在插件无法加载: ${entry.pluginName}`)
+      }
+
+      rawOutput = await webContents.executeJavaScript(`
+        (async () => {
+          if (!window.ztools || typeof window.ztools.__invokeRegisteredProvider !== 'function') {
+            throw new Error('插件运行时缺少 provider 调用入口')
+          }
+          return await window.ztools.__invokeRegisteredProvider(
+            ${JSON.stringify(entry.key)},
+            ${JSON.stringify(normalizedInput ?? {})}
+          )
+        })()
+      `)
     }
 
-    // 插件 provider
-    const entry = this.getAllProviders(type).find((p) => p.id === targetId)
-    if (!entry || entry.source !== 'plugin' || !entry.pluginPath || !entry.key) {
-      throw new Error(`未找到 provider: ${targetId}`)
-    }
-    const webContents = await this.ensurePluginProviderReady(entry.pluginPath, entry.key)
-    if (!webContents) {
-      throw new Error(`provider 所在插件无法加载: ${entry.pluginName}`)
-    }
+    return this.validateInvokeOutput(type, rawOutput)
+  }
 
-    const result = await webContents.executeJavaScript(`
-      (async () => {
-        if (!window.ztools || typeof window.ztools.__invokeRegisteredProvider !== 'function') {
-          throw new Error('插件运行时缺少 provider 调用入口')
-        }
-        return await window.ztools.__invokeRegisteredProvider(
-          ${JSON.stringify(entry.key)},
-          ${JSON.stringify(input ?? {})}
-        )
-      })()
-    `)
-    return result as ProviderContractMap[T]['output']
+  /**
+   * 校验并规整调用入参，拦截超长文本、非法语速及超限音频载荷。
+   * @param type 能力类型。
+   * @param input 原始入参。
+   * @returns 规整后的安全入参。
+   * @throws 参数不满足契约边界时抛错。
+   */
+  private validateInvokeInput<T extends ProviderType>(
+    type: T,
+    input: ProviderContractMap[T]['input']
+  ): ProviderContractMap[T]['input'] {
+    if (type === 'tts') {
+      const raw = input as TtsInput
+      const text = normalizeTtsText(raw?.text)
+      const voice = normalizeVoiceId(raw?.voice)
+      const ratePercent = parseRatePercent(raw?.rate)
+      const rate = `${ratePercent >= 0 ? '+' : ''}${ratePercent}%`
+      return {
+        text,
+        ...(voice ? { voice } : {}),
+        rate
+      } as ProviderContractMap[T]['input']
+    }
+    if (type === 'stt') {
+      const raw = input as SttInput
+      const bytes = decodeBoundedBase64(raw?.audioBase64, MAX_STT_AUDIO_BYTES)
+      assertValidSttWav(bytes)
+      const language = normalizeSpeechLanguage(raw?.language)
+      return {
+        audioBase64: Buffer.from(bytes).toString('base64'),
+        mimeType: 'audio/wav',
+        ...(language ? { language } : {})
+      } as ProviderContractMap[T]['input']
+    }
+    return input
+  }
+
+  /**
+   * 校验提供商返回结果，确保插件或内置语音引擎不能返回损坏或超限音频。
+   * @param type 能力类型。
+   * @param output 原始返回值。
+   * @returns 已校验的输出对象。
+   * @throws 返回结构非法、音频魔数不合法或体积越界时抛错。
+   */
+  private validateInvokeOutput<T extends ProviderType>(
+    type: T,
+    output: unknown
+  ): ProviderContractMap[T]['output'] {
+    if (type === 'tts') {
+      if (!output || typeof output !== 'object') {
+        throw new Error('语音合成提供商返回结果无效')
+      }
+      const raw = output as Partial<TtsOutput>
+      const bytes = decodeBoundedBase64(raw.audioBase64, MAX_TTS_AUDIO_BYTES)
+      const mimeType = assertValidTtsAudio(bytes, raw.mimeType)
+      return {
+        audioBase64: Buffer.from(bytes).toString('base64'),
+        mimeType,
+        ...(typeof raw.voiceId === 'string' && raw.voiceId.trim()
+          ? { voiceId: raw.voiceId.trim() }
+          : {})
+      } as ProviderContractMap[T]['output']
+    }
+    if (type === 'stt') {
+      if (!output || typeof output !== 'object') {
+        throw new Error('语音识别提供商返回结果无效')
+      }
+      const raw = output as Partial<SttOutput>
+      if (typeof raw.text !== 'string') {
+        throw new Error('语音识别提供商未返回文本结果')
+      }
+      return {
+        text: raw.text.trim().slice(0, 8192),
+        ...(typeof raw.detectedLanguage === 'string' && raw.detectedLanguage.trim()
+          ? { detectedLanguage: raw.detectedLanguage.trim() }
+          : {})
+      } as ProviderContractMap[T]['output']
+    }
+    return output as ProviderContractMap[T]['output']
   }
 
   /**
    * 取某 type 下第一个启用的 provider id（兜底逻辑）。
+   * 未显式启用时优先选择已就绪的 provider，避免落到尚未下载模型的离线通道。
+   * @param type 能力类型。
+   * @param settings 当前持久化配置。
+   * @returns 解析出的 provider id，无可用项时返回 undefined。
    */
   private firstEnabledId(type: ProviderType, settings: ProviderSettings): string | undefined {
     const enabled = settings.enabled[type]
     if (enabled && enabled.length > 0) return enabled[0]
-    // 没有显式启用项时，回退到该类型的第一个可用 provider
+    // 没有显式启用项时，优先回退到该类型首个已就绪的 provider。
     const all = this.getAllProviders(type)
-    return all[0]?.id
+    const ready = all.find((entry) => {
+      if (!entry.id.startsWith(BUILTIN_PROVIDER_PREFIX)) return true
+      const def = this.builtinProviders.get(entry.id)
+      return def?.isReady ? def.isReady() : true
+    })
+    return (ready ?? all[0])?.id
   }
 
   /**

@@ -20,6 +20,10 @@ import providerManager from './provider/providerManager.js'
 import { filterSuperPanelPinnedCommands } from './superPanelPinnedCommands.js'
 import { decodeFileUrlToPath } from '../utils/common'
 import { shouldKeepMainWindowHiddenForLaunch } from '../../shared/pluginLaunch'
+import type { AgentQuotaId } from '../../shared/agentQuota'
+import type { HybridFlowStep } from '../../shared/hybridFlow/hybridFlowTypes'
+import { hybridFlowService } from './hybridFlow/hybridFlowService'
+import { agentDispatcherService } from './agentDispatcher/agentDispatcherService'
 
 // 超级面板窗口尺寸
 const SUPER_PANEL_WIDTH = 250
@@ -998,6 +1002,83 @@ class SuperPanelManager {
           return
         }
         this.sendToSuperPanel('super-panel-window-commands-data', data)
+      }
+    )
+
+    // 超级面板读取混合处理流预设（确定性 + 脱敏 + BYOK AI）
+    ipcMain.handle('super-panel:hybrid-flows-list', () => {
+      try {
+        return { success: true, data: hybridFlowService.listPresets() }
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '读取混合处理流失败'
+        }
+      }
+    })
+
+    // 超级面板执行单条混合处理流
+    ipcMain.handle(
+      'super-panel:hybrid-flow-run',
+      async (_event, params: { text: string; presetId?: string; steps?: HybridFlowStep[] }) => {
+        try {
+          const data = await hybridFlowService.run(params)
+          return { success: true, data }
+        } catch (error) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '执行混合处理流失败'
+          }
+        }
+      }
+    )
+
+    // 超级面板获取结合额度排序的多 Agent 派发目标列表
+    ipcMain.handle('super-panel:agent-dispatch-targets', async () => {
+      try {
+        const data = await agentDispatcherService.listTargets()
+        return { success: true, data }
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '读取派发目标失败'
+        }
+      }
+    })
+
+    // 超级面板将脱敏上下文派发到指定 AI Agent
+    ipcMain.handle(
+      'super-panel:agent-dispatch',
+      async (
+        _event,
+        params: {
+          targetId: AgentQuotaId
+          text: string
+          actionPrompt?: string
+          redactSecrets?: boolean
+        }
+      ) => {
+        try {
+          const data = await agentDispatcherService.dispatch({
+            ...params,
+            activeWindow: this.currentWindowInfo
+              ? {
+                  app: this.currentWindowInfo.app,
+                  title: this.currentWindowInfo.title,
+                  path: this.currentWindowInfo.path
+                }
+              : null
+          })
+          if (data.success) {
+            this.hideWindow()
+          }
+          return { success: data.success, data }
+        } catch (error) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '派发上下文失败'
+          }
+        }
       }
     )
   }

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { normalizeDesktopPetConfig } from '@shared/desktopPetTypes'
 import {
   DEFAULT_AVATAR,
   DEFAULT_PLACEHOLDER,
@@ -187,7 +186,6 @@ const localAppSearch = ref(true)
 const recentRows = ref(2)
 const pinnedRows = ref(2)
 const searchMode = ref<'aggregate' | 'list'>('aggregate')
-const clipboardRetentionDays = ref(180)
 
 const availableAutoBackToSearchOptions = computed(() =>
   hideMainWindowOnPluginEsc.value
@@ -201,9 +199,6 @@ const tabKeyFunction = ref<'navigate' | 'target-command'>('navigate')
 
 // 空格打开指令
 const spaceOpenCommand = ref(false)
-
-// 悬浮球双击目标指令
-const floatingBallDoubleClickCommand = ref('')
 
 // 超级面板设置
 const superPanelEnabled = ref(false)
@@ -273,42 +268,6 @@ const windowDefaultHeight = ref(541)
 
 // 托盘图标显示设置
 const showTrayIcon = ref(true)
-
-// 悬浮球设置
-const floatingBallEnabled = ref(false)
-const floatingBallLetter = ref('Z')
-const desktopPet = ref(normalizeDesktopPetConfig(null))
-const desktopPetError = ref<string | null>(null)
-const desktopPetSaving = ref(false)
-
-/**
- * 从宿主读取实际配置，供加载与失败回滚使用。
- * @returns 配置读取完成的 Promise。
- */
-async function refreshDesktopPet(): Promise<void> {
-  const snapshot = await window.ztools.internal.getDesktopPetConfig()
-  desktopPet.value = snapshot.config
-  desktopPetError.value = snapshot.error
-}
-
-/**
- * 保存外观选项，失败时恢复宿主配置并向用户反馈。
- * @returns 保存处理完成的 Promise。
- */
-async function saveDesktopPet(): Promise<void> {
-  desktopPetSaving.value = true
-  try {
-    // 转成普通对象后传过 IPC，避免 Vue Proxy 无法结构化克隆。
-    const snapshot = await window.ztools.internal.setDesktopPetConfig({ ...desktopPet.value })
-    desktopPet.value = snapshot.config
-    desktopPetError.value = snapshot.error
-  } catch (reason) {
-    error(reason instanceof Error ? reason.message : '宠物设置保存失败')
-    await refreshDesktopPet().catch(console.error)
-  } finally {
-    desktopPetSaving.value = false
-  }
-}
 
 // 开机启动设置
 const launchAtLogin = ref(false)
@@ -496,33 +455,6 @@ async function resetWindowDefaultHeight(): Promise<void> {
     console.log('插件默认高度已重置')
   } catch (error) {
     console.error('重置插件默认高度失败:', error)
-  }
-}
-
-// 处理剪贴板历史保存天数变化
-async function handleClipboardRetentionDaysChange(): Promise<void> {
-  try {
-    if (!clipboardRetentionDays.value || clipboardRetentionDays.value < 1) {
-      clipboardRetentionDays.value = 180
-    }
-    await saveSettings()
-    // 通知主进程更新剪贴板配置
-    await window.ztools.internal.updateClipboardConfig({
-      retentionDays: clipboardRetentionDays.value
-    })
-    console.log('剪贴板历史保存天数已更新:', clipboardRetentionDays.value)
-  } catch (error) {
-    console.error('保存剪贴板历史保存天数失败:', error)
-  }
-}
-
-// 重置剪贴板历史保存天数
-async function resetClipboardRetentionDays(): Promise<void> {
-  try {
-    clipboardRetentionDays.value = 180
-    await handleClipboardRetentionDaysChange()
-  } catch (error) {
-    console.error('重置剪贴板历史保存天数失败:', error)
   }
 }
 
@@ -805,32 +737,6 @@ async function applyTabTargetPreset(preset: string): Promise<void> {
   }
 }
 
-// 处理悬浮球双击目标指令变化
-async function handleFloatingBallDoubleClickChange(): Promise<void> {
-  try {
-    await saveSettings()
-    // 通知主渲染进程更新
-    await window.ztools.internal.updateFloatingBallDoubleClickCommand(
-      floatingBallDoubleClickCommand.value
-    )
-    console.log('悬浮球双击目标指令已更新:', floatingBallDoubleClickCommand.value)
-  } catch (error) {
-    console.error('保存悬浮球双击目标指令失败:', error)
-  }
-}
-
-// 清除悬浮球双击目标指令
-async function handleClearFloatingBallDoubleClick(): Promise<void> {
-  try {
-    floatingBallDoubleClickCommand.value = ''
-    await saveSettings()
-    await window.ztools.internal.updateFloatingBallDoubleClickCommand('')
-    console.log('悬浮球双击目标指令已清除')
-  } catch (error) {
-    console.error('清除悬浮球双击目标指令失败:', error)
-  }
-}
-
 // 处理超级面板开关变化
 async function handleSuperPanelEnabledChange(): Promise<void> {
   try {
@@ -1091,18 +997,6 @@ async function handleTrayIconChange(): Promise<void> {
   }
 }
 
-// 处理悬浮球开关变化
-async function handleFloatingBallChange(): Promise<void> {
-  try {
-    await window.ztools.internal.setFloatingBallEnabled(floatingBallEnabled.value)
-    console.log('悬浮球设置已更新:', floatingBallEnabled.value)
-  } catch (err) {
-    console.error('更新悬浮球设置失败:', err)
-    // 恢复状态
-    floatingBallEnabled.value = !floatingBallEnabled.value
-  }
-}
-
 // 处理窗口材质变化
 async function handleWindowMaterialChange(): Promise<void> {
   try {
@@ -1304,7 +1198,7 @@ async function handleAddCustomInternalApiPluginName(): Promise<void> {
 
   const confirmed = await confirm({
     title: '授权内部 API 风险提示',
-    message: `即将允许插件 "${pluginName}" 调用内部 API。\n\n内部 API 可以读写 CAI.Tools 设置、管理插件、注册快捷键、访问窗口信息并执行其他高权限操作。请仅授权你完全信任的插件；恶意插件可能造成隐私泄露、数据损坏或执行非预期操作。`,
+    message: `即将允许插件 "${pluginName}" 调用内部 API。\n\n内部 API 可以读写 CAI 设置、管理插件、注册快捷键、访问窗口信息并执行其他高权限操作。请仅授权你完全信任的插件；恶意插件可能造成隐私泄露、数据损坏或执行非预期操作。`,
     type: 'danger',
     confirmText: '已知风险，继续授权',
     cancelText: '取消'
@@ -1399,8 +1293,6 @@ async function loadSettings(): Promise<void> {
       tabTargetCommand.value = data.tabTargetCommand ?? ''
       // 空格打开指令
       spaceOpenCommand.value = data.spaceOpenCommand ?? false
-      // 悬浮球双击目标指令
-      floatingBallDoubleClickCommand.value = data.floatingBallDoubleClickCommand ?? ''
 
       // 超级面板配置
       superPanelEnabled.value = data.superPanelEnabled ?? false
@@ -1427,11 +1319,6 @@ async function loadSettings(): Promise<void> {
       proxyEnabled.value = data.proxyEnabled ?? false
       proxyUrl.value = data.proxyUrl ?? ''
 
-      // 悬浮球配置
-      floatingBallEnabled.value = data.floatingBallEnabled ?? false
-      floatingBallLetter.value = data.floatingBallLetter || 'Z'
-      desktopPet.value = normalizeDesktopPetConfig(data.desktopPet)
-
       // 终端打开配置
       terminal.value = data.terminal ?? 'default'
       terminalCustomCommand.value = data.terminalCustomCommand ?? ''
@@ -1443,8 +1330,6 @@ async function loadSettings(): Promise<void> {
 
       applyPrimaryColor(primaryColor.value, customColor.value)
     }
-
-    await refreshDesktopPet()
 
     // 获取当前实际注册的快捷键
     const currentShortcut = await window.ztools.internal.getCurrentShortcut()
@@ -1494,9 +1379,6 @@ async function saveSettings(): Promise<void> {
       tabKeyFunction: tabKeyFunction.value,
       tabTargetCommand: tabTargetCommand.value,
       spaceOpenCommand: spaceOpenCommand.value,
-      floatingBallDoubleClickCommand: floatingBallDoubleClickCommand.value,
-      floatingBallEnabled: floatingBallEnabled.value,
-      floatingBallLetter: floatingBallLetter.value,
       superPanelEnabled: superPanelEnabled.value,
       superPanelMouseButton: superPanelMouseButton.value,
       superPanelLongPressMs: superPanelLongPressMs.value,
@@ -1518,7 +1400,6 @@ async function saveSettings(): Promise<void> {
       customInternalApiPluginNames: [...customInternalApiPluginNames.value],
       proxyEnabled: proxyEnabled.value,
       proxyUrl: proxyUrl.value,
-      clipboardRetentionDays: clipboardRetentionDays.value,
       terminal: terminal.value,
       terminalCustomCommand: terminalCustomCommand.value
     })
@@ -1806,7 +1687,9 @@ onUnmounted(() => {
       <div class="setting-item wallpaper-setting-item">
         <div class="setting-label">
           <span>主搜索窗口壁纸</span>
-          <span class="setting-desc">图片副本保存在 .ztools/avatar，超宽图片会自动压缩</span>
+          <span class="setting-desc"
+            >图片副本保存在本机数据目录的 avatar 文件夹，超宽图片会自动压缩</span
+          >
         </div>
         <div class="setting-control wallpaper-control">
           <div v-if="searchWallpaper" class="wallpaper-preview-wrapper">
@@ -2229,28 +2112,8 @@ onUnmounted(() => {
 
       <div class="setting-item">
         <div class="setting-label">
-          <span>剪贴板历史保存天数</span>
-          <span class="setting-desc">剪贴板历史记录的保留时长（天）</span>
-        </div>
-        <div class="setting-control">
-          <input
-            v-model.number="clipboardRetentionDays"
-            type="number"
-            class="input"
-            placeholder="180"
-            min="1"
-            max="3650"
-            @blur="handleClipboardRetentionDaysChange"
-            @keyup.enter="handleClipboardRetentionDaysChange"
-          />
-          <button
-            v-if="clipboardRetentionDays !== 180"
-            class="btn btn-icon"
-            title="重置"
-            @click="resetClipboardRetentionDays"
-          >
-            <div class="i-z-refresh font-size-20px" />
-          </button>
+          <span>剪贴板历史保留</span>
+          <span class="setting-desc">普通记录从复制起保留 7 天，收藏长期保留</span>
         </div>
       </div>
     </div>
@@ -2347,107 +2210,6 @@ onUnmounted(() => {
               </button>
             </span>
           </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ==================== 桌面宠物 ==================== -->
-    <div class="setting-group">
-      <h3 class="setting-group-title">小屁豚 · 桌面宠物</h3>
-
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>显示桌面宠物</span>
-          <span class="setting-desc">小屁豚陪伴在桌面，点击打开主界面，也可以拖入文件</span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input
-              v-model="floatingBallEnabled"
-              type="checkbox"
-              @change="handleFloatingBallChange"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
-
-      <template v-if="floatingBallEnabled">
-        <div class="setting-item">
-          <div class="setting-label"><span>宠物大小</span></div>
-          <div class="setting-control">
-            <select
-              v-model="desktopPet.size"
-              class="select"
-              :disabled="desktopPetSaving"
-              @change="saveDesktopPet"
-            >
-              <option value="small">小</option>
-              <option value="medium">中</option>
-              <option value="large">大</option>
-            </select>
-          </div>
-        </div>
-        <div class="setting-item">
-          <div class="setting-label">
-            <span>暂停动画</span><span class="setting-desc">暂停后仍可点击、拖动和接收文件</span>
-          </div>
-          <div class="setting-control">
-            <label class="toggle"
-              ><input
-                v-model="desktopPet.paused"
-                type="checkbox"
-                :disabled="desktopPetSaving"
-                @change="saveDesktopPet" /><span class="toggle-slider"></span
-            ></label>
-          </div>
-        </div>
-        <div class="setting-item">
-          <div class="setting-label">
-            <span>{{ desktopPetError || '宠物显示' }}</span
-            ><span v-if="desktopPetError" class="setting-desc"
-              >暂时显示应急入口，可重试加载小屁豚。</span
-            >
-          </div>
-          <div class="setting-control">
-            <button class="btn" :disabled="desktopPetSaving" @click="refreshDesktopPet">
-              刷新状态</button
-            ><button
-              v-if="desktopPetError"
-              class="btn"
-              :disabled="desktopPetSaving"
-              @click="saveDesktopPet"
-            >
-              重试加载
-            </button>
-          </div>
-        </div>
-      </template>
-
-      <div v-if="floatingBallEnabled" class="setting-item">
-        <div class="setting-label">
-          <span>宠物双击目标指令</span>
-          <span class="setting-desc"
-            >配置后双击小屁豚可直接进入对应指令，常用于快速打开 AI 对话等场景</span
-          >
-        </div>
-        <div class="setting-control">
-          <input
-            v-model="floatingBallDoubleClickCommand"
-            type="text"
-            class="input"
-            placeholder="例如：AI助手/对话"
-            @blur="handleFloatingBallDoubleClickChange"
-            @keyup.enter="handleFloatingBallDoubleClickChange"
-          />
-          <button
-            v-if="floatingBallDoubleClickCommand"
-            class="btn btn-icon"
-            title="清除"
-            @click="handleClearFloatingBallDoubleClick"
-          >
-            <div class="i-z-close font-size-20px" />
-          </button>
         </div>
       </div>
     </div>

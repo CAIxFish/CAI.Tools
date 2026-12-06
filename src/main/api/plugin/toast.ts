@@ -483,6 +483,15 @@ class PluginToastAPI {
   }
 
   /**
+   * 供主进程及内置桌面服务直接显示轻提示 toast。
+   * @param options toast 文本、类型、时长与位置选项。
+   * @returns 无返回值。
+   */
+  public showToast(options: ToastOptions): void {
+    toastManager.showToast(options)
+  }
+
+  /**
    * 关闭所有 toast(供主进程使用)
    */
   public closeAll(): void {

@@ -9,11 +9,6 @@
 - 单行注释应解释步骤目的、约束或失败边界，不要逐行复述代码行为。
 - 修改实现时同步更新相关注释，禁止保留与当前行为不一致的旧注释。
 
-## 桌宠交互原则
-
-- 桌宠互动应通过用户动作、行为及状态变化触发，不通过操作按钮触发。
-- 不提供“摸头”“喂零食”等互动按钮；后续新增互动也应遵循此原则。
-
 ## E2E 验证
 
 - 使用 Playwright Electron 运行端到端测试：`pnpm test:e2e`。
@@ -32,9 +27,11 @@
 CAI.Tools 是基于 ZTools 的本地版应用启动器和插件平台，代码包含 macOS、Windows 和 Linux 支持，具体能力以各平台实现为准。
 技术栈：Electron 41 + Vue 3 + TypeScript + Pinia + LMDB + WebContentsView。
 
-核心能力：拼音搜索、插件系统（UI/无界面）、剪贴板管理、超级面板、分离窗口、MCP Server、AI 集成、ZBrowser 浏览器自动化、离线翻译、悬浮球、网页快开。
+核心能力：拼音搜索、插件系统（UI/无界面）、剪贴板管理、超级面板、分离窗口、MCP Server、AI 集成、ZBrowser 浏览器自动化、离线翻译、网页快开。
 
 当前产品采用本地免登录模式。官方账号、支付和云同步由本地兼容入口明确返回不可用；启动链不得因复用历史模块而重新启用这些能力。以 `src/main/appMain.ts`、`src/main/api/index.ts` 和 `src/shared/localEdition.ts` 为准。
+
+日常开发基于 CAI.Tools 的 `preview` 分支。内置工具随 CAI 发布，主程序通过 CAI.Tools 私有 GitHub Release 手动更新。ZTools 公开插件市场用于第三方插件的浏览、获取和版本查询。
 
 ## 开发命令
 
@@ -53,7 +50,6 @@ pnpm build:unpack     # 打包但不生成安装包（调试用）
 pnpm test             # 运行测试 (vitest)
 pnpm test:e2e         # 源码 Electron E2E（隔离数据，不打包）
 pnpm test:watch       # 测试观察模式
-pnpm sync-api-types   # 同步 ztools-api-types 子模块类型
 ```
 
 ## 项目结构
@@ -71,7 +67,6 @@ src/main/                          # 主进程
     proxyManager.ts                # 代理配置统一管理
   api/
     index.ts                       # API 管理器（统一初始化所有模块 + 全局快捷键处理）
-    localUpdater.ts                # 本地产品信息及独立的手动上游研究提醒
     updater.ts                     # 自有 GitHub Releases 更新入口，复用平台更新器和窗口
     shared/                        # 主程序和插件共享 API
       database.ts                  # LMDB 数据库（命名空间隔离：ZTOOLS/ 和 PLUGIN/{name}/）
@@ -126,7 +121,6 @@ src/main/                          # 主进程
     native/index.ts                # 跨平台原生模块（C++）：ClipboardMonitor、WindowMonitor、WindowManager、ScreenCapture、ColorPicker、MouseMonitor
     systemSettings/                # Windows 系统设置（ms-settings URI）
     superPanelManager.ts           # 超级面板（鼠标中键/长按右键触发，智能识别剪贴板内容）
-    floatingBallManager.ts         # 悬浮球（置顶小圆球，单击/双击触发）
     translationManager.ts          # 离线翻译（Bergamot WASM + Firefox 翻译模型）
     mcpServer.ts                   # MCP JSON-RPC 服务（暴露插件工具）
     httpServer.ts                  # HTTP API 服务（外部调用 ZTools 功能）
@@ -192,7 +186,7 @@ internal-plugins/                  # 内置插件
   system/                          # 系统工具插件
   string-tools/                    # 字符串处理插件（静态 HTML/CSS/JS）
 
-ztools-api-types/                  # 插件 API 类型定义子模块（对外发布）
+ztools-api-types/                  # 随仓库维护的插件兼容 API 类型声明
 ```
 
 ## 核心概念
@@ -248,27 +242,26 @@ ztools-api-types/                  # 插件 API 类型定义子模块（对外�
 
 未写完整前缀的 `api/`、`core/`、`managers/` 路径相对 `src/main/`；`stores/`、`components/`、`composables/` 相对 `src/renderer/src/`。`resources/` 和 `internal-plugins/` 相对仓库根目录。
 
-| 修改目标         | 关键文件                                                                                                       |
-| ---------------- | -------------------------------------------------------------------------------------------------------------- |
-| 插件系统         | `managers/pluginManager.ts`, `api/renderer/plugins.ts`, `api/plugin/`, `resources/preload.js`                  |
-| 搜索逻辑         | `stores/commandDataStore.ts`, `components/search/SearchResults.vue`, `composables/useSearchResults.ts`         |
-| 指令管理         | `api/renderer/commands.ts`, `api/renderer/commandMatchers.ts`, `core/commandScanner/`, `core/commandLauncher/` |
-| 数据库           | `core/lmdb/`, `api/shared/database.ts`                                                                         |
-| 剪贴板           | `managers/clipboardManager.ts`, `core/native/index.ts`                                                         |
-| 窗口管理         | `managers/windowManager.ts`, `core/detachedWindowManager.ts`                                                   |
-| 超级面板         | `core/superPanelManager.ts`, `components/SuperPanel.vue`                                                       |
-| 本地兼容入口     | `src/main/api/renderer/localCapabilities.ts`, `src/main/api/plugin/localUserCapabilities.ts`                   |
-| Git 镜像         | `src/main/core/gitMirror/`, `src/shared/gitMirrorTypes.ts`                                                     |
-| 历史云同步       | `core/sync/`, `api/renderer/sync.ts`（保留源码，不代表本地版启动时启用）                                       |
-| 插件 AI          | `api/plugin/ai.ts`, `api/renderer/aiModels.ts`                                                                 |
-| 浏览器自动化     | `core/zbrowser/`, `api/plugin/zbrowser.ts`                                                                     |
-| 内置插件         | `internal-plugins/`, `core/internalPlugins.ts`, `core/internalPluginLoader.ts`                                 |
-| 自有版本更新     | `src/main/api/updater.ts`, `src/main/api/electronUpdater.ts`, `src/main/api/platformUpdater/windows.ts`        |
-| 手动上游研究提醒 | `src/main/api/localUpdater.ts`, `src/main/core/localEdition/upstreamUpdateNotice.ts`                           |
-| MCP 服务         | `core/mcpServer.ts`, `api/plugin/tools.ts`                                                                     |
-| 翻译             | `core/translationManager.ts`                                                                                   |
-| IPC 通信         | `api/index.ts`（统一初始化），`api/shared/`、`api/renderer/`、`api/plugin/`                                    |
-| UI 样式          | `src/renderer/src/style.css`（通用控件类：.btn .input .select .toggle .card）                                  |
+| 修改目标     | 关键文件                                                                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------------------- |
+| 插件系统     | `managers/pluginManager.ts`, `api/renderer/plugins.ts`, `api/plugin/`, `resources/preload.js`                  |
+| 搜索逻辑     | `stores/commandDataStore.ts`, `components/search/SearchResults.vue`, `composables/useSearchResults.ts`         |
+| 指令管理     | `api/renderer/commands.ts`, `api/renderer/commandMatchers.ts`, `core/commandScanner/`, `core/commandLauncher/` |
+| 数据库       | `core/lmdb/`, `api/shared/database.ts`                                                                         |
+| 剪贴板       | `managers/clipboardManager.ts`, `core/native/index.ts`                                                         |
+| 窗口管理     | `managers/windowManager.ts`, `core/detachedWindowManager.ts`                                                   |
+| 超级面板     | `core/superPanelManager.ts`, `components/SuperPanel.vue`                                                       |
+| 本地兼容入口 | `src/main/api/renderer/localCapabilities.ts`, `src/main/api/plugin/localUserCapabilities.ts`                   |
+| Git 镜像     | `src/main/core/gitMirror/`, `src/shared/gitMirrorTypes.ts`                                                     |
+| 历史云同步   | `core/sync/`, `api/renderer/sync.ts`（保留源码，不代表本地版启动时启用）                                       |
+| 插件 AI      | `api/plugin/ai.ts`, `api/renderer/aiModels.ts`                                                                 |
+| 浏览器自动化 | `core/zbrowser/`, `api/plugin/zbrowser.ts`                                                                     |
+| 内置插件     | `internal-plugins/`, `core/internalPlugins.ts`, `core/internalPluginLoader.ts`                                 |
+| 自有版本更新 | `src/main/api/updater.ts`, `src/main/api/electronUpdater.ts`, `src/main/api/platformUpdater/windows.ts`        |
+| MCP 服务     | `core/mcpServer.ts`, `api/plugin/tools.ts`                                                                     |
+| 翻译         | `core/translationManager.ts`                                                                                   |
+| IPC 通信     | `api/index.ts`（统一初始化），`api/shared/`、`api/renderer/`、`api/plugin/`                                    |
+| UI 样式      | `src/renderer/src/style.css`（通用控件类：.btn .input .select .toggle .card）                                  |
 
 ## 添加新功能指南
 
@@ -281,7 +274,7 @@ ztools-api-types/                  # 插件 API 类型定义子模块（对外�
 | **Preload 文件** | `src/preload/index.ts`            | `resources/preload.js`           |
 | **构建方式**     | 经过 Vite 构建                    | **不经过 Vite**，原生 JS         |
 | **注入方式**     | `contextBridge.exposeInMainWorld` | 直接挂载 `window.ztools`         |
-| **类型声明**     | `src/renderer/src/env.d.ts`       | `ztools-api-types/` 子模块       |
+| **类型声明**     | `src/renderer/src/env.d.ts`       | `ztools-api-types/`              |
 | **消费者**       | `src/renderer/src/` 下的 Vue 应用 | 第三方插件 + `internal-plugins/` |
 | **修改后生效**   | 热重载                            | 需要**重启应用**                 |
 

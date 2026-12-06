@@ -6,6 +6,14 @@ import type { CommonKeyboardModifier } from '@renderer/utils/convertKeyboardEven
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { AfdianPaymentMethod, AfdianPaymentWindowState } from '@shared/afdianPaymentWindow'
+import type { AgentQuotaId } from '@shared/agentQuota'
+import type {
+  AgentDispatchResult,
+  AgentDispatchTarget,
+  HybridFlowPreset,
+  HybridFlowRunResult,
+  HybridFlowStep
+} from '@shared/hybridFlow/hybridFlowTypes'
 
 /**
  * 上次匹配状态接口
@@ -308,7 +316,6 @@ declare global {
       onUpdateTabTarget: (callback: (target: string) => void) => void
       onUpdateTabKeyFunction: (callback: (mode: 'navigate' | 'target-command') => void) => void
       onUpdateSpaceOpenCommand: (callback: (enabled: boolean) => void) => void
-      onUpdateFloatingBallDoubleClickCommand?: (callback: (command: string) => void) => void
       onUpdateSearchMode: (callback: (mode: string) => void) => void
       onUpdatePrimaryColor: (
         callback: (data: { primaryColor: string; customColor?: string }) => void
@@ -443,10 +450,35 @@ declare global {
         callback: (data: { requestId: number; windowInfo: SuperPanelWindowInfo }) => void
       ) => void
       sendSuperPanelWindowCommandsResult: (data: { requestId: number; results: any[] }) => void
-      onFloatingBallFiles: (
-        callback: (files: Array<{ path: string; name: string; isDirectory: boolean }>) => void
-      ) => void
-      onFloatingBallDoubleClickCommand?: (callback: (command: string) => void) => void
+      superPanelHybridFlowsList: () => Promise<{
+        success: boolean
+        data?: HybridFlowPreset[]
+        error?: string
+      }>
+      superPanelHybridFlowRun: (params: {
+        text: string
+        presetId?: string
+        steps?: HybridFlowStep[]
+      }) => Promise<{
+        success: boolean
+        data?: HybridFlowRunResult
+        error?: string
+      }>
+      superPanelAgentDispatchTargets: () => Promise<{
+        success: boolean
+        data?: AgentDispatchTarget[]
+        error?: string
+      }>
+      superPanelAgentDispatch: (params: {
+        targetId: AgentQuotaId
+        text: string
+        actionPrompt?: string
+        redactSecrets?: boolean
+      }) => Promise<{
+        success: boolean
+        data?: AgentDispatchResult
+        error?: string
+      }>
     }
   }
 }

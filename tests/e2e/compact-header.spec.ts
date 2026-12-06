@@ -87,10 +87,8 @@ async function readMainWindowLayout(
   electronApp: ElectronApplication
 ): Promise<MainWindowLayoutSnapshot> {
   return await electronApp.evaluate(({ BrowserWindow }) => {
-    const mainWindow = BrowserWindow.getAllWindows().find(
-      (window) => window.getTitle() === 'CAI.Tools'
-    )
-    if (!mainWindow) throw new Error('未找到 CAI.Tools 主窗口')
+    const mainWindow = BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'CAI')
+    if (!mainWindow) throw new Error('未找到 CAI 主窗口')
 
     const pluginView = mainWindow.contentView.children[0]
     return {

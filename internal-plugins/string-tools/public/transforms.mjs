@@ -211,16 +211,58 @@ export function joinText(text, options = {}) {
 }
 
 /**
+ * 执行不带配置的行处理动作，保留文本中的空格及非目标字符。
+ * @param {string} text 原始文本。
+ * @param {string} action 快捷动作标识。
+ * @returns {string} 转换后的文本。
+ * @throws {Error} 动作标识不可识别。
+ */
+export function applyLineAction(text, action) {
+  // 按完整行尾处理 CRLF，并同时接受 LF 和单独的 CR。
+  const lineEnding = /\r\n|[\r\n]/g
+  switch (action) {
+    case 'comma-to-lines':
+      return text.replace(/[,，]/g, '\n')
+    case 'lines-to-comma':
+      return text.replace(lineEnding, ',')
+    case 'remove-newlines':
+      return text.replace(lineEnding, '')
+    case 'unique-lines':
+      return [...new Set(text.split(lineEnding))].join('\n')
+    default:
+      throw new Error('未知的行处理动作')
+  }
+}
+
+/**
+ * 解释替换规则启用的换行转义，允许用双反斜杠保留字面写法。
+ * @param {string} value 查找或替换规则。
+ * @returns {string} 解释后的规则文本。
+ */
+function decodeReplacementNewlines(value) {
+  return value.replace(/\\([nr\\])/g, (_match, escaped) => {
+    if (escaped === 'n') return '\n'
+    if (escaped === 'r') return '\r'
+    return '\\'
+  })
+}
+
+/**
  * 执行普通字面替换或正则替换，空查找不改变输入。
  * @param {string} text 原始文本。
- * @param {{search?: string, replacement?: string, regex?: boolean, all?: boolean, ignoreCase?: boolean, multiline?: boolean}} options 查找及替换选项。
+ * @param {{search?: string, replacement?: string, regex?: boolean, all?: boolean, ignoreCase?: boolean, multiline?: boolean, interpretNewlines?: boolean}} options 查找及替换选项。
  * @returns {string} 替换后的完整文本。
  * @throws {Error} 正则表达式无效。
  */
 export function replaceText(text, options = {}) {
-  const search = options.search ?? ''
-  const replacement = options.replacement ?? ''
+  let search = options.search ?? ''
+  let replacement = options.replacement ?? ''
   if (!search) return text
+  // 正则查找由 RegExp 解释转义，替换端仍可组合换行与捕获组。
+  if (options.interpretNewlines) {
+    if (!options.regex) search = decodeReplacementNewlines(search)
+    replacement = decodeReplacementNewlines(replacement)
+  }
   // 普通模式转义所有正则元字符，替换回调避免解释 $1、$& 等占位符。
   const pattern = options.regex ? search : search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const flags = `${options.all === false ? '' : 'g'}${options.ignoreCase ? 'i' : ''}${options.multiline ? 'm' : ''}`
@@ -231,6 +273,30 @@ export function replaceText(text, options = {}) {
     throw new Error('正则表达式无效，请检查括号、转义和字符范围')
   }
   return text.replace(expression, options.regex ? replacement : () => replacement)
+}
+
+/**
+ * 按出现顺序提取完整匹配或第一个捕获组，保留重复值。
+ * @param {string} text 本步骤的原文。
+ * @param {{pattern: string, capture?: boolean}} options 正则表达式及输出方式。
+ * @returns {{output: string, count: number}} 换行分隔的非空提取值及条数。
+ * @throws {Error} 正则表达式无效。
+ */
+export function extractMatches(text, { pattern, capture = false }) {
+  if (!pattern) return { output: '', count: 0 }
+  let expression
+  try {
+    expression = new RegExp(pattern, 'g')
+  } catch {
+    throw new Error('正则表达式无效，请检查括号、转义和字符范围')
+  }
+  const values = []
+  // matchAll 会在零宽匹配后推进；未参与匹配的捕获组和空值不生成空行。
+  for (const match of text.matchAll(expression)) {
+    const value = match[capture ? 1 : 0]
+    if (value) values.push(value)
+  }
+  return { output: values.join('\n'), count: values.length }
 }
 
 /**

@@ -12,6 +12,7 @@
 
 import { BrowserWindow, clipboard, nativeImage, app } from 'electron'
 import { fork, type ChildProcess } from 'child_process'
+import { isDevelopmentRuntime } from '../runtimeMode'
 import path from 'path'
 import { getAppBundlePath } from '../../utils/appBundlePath'
 import fs from 'fs'
@@ -1226,15 +1227,15 @@ export class ZBrowserExecutor {
   private forkAndExecute(queue: ZBrowserQueueItem[]): Promise<ZBrowserRunResult> {
     return new Promise((resolve, reject) => {
       // asarUnpack 保留 resources 目录层级，fork 必须指向解包后的实体文件。
-      const actualRunnerPath = app.isPackaged
-        ? path.join(
+      const actualRunnerPath = isDevelopmentRuntime()
+        ? getAppBundlePath('resources', 'zbrowser', 'runner.js')
+        : path.join(
             process.resourcesPath,
             'app.asar.unpacked',
             'resources',
             'zbrowser',
             'runner.js'
           )
-        : getAppBundlePath('resources', 'zbrowser', 'runner.js')
 
       this._childProcess = fork(actualRunnerPath, [], {
         stdio: ['pipe', 'pipe', 'pipe', 'ipc']

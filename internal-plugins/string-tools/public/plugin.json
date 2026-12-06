@@ -2,22 +2,22 @@
   "name": "string-tools",
   "title": "字符串处理",
   "version": "1.3.0",
-  "description": "常用处理流与多步骤预览、SQL IN 拼接、行整理、查找替换、Unicode、URL、Base64 和 JSON 字符串编解码，完全离线运行",
-  "author": "CAI.Tools",
+  "description": "常用处理流与多步骤预览、SQL IN 拼接、行整理、查找替换、提取匹配和字符串编解码，完全离线运行",
+  "author": "CAI",
   "main": "index.html",
   "preload": "preload.js",
   "logo": "logo.svg",
   "features": [
     {
+      "code": "workspace",
+      "explain": "字符串处理 · 选择动作",
+      "cmds": ["字符串处理", "文本处理", "字符串工具", "string tools"]
+    },
+    {
       "code": "sql",
       "explain": "字符串处理 · SQL IN 拼接",
       "cmds": [
-        "字符串处理",
-        "文本处理",
         "SQL IN",
-        "多行转逗号",
-        "字符串工具",
-        "string tools",
         {
           "type": "over",
           "label": "字符串处理"
@@ -93,9 +93,24 @@
       "cmds": ["查找替换", "文本替换", "正则替换"]
     },
     {
+      "code": "extract",
+      "explain": "字符串处理 · 提取匹配",
+      "cmds": ["提取匹配", "正则提取", "文本提取"]
+    },
+    {
       "code": "url",
       "explain": "字符串处理 · URL 解码",
-      "cmds": ["URL解码", "URL转换", "网址解码"]
+      "cmds": [
+        "URL解码",
+        "URL转换",
+        "网址解码",
+        {
+          "type": "regex",
+          "label": "URL 解码",
+          "match": "/%[0-9A-Fa-f]{2}/",
+          "minLength": 3
+        }
+      ]
     },
     {
       "code": "url-encode",
@@ -121,6 +136,46 @@
       "code": "json-encode",
       "explain": "字符串处理 · JSON 字符串转义",
       "cmds": ["JSON转义", "JSON字符串编码"]
+    },
+    {
+      "code": "json-format",
+      "explain": "字符串处理 · JSON 格式化",
+      "cmds": ["JSON 格式化", "JSON格式化", "JSON 校验", "JSON校验"]
+    },
+    {
+      "code": "json-compact",
+      "explain": "字符串处理 · JSON 压缩",
+      "cmds": ["JSON 压缩", "JSON压缩"]
+    },
+    {
+      "code": "comma-to-lines",
+      "explain": "字符串处理 · 逗号转多行",
+      "cmds": ["逗号转多行"]
+    },
+    {
+      "code": "lines-to-comma",
+      "explain": "字符串处理 · 多行转逗号",
+      "cmds": ["多行转逗号"]
+    },
+    {
+      "code": "remove-newlines",
+      "explain": "字符串处理 · 删除换行",
+      "cmds": ["删除换行"]
+    },
+    {
+      "code": "unique-lines",
+      "explain": "字符串处理 · 逐行去重",
+      "cmds": ["逐行去重"]
+    },
+    {
+      "code": "url-query",
+      "explain": "字符串处理 · URL 参数转 JSON",
+      "cmds": ["URL 参数转 JSON", "解析 URL 参数", "QueryString"]
+    },
+    {
+      "code": "timestamp-utc",
+      "explain": "字符串处理 · Unix 时间戳转 UTC",
+      "cmds": ["Unix 时间戳转 UTC", "时间戳转换", "时间戳转日期"]
     }
   ]
 }

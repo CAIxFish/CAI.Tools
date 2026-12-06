@@ -1,13 +1,14 @@
 import path from 'path'
-import { app } from 'electron'
 import { CancellationToken } from 'builder-util-runtime'
 import log from 'electron-log'
+import { isDevelopmentRuntime } from '../core/runtimeMode'
 import { NsisUpdater, autoUpdater, type UpdateInfo } from 'electron-updater'
 import {
   GITHUB_UPDATE_OWNER,
   GITHUB_UPDATE_REPO,
   GITHUB_RELEASES_URL,
-  getGitHubReleaseUrl
+  getGitHubReleaseUrl,
+  getGitHubUpdateChannel
 } from '../../shared/updateSource'
 import type {
   PlatformDownloadStatus,
@@ -78,7 +79,7 @@ export class ElectronUpdaterService {
   private installError: string | null = null
 
   /**
-   * 初始化标准更新器并绑定跨平台更新事件。
+   * 按已安装版本的发布通道初始化标准更新器并绑定跨平台更新事件。
    * @param callbacks 更新生命周期回调。
    * @returns 创建的标准更新服务实例。
    */
@@ -95,14 +96,15 @@ export class ElectronUpdaterService {
       repo: GITHUB_UPDATE_REPO,
       private: false
     })
-    autoUpdater.channel = 'local'
-    autoUpdater.allowPrerelease = true
+    const channel = getGitHubUpdateChannel(autoUpdater.currentVersion.version)
+    autoUpdater.channel = channel
+    autoUpdater.allowPrerelease = channel !== 'latest'
     // channel setter 会打开降级，必须在设置通道后显式关闭。
     autoUpdater.allowDowngrade = false
     autoUpdater.disableDifferentialDownload = false
 
     // 允许源码运行时手动检查固定 GitHub 源；安装仍由宿主的打包检查拦截。
-    autoUpdater.forceDevUpdateConfig = !app.isPackaged
+    autoUpdater.forceDevUpdateConfig = isDevelopmentRuntime()
 
     // 将 electron-updater 状态映射到应用现有的更新状态机。
     this.listen('checking-for-update', () => {
@@ -297,7 +299,7 @@ export class ElectronUpdaterService {
   ): Promise<PlatformUpdateActionResult> {
     // 不接受渲染进程或历史服务端提供的替代 feed，防止安装上游或第三方构建。
     if (updateInfo?.feedUrl && updateInfo.feedUrl !== GITHUB_RELEASES_URL) {
-      return { success: false, error: '仅允许从 CAI.Tools GitHub Releases 更新' }
+      return { success: false, error: '仅允许从 CAI GitHub Releases 更新' }
     }
     if (updateInfo && updateInfo.version !== this.updateInfo?.version) {
       return { success: false, error: '更新元数据与当前版本不一致，请重新检查' }

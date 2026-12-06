@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CAI.Tools 剪贴板体验原型</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="review-bar">
+      <div><strong>剪贴板体验原型</strong><span>单栏快选 · 演示数据</span></div>
+      <div class="scenarios">
+        <label for="scenario">体验场景</label
+        ><select id="scenario">
+          <option value="normal">日常找回内容</option>
+          <option value="merge">合并多段文本</option>
+          <option value="missing">文件已经失效</option>
+          <option value="empty">第一次使用</option>
+          <option value="failure">目标窗口已关闭</option></select
+        ><button id="reset">重置演示</button>
+      </div>
+    </div>
+    <main class="window" aria-label="CAI.Tools 剪贴板原型">
+      <header class="titlebar">
+        <span class="brand-mark" aria-label="CAI.Tools 剪贴板" title="CAI.Tools 剪贴板">C</span>
+        <div class="searchbar">
+          <span id="search-icon"></span
+          ><input
+            id="search"
+            aria-label="搜索内容或文件名"
+            placeholder="搜索内容或文件名…"
+            autocomplete="off"
+          /><button id="clear-search" class="text-button" hidden>清除</button><kbd>Ctrl K</kbd>
+        </div>
+        <div class="window-actions">
+          <button id="pause" class="status" title="暂停记录新的复制内容"><i></i>正在记录</button
+          ><button
+            id="settings"
+            class="icon-button"
+            aria-label="剪贴板设置"
+            title="剪贴板设置"
+          ></button>
+        </div>
+      </header>
+      <nav class="navigation" aria-label="记录分组">
+        <div class="tabs">
+          <button data-tab="history" aria-pressed="true">
+            历史 <span id="history-count"></span></button
+          ><button data-tab="favorites" aria-pressed="false">
+            收藏 <span id="favorite-count"></span>
+          </button>
+        </div>
+        <div class="view-actions">
+          <select id="type-filter" aria-label="内容类型">
+            <option value="all">全部类型</option>
+            <option value="text">文本</option>
+            <option value="image">图片</option>
+            <option value="file">文件</option>
+          </select>
+          <button id="multi-mode" class="text-button" aria-pressed="false">多选</button>
+        </div>
+      </nav>
+      <div id="pause-banner" class="banner" hidden>
+        已暂停记录。现有内容仍可使用。<button id="resume" class="text-button">恢复记录</button>
+      </div>
+      <section class="workspace">
+        <section class="library" aria-label="剪贴板列表">
+          <div
+            id="list"
+            class="list"
+            role="listbox"
+            aria-label="历史内容"
+            aria-multiselectable="false"
+            tabindex="0"
+          ></div>
+          <div id="library-note" class="library-note" hidden></div>
+        </section>
+        <section id="detail" class="detail" aria-label="选中内容预览" hidden></section>
+      </section>
+      <section id="dock" aria-label="记录操作" hidden></section>
+      <footer class="footer">
+        <div><span class="local-dot"></span>仅保存在此设备</div>
+        <span><kbd>↑ ↓</kbd> 浏览 <kbd>Enter</kbd> 粘贴 <kbd>Esc</kbd> 返回</span
+        ><button id="add-demo" class="text-button">模拟复制一条</button>
+      </footer>
+    </main>
+    <div class="review-note">
+      <span>体验重点</span> 单击展开全文，双击粘贴。多选后可在底部查看合并结果。
+    </div>
+    <section id="destination" class="destination" hidden aria-live="polite">
+      <span>原窗口 · 会议记录（模拟）</span
+      ><button id="back" class="text-button">返回剪贴板</button>
+      <pre id="pasted"></pre>
+      <small>这里仅演示返回目标窗口后的结果，不会操作其他应用。</small>
+    </section>
+    <dialog id="dialog">
+      <form id="settings-form">
+        <header>
+          <h2>剪贴板设置</h2>
+          <button type="button" data-close class="icon-button" aria-label="关闭设置">×</button>
+        </header>
+        <p class="muted">控制内容留多久，以及何时停止记录。</p>
+        <label class="field"
+          >历史记录保留<select id="retention">
+            <option value="7">7 天</option>
+            <option value="30">30 天</option>
+            <option value="180" selected>180 天</option>
+          </select></label
+        >
+        <p class="helper">收藏不受历史保留时间影响。文件记录保存的是原文件位置。</p>
+        <div class="setting-row">
+          <div><strong>记录新复制的内容</strong><small>关闭后仍可使用现有历史和收藏</small></div>
+          <input id="record-toggle" type="checkbox" checked aria-label="记录新复制的内容" />
+        </div>
+        <div class="danger-area">
+          <strong>清空历史记录</strong>
+          <p>收藏继续保留，不会删除电脑上的源文件。</p>
+          <button type="button" id="clear-history" class="danger-button">清空历史…</button>
+        </div>
+        <footer>
+          <button type="button" data-close>取消</button
+          ><button type="submit" class="primary">保存设置</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="confirm">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-message"></p>
+      <footer>
+        <button id="cancel-confirm">取消</button
+        ><button id="accept-confirm" class="danger-button">确认</button>
+      </footer>
+    </dialog>
+    <div id="context-menu" class="context-menu" hidden></div>
+    <div id="toast" class="toast" role="status" hidden>
+      <span></span><button id="undo" hidden>撤销</button>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

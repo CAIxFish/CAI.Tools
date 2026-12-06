@@ -26,3 +26,36 @@ ztools.registerProvider('ocr', async (input) => {
     confidence: 0.99
   }
 })
+
+// TTS provider：入参 { text, voice?, rate? }，返回合法音频的 { audioBase64, mimeType, voiceId? }
+ztools.registerProvider('tts', async (input) => {
+  console.log('[provider-example] tts called with:', input.text, input.voice, input.rate)
+  // === mock：返回最小静音 WAV（44 字节头 + 2 字节样本），真实插件请替换为合成结果 ===
+  const wav = Buffer.alloc(46)
+  wav.write('RIFF', 0)
+  wav.writeUInt32LE(38, 4)
+  wav.write('WAVEfmt ', 8)
+  wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20)
+  wav.writeUInt16LE(1, 22)
+  wav.writeUInt32LE(16000, 24)
+  wav.writeUInt32LE(32000, 28)
+  wav.writeUInt16LE(2, 32)
+  wav.writeUInt16LE(16, 34)
+  wav.write('data', 36)
+  wav.writeUInt32LE(2, 40)
+  return {
+    audioBase64: wav.toString('base64'),
+    mimeType: 'audio/wav',
+    voiceId: input.voice || 'mock-default'
+  }
+})
+
+// STT provider：入参 { audioBase64, mimeType?, language? }，返回 { text, detectedLanguage? }
+ztools.registerProvider('stt', async (input) => {
+  console.log('[provider-example] stt called, base64 length:', input.audioBase64?.length || 0)
+  return {
+    text: '[示例转写结果]',
+    detectedLanguage: input.language || 'zh'
+  }
+})

@@ -69,7 +69,7 @@ function paymentAmount(paymentUrl: string): string {
  * @returns 去除业务前缀后的商品名称。
  */
 function paymentProductName(title: string): string {
-  return title.replace(/^插件赞赏\s*[·・]\s*/, '') || '赞助 ZTools'
+  return title.replace(/^插件赞赏\s*[·・]\s*/, '') || '项目赞助'
 }
 
 /**
@@ -741,7 +741,7 @@ export function openAfdianCheckout(
   void loadPaymentUI(window).catch(() => {
     updateState(checkout, {
       stage: 'error',
-      message: 'ZTools 支付页面加载失败，请关闭后重试'
+      message: '支付页面加载失败，请关闭后重试'
     })
   })
   void originWindow.loadURL(url)

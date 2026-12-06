@@ -1,10 +1,25 @@
-export const GITHUB_UPDATE_OWNER = 'Caicy'
+export const GITHUB_UPDATE_OWNER = 'CAIxFish'
 export const GITHUB_UPDATE_REPO = 'CAI.Tools'
 export const GITHUB_REPOSITORY_URL = `https://github.com/${GITHUB_UPDATE_OWNER}/${GITHUB_UPDATE_REPO}`
 export const GITHUB_ISSUES_URL = `${GITHUB_REPOSITORY_URL}/issues`
 export const GITHUB_RELEASES_URL = `${GITHUB_REPOSITORY_URL}/releases`
 // GitHub /latest 不包含 local 预发布版，手动入口必须展示完整发布列表。
 export const GITHUB_LATEST_RELEASE_URL = GITHUB_RELEASES_URL
+// 私有分发通过已登录的系统浏览器下载；应用不持有仓库令牌或匿名查询私有 feed。
+export const GITHUB_RELEASES_PRIVATE = true
+export const PRIVATE_RELEASE_UPDATE_MESSAGE =
+  'CAI 使用私有仓库分发，请在浏览器登录有访问权限的 GitHub 账号，前往发布页手动下载安装。'
+
+/**
+ * 根据已安装版本选择对应的 GitHub 更新通道，兼容历史 local 版本。
+ * @param version 当前应用的完整版本号。
+ * @returns preview、local 或正式版 latest 通道；其他版本默认使用正式通道。
+ */
+export function getGitHubUpdateChannel(version: string): 'latest' | 'preview' | 'local' {
+  // 通道必须与发布版本后缀一致，正式版不能因为 feed 中存在预发布版而订阅它。
+  const prerelease = version.match(/^\d+\.\d+\.\d+-(preview|local)\.\d+$/)?.[1]
+  return prerelease === 'preview' || prerelease === 'local' ? prerelease : 'latest'
+}
 
 export interface SelectableUpdateSource {
   id: number

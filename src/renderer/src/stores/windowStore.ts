@@ -77,9 +77,6 @@ export const useWindowStore = defineStore('window', () => {
   const builtInEscShortcutEnabled = ref(true)
   const hideMainWindowOnPluginEsc = ref(false)
 
-  // 悬浮球双击目标指令
-  const floatingBallDoubleClickCommand = ref('')
-
   // 当前插件信息
   const currentPlugin = ref<PluginInfo | null>(null)
   // 插件加载中状态（用于显示 loading 动效）
@@ -280,10 +277,6 @@ export const useWindowStore = defineStore('window', () => {
    */
   function updateHideMainWindowOnPluginEsc(enabled: boolean): void {
     hideMainWindowOnPluginEsc.value = enabled === true
-  }
-
-  function updateFloatingBallDoubleClickCommand(value: string): void {
-    floatingBallDoubleClickCommand.value = value
   }
 
   function updateTheme(value: string): void {
@@ -706,9 +699,6 @@ export const useWindowStore = defineStore('window', () => {
         if (data.spaceOpenCommand !== undefined) {
           spaceOpenCommand.value = data.spaceOpenCommand
         }
-        if (data.floatingBallDoubleClickCommand !== undefined) {
-          floatingBallDoubleClickCommand.value = data.floatingBallDoubleClickCommand
-        }
         if (data.builtinAppShortcutsEnabled !== undefined) {
           const config = data.builtinAppShortcutsEnabled || {}
           builtInSearchShortcutEnabled.value = config.search !== false
@@ -788,8 +778,6 @@ export const useWindowStore = defineStore('window', () => {
     hideMainWindowOnPluginEsc,
     updateBuiltInShortcutEnabled,
     updateHideMainWindowOnPluginEsc,
-    floatingBallDoubleClickCommand,
-    updateFloatingBallDoubleClickCommand,
     updateTheme,
     updatePrimaryColor,
     updateCustomColor,

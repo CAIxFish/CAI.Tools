@@ -378,7 +378,11 @@ async function requestPluginPayment(input, callback) {
 window.ztools = {
   requestPayment: requestPluginPayment,
   getPaymentRecords: (query = {}) => ipcInvoke('getPaymentRecords', toIpcCloneable(query)),
-  getAppName: () => 'ZTools',
+  /**
+   * 返回当前宿主的产品展示名称，供插件呈现品牌文案。
+   * @returns {string} 当前宿主名称。
+   */
+  getAppName: () => 'CAI',
   // 获取拖放文件的路径（Electron webUtils）
   getPathForFile: (file) => electron.webUtils.getPathForFile(file),
   // 平台检测
@@ -856,6 +860,10 @@ window.ztools = {
     // 统一调用入口：providerId 可选，缺省走该 type 的默认渠道。
     invokeProvider: async (type, input, providerId) => {
       return await ipcInvoke('providersInvoke', { type, input, providerId })
+    },
+    // 查询指定或默认 TTS 提供商的可选音色列表。
+    listVoices: async (providerId) => {
+      return await ipcInvoke('providersListVoices', { providerId })
     }
   },
 
@@ -875,6 +883,44 @@ window.ztools = {
     return await ipcInvoke('providersInvoke', {
       type: 'ocr',
       input: { image, lang },
+      providerId
+    })
+  },
+
+  /**
+   * 语音合成便捷封装：ztools.tts(text, { voice?, rate?, providerId? }) → { audioBase64, mimeType, voiceId? }
+   * @param {string} text 待合成文本。
+   * @param {{ voice?: string, rate?: string, providerId?: string }} [options] 可选音色、语速和指定提供商。
+   * @returns {Promise<{ audioBase64: string, mimeType: string, voiceId?: string }>} 合成音频结果。
+   */
+  tts: async (text, options = {}) => {
+    const { voice, rate, providerId } = options || {}
+    return await ipcInvoke('providersInvoke', {
+      type: 'tts',
+      input: { text, voice, rate },
+      providerId
+    })
+  },
+
+  /**
+   * 语音识别便捷封装：ztools.stt(audio, { language?, providerId? }) → { text, detectedLanguage? }
+   * @param {string | Uint8Array | ArrayBuffer} audio WAV 音频 Base64 字符串或原始字节。
+   * @param {{ language?: string, providerId?: string }} [options] 可选语言提示和指定提供商。
+   * @returns {Promise<{ text: string, detectedLanguage?: string }>} 转写结果。
+   */
+  stt: async (audio, options = {}) => {
+    const { language, providerId } = options || {}
+    let audioBase64 = ''
+    if (typeof audio === 'string') {
+      audioBase64 = audio
+    } else if (audio instanceof Uint8Array) {
+      audioBase64 = Buffer.from(audio).toString('base64')
+    } else if (audio instanceof ArrayBuffer) {
+      audioBase64 = Buffer.from(new Uint8Array(audio)).toString('base64')
+    }
+    return await ipcInvoke('providersInvoke', {
+      type: 'stt',
+      input: { audioBase64, mimeType: 'audio/wav', language },
       providerId
     })
   },
@@ -1011,18 +1057,6 @@ window.ztools = {
      * @returns 本地版能力信息的 Promise。
      */
     getLocalEditionInfo: () => electron.ipcRenderer.invoke('local-edition:get-info'),
-    /**
-     * 按用户请求检查上游稳定版发布信息。
-     * @returns 上游版本提醒的 Promise。
-     */
-    checkUpstreamUpdate: () => electron.ipcRenderer.invoke('local-edition:check-upstream'),
-    /**
-     * 通过主进程校验后打开上游发布页。
-     * @param url 待校验的上游发布页地址。
-     * @returns 包含成功状态或错误信息的 Promise。
-     */
-    openUpstreamRelease: (url) =>
-      electron.ipcRenderer.invoke('local-edition:open-upstream-release', url),
     // ==================== 数据库 API (ZTOOLS/ 命名空间) ====================
     dbPut: async (key, value) => await electron.ipcRenderer.invoke('internal:db-put', key, value),
     dbGet: async (key) => await electron.ipcRenderer.invoke('internal:db-get', key),
@@ -1300,12 +1334,6 @@ window.ztools = {
     // 通知主渲染进程更新空格打开指令配置
     updateSpaceOpenCommand: async (enabled) =>
       await electron.ipcRenderer.invoke('internal:update-space-open-command', enabled),
-    // 通知主渲染进程更新悬浮球双击目标指令
-    updateFloatingBallDoubleClickCommand: async (command) =>
-      await electron.ipcRenderer.invoke(
-        'internal:update-floating-ball-double-click-command',
-        command
-      ),
     // 通知主渲染进程更新本地应用搜索配置
     updateLocalAppSearch: async (enabled) =>
       await electron.ipcRenderer.invoke('internal:update-local-app-search', enabled),
@@ -1497,46 +1525,6 @@ window.ztools = {
     },
 
     // ==================== 其他 API ====================
-    /**
-     * 获取受支持的 Windows 右键菜单项及系统环境。
-     * @returns 菜单列表、环境信息及操作结果
-     */
-    listWindowsContextMenus: async () =>
-      await electron.ipcRenderer.invoke('internal:context-menu-list'),
-    /**
-     * 获取重启后仍保留的菜单修改记录。
-     * @returns 修改记录及可还原状态
-     */
-    getWindowsContextMenuBackups: async () =>
-      await electron.ipcRenderer.invoke('internal:context-menu-backups'),
-    /**
-     * 按记录依次撤销修改。
-     * @param {string[]} backupIds 修改记录标识列表
-     * @returns 整体及逐条还原结果
-     */
-    restoreWindowsContextMenus: async (backupIds) =>
-      await electron.ipcRenderer.invoke('internal:context-menu-restore', backupIds),
-    /**
-     * 备份后批量设置菜单项状态。
-     * @param {Array<{id: string, state: string, label?: string}>} changes 菜单项与目标状态
-     * @returns 整体及逐项结果
-     */
-    applyWindowsContextMenuStates: async (changes) =>
-      await electron.ipcRenderer.invoke('internal:context-menu-apply', changes),
-    /**
-     * 切换 Windows 11 经典右键菜单。
-     * @param {boolean} enabled 是否启用经典菜单
-     * @returns 操作结果及备份位置
-     */
-    setWindowsClassicContextMenu: async (enabled) =>
-      await electron.ipcRenderer.invoke('internal:context-menu-classic', enabled),
-    /**
-     * 重启资源管理器，使菜单修改立即生效。
-     * @returns 重启结果
-     */
-    restartWindowsExplorer: async () =>
-      await electron.ipcRenderer.invoke('internal:context-menu-restart-explorer'),
-
     revealInFinder: async (path) =>
       await electron.ipcRenderer.invoke('internal:reveal-in-finder', path),
 
@@ -1652,7 +1640,20 @@ window.ztools = {
       getTranslationStatus: async () =>
         await electron.ipcRenderer.invoke('internal:providers-translation-status'),
       setTranslationEnabled: async (enabled) =>
-        await electron.ipcRenderer.invoke('internal:providers-translation-set-enabled', enabled)
+        await electron.ipcRenderer.invoke('internal:providers-translation-set-enabled', enabled),
+      // 语音提供商音色、试听与本地神经语音生命周期管理
+      listVoices: async (providerId) =>
+        await electron.ipcRenderer.invoke('internal:providers-list-voices', providerId),
+      testVoice: async (payload) =>
+        await electron.ipcRenderer.invoke('internal:providers-test-voice', payload),
+      getLocalVoiceStatus: async () =>
+        await electron.ipcRenderer.invoke('internal:providers-local-voice-status'),
+      downloadLocalVoice: async (kind) =>
+        await electron.ipcRenderer.invoke('internal:providers-local-voice-download', kind),
+      cancelLocalVoiceDownload: async (kind) =>
+        await electron.ipcRenderer.invoke('internal:providers-local-voice-cancel', kind),
+      uninstallLocalVoice: async (kind) =>
+        await electron.ipcRenderer.invoke('internal:providers-local-voice-uninstall', kind)
     },
 
     // ==================== 网页快开 API ====================
@@ -1667,28 +1668,36 @@ window.ztools = {
         await electron.ipcRenderer.invoke('internal:web-search-fetch-favicon', url)
     },
 
-    // ==================== 悬浮球 API ====================
     /**
-     * 获取桌面宠物配置与运行错误。
-     * @returns {Promise<object>} 当前配置快照。
+     * 读取当前设备上已识别 AI 应用的版本和监控选项。
+     * @returns {Promise<object>} 应用更新快照。
      */
-    getDesktopPetConfig: () => electron.ipcRenderer.invoke('internal:get-desktop-pet-config'),
+    getAgentUpdates: () => electron.ipcRenderer.invoke('internal:get-agent-updates'),
     /**
-     * 保存桌面宠物配置并刷新浮窗。
-     * @param {object} config 宠物配置。
-     * @returns {Promise<object>} 保存后的配置快照。
+     * 立即检查已装 AI 应用的官方版本。
+     * @returns {Promise<object>} 本轮检查结果。
      */
-    setDesktopPetConfig: (config) =>
-      electron.ipcRenderer.invoke('internal:set-desktop-pet-config', config),
-    setFloatingBallEnabled: async (enabled) =>
-      await electron.ipcRenderer.invoke('floating-ball:set-enabled', enabled),
-    getFloatingBallEnabled: async () =>
-      await electron.ipcRenderer.invoke('floating-ball:get-enabled'),
-    setFloatingBallLetter: async (letter) =>
-      await electron.ipcRenderer.invoke('floating-ball:set-letter', letter),
-    getFloatingBallLetter: async () =>
-      await electron.ipcRenderer.invoke('floating-ball:get-letter'),
-
+    checkAgentUpdates: () => electron.ipcRenderer.invoke('internal:check-agent-updates'),
+    /**
+     * 修改本机后台检查选项。
+     * @param {boolean} enabled 是否启用后台检查。
+     * @returns {Promise<object>} 更新后的检查快照。
+     */
+    setAgentUpdatesAutoCheck: (enabled) =>
+      electron.ipcRenderer.invoke('internal:set-agent-updates-auto-check', enabled),
+    /**
+     * 打开已识别 AI 应用的官方更新入口。
+     * @param {string} id 应用标识。
+     * @returns {Promise<void>} 请求交给操作系统后的 Promise。
+     */
+    openAgentUpdatePage: (id) => electron.ipcRenderer.invoke('internal:open-agent-update-page', id),
+    /**
+     * 在设备设置中查询 AI 应用额度或管理浏览器授权。
+     * @param {string} id 应用标识。
+     * @param {string} action 设置页操作。
+     * @returns {Promise<object>} 去除凭据后的额度状态。
+     */
+    agentQuota: (id, action) => electron.ipcRenderer.invoke('internal:agent-quota', id, action),
     // ==================== HTTP 服务 API ====================
     httpServerGetConfig: async () =>
       await electron.ipcRenderer.invoke('internal:http-server-get-config'),
@@ -1699,6 +1708,32 @@ window.ztools = {
     httpServerStatus: async () => await electron.ipcRenderer.invoke('internal:http-server-status'),
 
     // ==================== MCP 服务 API ====================
+    mcpDb: Object.fromEntries(
+      Object.entries({
+        list: 'list',
+        save: 'save',
+        testConnection: 'test-connection',
+        rotatePassword: 'rotate-password',
+        deleteSource: 'delete-source',
+        refresh: 'refresh',
+        parseDdl: 'parse-ddl',
+        saveRules: 'save-rules',
+        setGrant: 'set-grant',
+        trial: 'trial',
+        recentBlocks: 'recent-blocks',
+        aiModels: 'ai-models',
+        aiPreview: 'ai-preview',
+        aiSuggest: 'ai-suggest'
+      }).map(([method, channel]) => [
+        method,
+        /**
+         * 调用固定映射的数据库设置 IPC 通道。
+         * @param {unknown} input 可选的设置表单。
+         * @returns {Promise<unknown>} 主进程返回的受控结果。
+         */
+        (input) => electron.ipcRenderer.invoke(`internal:mcp-db-${channel}`, input)
+      ])
+    ),
     // 获取 MCP 服务配置（端口、密钥、启用状态）
     mcpServerGetConfig: async () =>
       await electron.ipcRenderer.invoke('internal:mcp-server-get-config'),
@@ -1710,8 +1745,83 @@ window.ztools = {
       await electron.ipcRenderer.invoke('internal:mcp-server-regenerate-key'),
     // 查询 MCP 服务运行状态
     mcpServerStatus: async () => await electron.ipcRenderer.invoke('internal:mcp-server-status'),
-    // 获取所有已安装插件中声明的 MCP 工具列表
+    // 获取所有已安装插件及内置桌面声明的 MCP 工具列表
     mcpServerTools: async () => await electron.ipcRenderer.invoke('internal:mcp-server-tools'),
+    // 切换全局紧急熔断开关
+    mcpSetKillSwitch: async (enabled) =>
+      await electron.ipcRenderer.invoke('internal:mcp-set-kill-switch', enabled),
+    // 列出 MCP 客户端档案
+    mcpClientsList: async () => await electron.ipcRenderer.invoke('internal:mcp-clients-list'),
+    // 创建 MCP 客户端并签发一次性 Token
+    mcpClientCreate: async (input) =>
+      await electron.ipcRenderer.invoke('internal:mcp-client-create', input),
+    // 更新 MCP 客户端配置
+    mcpClientUpdate: async (clientId, patch) =>
+      await electron.ipcRenderer.invoke('internal:mcp-client-update', clientId, patch),
+    // 轮换 MCP 客户端 Token
+    mcpClientRotateToken: async (clientId) =>
+      await electron.ipcRenderer.invoke('internal:mcp-client-rotate-token', clientId),
+    // 删除 MCP 客户端
+    mcpClientDelete: async (clientId) =>
+      await electron.ipcRenderer.invoke('internal:mcp-client-delete', clientId),
+    // 读取 Data Guard 数据守卫配置
+    mcpDataGuardGet: async () => await electron.ipcRenderer.invoke('internal:mcp-data-guard-get'),
+    // 保存 Data Guard 数据守卫配置
+    mcpDataGuardSave: async (patch) =>
+      await electron.ipcRenderer.invoke('internal:mcp-data-guard-save', patch),
+    // 查询 MCP 调用审计日志
+    mcpAuditList: async (options) =>
+      await electron.ipcRenderer.invoke('internal:mcp-audit-list', options),
+    // 清空 MCP 调用审计日志
+    mcpAuditClear: async () => await electron.ipcRenderer.invoke('internal:mcp-audit-clear'),
+    // 探测本机支持接入的 AI 客户端
+    mcpOnboardingDetect: async () =>
+      await electron.ipcRenderer.invoke('internal:mcp-onboarding-detect'),
+    // 生成指定客户端的 MCP 接入配置预览
+    mcpOnboardingPreview: async (agentId, plainToken) =>
+      await electron.ipcRenderer.invoke('internal:mcp-onboarding-preview', agentId, plainToken),
+    // 安全备份并写入目标客户端 MCP 配置
+    mcpOnboardingApply: async (agentId, plainToken, expectedHash) =>
+      await electron.ipcRenderer.invoke(
+        'internal:mcp-onboarding-apply',
+        agentId,
+        plainToken,
+        expectedHash
+      ),
+    // 从备份快照撤销写入目标客户端配置
+    mcpOnboardingRollback: async (agentId) =>
+      await electron.ipcRenderer.invoke('internal:mcp-onboarding-rollback', agentId),
+    // 探测本地 MCP 端点连通性
+    mcpOnboardingProbe: async (plainToken) =>
+      await electron.ipcRenderer.invoke('internal:mcp-onboarding-probe', plainToken),
+
+    // ==================== 混合处理流 API ====================
+    /**
+     * 获取内置与用户自定义的混合处理流预设列表。
+     * @returns {Promise<{success: boolean, data?: object[], error?: string}>} 预设列表查询结果。
+     */
+    hybridFlowsList: async () => await electron.ipcRenderer.invoke('internal:hybrid-flows-list'),
+    /**
+     * 新增或更新一条自定义混合处理流预设。
+     * @param {object} input 预设名称、描述与步骤数组。
+     * @returns {Promise<{success: boolean, data?: object, error?: string}>} 保存结果。
+     */
+    hybridFlowSave: async (input) =>
+      await electron.ipcRenderer.invoke('internal:hybrid-flow-save', input),
+    /**
+     * 删除指定 ID 的自定义混合处理流预设。
+     * @param {string} id 预设唯一标识。
+     * @returns {Promise<{success: boolean, data?: {deleted: boolean}, error?: string}>} 删除结果。
+     */
+    hybridFlowDelete: async (id) =>
+      await electron.ipcRenderer.invoke('internal:hybrid-flow-delete', id),
+    /**
+     * 试运行指定预设或临时步骤链。
+     * @param {object} params 文本内容及 presetId 或 steps。
+     * @returns {Promise<{success: boolean, data?: object, error?: string}>} 运行结果。
+     */
+    hybridFlowRun: async (params) =>
+      await electron.ipcRenderer.invoke('internal:hybrid-flow-run', params),
 
     // ==================== 调试日志 API ====================
     logEnable: async () => await electron.ipcRenderer.invoke('internal:log-enable'),

@@ -1,9 +1,8 @@
 import type { HttpRequestOptions, HttpResponse } from '../../utils/httpRequest'
 import { httpRequest } from '../../utils/httpRequest.js'
-import { OFFICIAL_SERVER_HTTP_URL } from '../../../shared/syncServerUrl'
 import { unavailableOfficialCapability } from '../../../shared/localEdition'
 
-export const DEFAULT_PLUGIN_MARKET_API_BASE = `${OFFICIAL_SERVER_HTTP_URL}/api/market`
+export const DEFAULT_PLUGIN_MARKET_API_BASE = 'https://z-tools.top/api/market'
 const DEFAULT_PLUGIN_MARKET_TIMEOUT = 15_000
 
 export class PluginMarketAuthRequiredError extends Error {

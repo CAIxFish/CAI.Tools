@@ -2,8 +2,13 @@ import { app } from 'electron'
 import { promises as fs } from 'fs'
 import path from 'path'
 import yaml from 'yaml'
-import { getGitHubReleaseUrl, GITHUB_LATEST_RELEASE_URL } from '@shared/updateSource'
+import {
+  getGitHubReleaseUrl,
+  getGitHubUpdateChannel,
+  GITHUB_LATEST_RELEASE_URL
+} from '@shared/updateSource'
 import { EXPECTED_ELECTRON_VERSION } from '../runtimeCompatibility'
+import { isDevelopmentRuntime } from '../core/runtimeMode'
 import { LOCAL_APP_ID } from '../../shared/localEdition'
 
 export const WINDOWS_APP_ID = LOCAL_APP_ID
@@ -86,7 +91,7 @@ export function validateWindowsInstall(
 }
 
 /**
- * 读取当前 Windows 应用的安装标记与更新配置并执行兼容校验。
+ * 读取当前 Windows 应用的安装标记与更新配置，按当前版本通道执行兼容校验。
  * @returns Windows 安装类型及其更新兼容性结果。
  */
 export async function getWindowsInstallCompatibility(): Promise<WindowsInstallCompatibility> {
@@ -100,7 +105,7 @@ export async function getWindowsInstallCompatibility(): Promise<WindowsInstallCo
   }
 
   // 开发环境只复用更新器的版本检查能力，不将本地运行目录识别为便携版。
-  if (!app.isPackaged) {
+  if (isDevelopmentRuntime()) {
     return {
       compatible: true,
       portable: false,
@@ -122,13 +127,14 @@ export async function getWindowsInstallCompatibility(): Promise<WindowsInstallCo
     installInfo = null
   }
 
+  // 完整 preview、正式版和历史 local 安装分别携带对应通道，不能固定按 local 判断。
   try {
     const updateConfig = yaml.parse(await fs.readFile(updateConfigPath, 'utf8'))
     hasUpdateConfig =
       updateConfig?.provider === 'github' &&
-      updateConfig?.owner === 'Caicy' &&
+      updateConfig?.owner === 'CAIxFish' &&
       updateConfig?.repo === 'CAI.Tools' &&
-      updateConfig?.channel === 'local' &&
+      updateConfig?.channel === getGitHubUpdateChannel(app.getVersion()) &&
       !updateConfig?.token &&
       !updateConfig?.private
   } catch {

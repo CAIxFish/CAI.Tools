@@ -8,12 +8,12 @@ import updater from './api/updater'
 import appsAPI from './api/renderer/commands'
 import pluginsAPI from './api/renderer/plugins'
 import appWatcher from './appWatcher'
+import agentUpdates from './core/agentUpdates/agentUpdatesMonitor'
 import {
   ensureMacAccessibilityPermission,
   focusAccessibilityPermissionWindow,
   isAccessibilityPermissionWindowActive
 } from './core/accessibilityPermissionGate'
-import floatingBallManager from './core/floatingBallManager'
 import httpServer from './core/httpServer'
 import mcpServer from './core/mcpServer'
 import { registerIconProtocolForSession, registerIconScheme } from './core/iconProtocol'
@@ -149,16 +149,21 @@ app.whenReady().then(async () => {
     if (!isE2ETest) {
       // 首次应用列表准备完成后再初始化应用目录监听器，避免启动时与应用扫描抢占磁盘 I/O。
       appsAPI.setAfterFirstAppsReadyCallback(() => {
-        appWatcher.init(mainWindow)
+        appWatcher.init(
+          mainWindow,
+          /**
+           * 将现有系统应用变化转发给 AI 客户端版本检查。
+           * @param sourcePath 合并后的安装事件来源。
+           * @returns 无返回值。
+           */
+          (sourcePath) => agentUpdates.applicationsChanged(sourcePath)
+        )
       })
     }
   }
 
   // 注册全局快捷键
   if (!isE2ETest) windowManager.registerShortcut()
-
-  // 初始化悬浮球（从配置决定是否显示）
-  if (!isE2ETest || process.env.ZTOOLS_E2E_DESKTOP_PET === '1') await floatingBallManager.init()
 
   // 自动启动已配置的"跟随主程序同时启动运行"的插件
   if (mainWindow && !isE2ETest) {
@@ -189,6 +194,17 @@ app.whenReady().then(async () => {
   }
 
   applicationInitialized = true
+  if (!isE2ETest && mainWindow) {
+    agentUpdates.start(
+      /**
+       * 点开版本通知时进入对应的内置设置页面。
+       * @returns 无返回值。
+       */
+      () => {
+        void windowManager.showSettings('AgentUpdates')
+      }
+    )
+  }
 
   // 处理文件关联打开：macOS pending 文件 / Windows 命令行参数
   const zpxFromArgs =
@@ -216,10 +232,9 @@ app.on('will-quit', () => {
   api.cleanup()
   // 停止自有更新检查并取消未完成的下载，数据库随后按原有退出合同关闭。
   updater.cleanup()
+  agentUpdates.stop()
   // 停止应用目录监听
   appWatcher.stop()
-  // 清理悬浮球
-  floatingBallManager.cleanup()
   // 关闭 HTTP 服务器
   httpServer.stop()
   // 关闭 MCP 服务器
@@ -229,19 +244,13 @@ app.on('will-quit', () => {
 app.on(
   'before-quit',
   /**
-   * 区分自动化关闭与用户退出，先释放会阻止关闭的浮窗。
+   * 区分托盘主动退出和快捷键隐藏窗口。
    * @param event 可阻止退出的应用事件。
    * @returns 无返回值。
    */
   (event) => {
-    // 浮窗专项 E2E 启用了关闭保护，必须在窗口 close 之前清理，不能等 will-quit。
-    if (isE2ETest) {
-      floatingBallManager.cleanup()
-      return
-    }
-
     // 检查是否是通过托盘菜单主动退出
-    if (!windowManager.getQuitting()) {
+    if (!isE2ETest && !windowManager.getQuitting()) {
       // 不是主动退出（如 Command+Q），阻止退出
       event.preventDefault()
       console.log('[Main] 阻止了 Command+Q 退出，请使用托盘菜单退出')
@@ -252,12 +261,12 @@ app.on(
       if (windowManager.isKillPluginShortcutEnabled() && !hasActivePlugin) {
         windowManager.hideWindow(false)
       }
-    } else {
+      return
+    }
+
+    if (!isE2ETest) {
       // 主动退出时，同步销毁所有窗口
       console.log('[Main] 开始同步销毁所有窗口...')
-
-      // 先清理悬浮球窗口（避免 close 事件干扰）
-      floatingBallManager.cleanup()
 
       // 通过 Electron API 获取所有 webContents 并销毁（包括主窗口、分离窗口、插件视图）
       const allContents = webContents.getAllWebContents()

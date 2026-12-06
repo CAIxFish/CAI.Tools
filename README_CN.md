@@ -8,23 +8,21 @@
 
 CAI 把键盘启动器、剪贴板历史、加密密码箱和桌面工具集成到一个本地应用中。项目基于 [ZTools](https://github.com/ZToolsCenter/ZTools)。
 
-[English](./README.md) · 简体中文 · [预览版源码](https://github.com/CAIxFish/CAI.Tools/tree/preview) · [下载安装](https://github.com/CAIxFish/CAI.Tools/releases) · [更新记录](https://github.com/CAIxFish/CAI.Tools/blob/preview/changelog.md)
+[English](./README.md) · 简体中文 · [下载安装](https://github.com/CAIxFish/CAI.Tools/releases) · [更新记录](./changelog.md)
 
 </div>
 
-下文的功能和开发说明以当前预览版为准。
-
 ## 🚀 快速开始
 
-### 安装 Windows 预览版
+### 安装 Windows 版
 
-先登录有此私有仓库访问权限的 GitHub 账号，再到 [Releases](https://github.com/CAIxFish/CAI.Tools/releases) 打开所需版本对应的 **Pre-release**，选择 Windows x64 安装文件。
+登录有此私有仓库访问权限的 GitHub 账号，再从最新正式版下载 Windows x64 安装文件。[最新正式版](https://github.com/CAIxFish/CAI.Tools/releases/latest)
 
-- `CAI-x.y.z-preview.N-win-x64-setup.exe` 是安装包。
-- `CAI-x.y.z-preview.N-win-x64.zip` 是免安装压缩包。
+- `cai-tools-x.y.z-win-x64-setup.exe` 是安装包。
+- `cai-tools-x.y.z-win-x64.zip` 是免安装压缩包。
 - `SHA256SUMS.txt` 包含上述文件的校验值。
 
-预览版更新也从发布页手动下载安装。`preview` 是当前开发和预览发布分支，`master` 用于正式发布。版本号规则见[发布说明](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/releasing.md)。
+更新时到发布页手动下载安装。`master` 用于正式发布，开发和预览发布走 `preview`。[发布说明](./docs/releasing.md)
 
 可直接下载的构建适用于 Windows x64。macOS 和 Linux 可按[开发](#-开发)一节从源码构建。原生功能因平台而异。
 
@@ -34,11 +32,10 @@ CAI 把键盘启动器、剪贴板历史、加密密码箱和桌面工具集成�
 
 ## ✨ 特性
 
-- **启动器与插件。** 用拼音搜索应用与指令，固定常用项，配置网页快开，也可把插件分离成独立窗口。主题、快捷键和悬浮球都可在设置中调整。
+- **启动器与插件。** 用拼音搜索应用与指令，固定常用项，配置网页快开，也可把插件分离成独立窗口。主题和快捷键可在设置中调整。
 - **剪贴板与超级面板。** 搜索、预览和粘贴历史中的文本、图片与文件。超级面板根据当前选区或剪贴板内容提供相应操作。
-- **字符串工具与离线翻译。** 处理 JSON、编解码和 SQL `IN` 列表，保存可复用的文本转换流程。下载语言模型后可在本机离线翻译。
+- **字符串工作流与离线翻译。** 将 JSON 格式化、解码、SQL `IN` 拼接等动作串成流程，常用流程可保存为启动器指令。下载语言模型后可在本机离线翻译。
 - **密码箱。** 在本地加密保存凭据和 TOTP 密钥。「粘贴并填充」可从支持的连接信息中识别字段，核对后再保存。Windows 上可选用系统身份验证解锁。
-- **桌面伙伴。** 用已配置的模型进行文字对话，管理待办，并在桌面查看提醒。
 - **AI 应用与混合处理流。** 查看受支持应用的额度与客户端更新，运行结合本地文本处理和自配 AI 供应商的已保存流程。
 - **桌面 MCP 与 HTTP API。** 在设置中开启本地集成。MCP 提供按客户端分配工具权限、操作确认和只读数据库工具。HTTP API 支持调用启动器和启动插件。
 
@@ -80,7 +77,7 @@ CAI 把键盘启动器、剪贴板历史、加密密码箱和桌面工具集成�
 
 使用 CAI 无需 ZTools 官方账号，插件市场支持匿名浏览和安装。AI 功能使用自行配置的供应商，部分 AI 应用的额度查询需要通过对应应用授权。
 
-兼容入口中，`getUser` 返回 `null`，依赖官方账号、支付和云同步的操作会返回 `OFFICIAL_CAPABILITY_UNAVAILABLE`。插件 API 使用上游兼容版本 `3.2.0`，应用版本以 [package.json](https://github.com/CAIxFish/CAI.Tools/blob/preview/package.json) 为准。
+兼容入口中，`getUser` 返回 `null`，依赖官方账号、支付和云同步的操作会返回 `OFFICIAL_CAPABILITY_UNAVAILABLE`。插件 API 使用上游兼容版本 `3.2.0`，应用版本以 [package.json](./package.json) 为准。
 
 MCP 服务（`127.0.0.1:36579`）和 HTTP API（`127.0.0.1:36578`）默认关闭，可在设置中分别开启并管理访问凭据。
 
@@ -108,21 +105,19 @@ Git 镜像已提供用于导出插件数据的显式投影适配器。AI 凭据�
 
 ## 🧰 内置插件
 
-内置插件随应用打包，源码位于 `internal-plugins/`。具有额外权限的插件由[内部 API 授权名单](https://github.com/CAIxFish/CAI.Tools/blob/preview/src/main/core/internalPlugins.ts)管理。
+内置插件随应用打包，源码位于 `internal-plugins/`。具有额外权限的插件由[内部 API 授权名单](./src/main/core/internalPlugins.ts)管理。
 
-| 插件                   | 说明                                                                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `setting`              | 应用设置界面，独立 Vue 项目（Vite + UnoCSS）                                                                                                           |
-| `system`               | 系统工具                                                                                                                                               |
-| `string-tools`         | 离线文本和 JSON 工具、编解码及可复用的转换流程。[使用说明](https://github.com/CAIxFish/CAI.Tools/blob/preview/internal-plugins/string-tools/README.md) |
-| `clipboard-history`    | 搜索、预览、收藏和粘贴剪贴板条目。在启动器中搜索「剪贴板」。                                                                                           |
-| `password-vault`       | 本地加密凭据库，支持主密码和可选的 Windows 身份验证。搜索「密码箱」。                                                                                  |
-| `companion`            | 桌面伙伴文字对话与待办管理。搜索「对话」或「待办」。                                                                                                   |
-| `windows-context-menu` | 在 Windows 上检查、应用和撤销资源管理器右键菜单的修改。[使用说明](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/windows-context-menu.md)     |
+| 插件                | 说明                                                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------- |
+| `setting`           | 应用设置界面，独立 Vue 项目（Vite + UnoCSS）                                                          |
+| `system`            | 系统工具                                                                                              |
+| `string-tools`      | 离线文本和 JSON 工具、编解码及可复用的转换流程。[使用说明](./internal-plugins/string-tools/README.md) |
+| `clipboard-history` | 搜索、预览、收藏和粘贴剪贴板条目。在启动器中搜索「剪贴板」。                                          |
+| `password-vault`    | 本地加密凭据库，支持主密码和可选的 Windows 身份验证。搜索「密码箱」。                                 |
 
 ## 🧩 插件开发
 
-CAI 沿用 ZTools 的插件体系，通过简单的配置、丰富的 API 以及跨平台支持开发插件。
+CAI 保留 ZTools 插件格式。可在设置的插件管理页导入 `.zpx` 安装包。
 
 **插件系统特点**：
 
@@ -133,9 +128,9 @@ CAI 沿用 ZTools 的插件体系，通过简单的配置、丰富的 API 以及
 - 🔐 **权限分离** - `window.ztools.internal` 仅对授权插件开放，内置插件不自动获得该特权
 - 🌍 **跨平台** - 插件可面向 Windows、macOS 和 Linux 开发。使用模拟输入、截图等原生能力时需确认平台支持。
 
-插件 API 类型定义直接在仓库的 [ztools-api-types](https://github.com/CAIxFish/CAI.Tools/tree/preview/ztools-api-types) 目录中维护。
+插件 API 类型定义直接在仓库的 [ztools-api-types](./ztools-api-types) 目录中维护。
 
-> 📖 **上游文档**：[ZTools 开发者文档](https://ztoolscenter.github.io/ZTools-doc/)。本地版差异以 [AGENTS.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/AGENTS.md) 为准。
+> 📖 **上游文档**：[ZTools 开发者文档](https://ztoolscenter.github.io/ZTools-doc/)。本地版差异以 [AGENTS.md](./AGENTS.md) 为准。
 
 ## 🛠️ 技术栈
 
@@ -186,14 +181,14 @@ CAI/
 
 ## 📚 文档
 
-- [AGENTS.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/AGENTS.md) - 开发规范、架构说明、IPC 体系与 API 指南
-- [CONTRIBUTING.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/CONTRIBUTING.md) - 贡献流程与提交规范
-- [changelog.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/changelog.md) - 版本变更记录
-- [docs/releasing.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/releasing.md) - 正式与预览发布通道
-- [docs/desktop-mcp-hub-design.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/desktop-mcp-hub-design.md) - 桌面 MCP 设计说明
-- [docs/http-api.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/http-api.md) - HTTP API 接口说明
-- [docs/provider-development-guide.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/docs/provider-development-guide.md) - AI Provider 开发指南
-- [internal-plugins/string-tools/README.md](https://github.com/CAIxFish/CAI.Tools/blob/preview/internal-plugins/string-tools/README.md) - 字符串处理插件说明
+- [AGENTS.md](./AGENTS.md) - 开发规范、架构说明、IPC 体系与 API 指南
+- [CONTRIBUTING.md](./CONTRIBUTING.md) - 贡献流程与提交规范
+- [changelog.md](./changelog.md) - 版本变更记录
+- [docs/releasing.md](./docs/releasing.md) - 正式与预览发布通道
+- [docs/desktop-mcp-hub-design.md](./docs/desktop-mcp-hub-design.md) - 桌面 MCP 设计说明
+- [docs/http-api.md](./docs/http-api.md) - HTTP API 接口说明
+- [docs/provider-development-guide.md](./docs/provider-development-guide.md) - AI Provider 开发指南
+- [internal-plugins/string-tools/README.md](./internal-plugins/string-tools/README.md) - 字符串处理插件说明
 
 ## 💻 开发
 
@@ -214,13 +209,14 @@ pnpm dev
 
 插件 API 类型、开发 CLI 和原生模块源码都随 `preview` 分支一同克隆。
 
+CAI 的功能在本仓库开发。内置工具随 CAI 安装包发布，本地包导入和 `window.ztools` 兼容 API 可离线使用。第三方插件的浏览、下载和市场版本查询使用 ZTools 公开插件市场。主程序版本发布与手动更新使用 [CAI.Tools Releases](https://github.com/CAIxFish/CAI.Tools/releases)。
+
 ### 开发命令
 
 ```bash
 # 开发服务器
 pnpm dev:main         # 仅主进程
 pnpm dev:setting      # 仅 setting 插件开发服务器
-pnpm dev:context-menu # 仅右键菜单插件开发服务器
 
 # 类型检查
 pnpm typecheck        # 全部
@@ -242,9 +238,6 @@ pnpm build:win        # 打包 Windows 应用
 pnpm build:mac        # 打包 macOS 应用
 pnpm build:linux      # 打包 Linux 应用（当前主机架构）
 pnpm build:unpack     # 打包但不生成安装包（调试用）
-
-# 按需维护
-pnpm sync-api-types   # 从上游同步 ztools-api-types 类型
 ```
 
 ### 测试约定
@@ -277,8 +270,6 @@ pnpm sync-api-types   # 从上游同步 ztools-api-types 类型
 ## 📄 许可证
 
 本项目采用 [MIT License](./LICENSE) 许可证。
-
-随应用提供的桌宠素材适用单独条款，见 [DSH-Pet 许可说明](https://github.com/CAIxFish/CAI.Tools/blob/preview/vendor/dsh-pet/NOTICE.md)。
 
 ## 💝 致谢
 

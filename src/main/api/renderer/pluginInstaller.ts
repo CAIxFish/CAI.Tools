@@ -33,11 +33,13 @@ import {
   requestPluginMarket
 } from './pluginMarketConfig'
 import { getPluginsPath } from '../../core/appData/appDataPaths'
+import { isBundledInternalPlugin } from '../../core/internalPlugins'
 
 /** 插件的本地安装目录 */
 const PLUGIN_DIR = getPluginsPath()
 const artifactFs = physicalFs.promises
 const MARKET_DOWNLOAD_PROGRESS_CHANNEL = 'plugin-market-download-progress'
+const BUNDLED_PLUGIN_INSTALL_ERROR = '内置工具随 CAI 更新，不能通过插件安装覆盖'
 
 type MarketDownloadStatus = 'downloading' | 'installing' | 'success' | 'error' | 'cancelled'
 
@@ -228,14 +230,17 @@ export class PluginInstallerAPI {
   /**
    * 从插件市场安装插件。
    * 流程：调用市场下载接口获取下载地址 → 下载 .zpx 文件（最多重试 3 次）→ 自动检测 ZPX/ZIP 格式 → 安装 → 清理临时文件。
-   * @param plugin 市场插件对象，必须包含 name 字段
+   * @param plugin 市场插件对象，必须包含非内置插件的 name 字段
    * @param webContents 接收下载进度的渲染进程
    * @returns 安装结果；成功时包含新的插件记录
    */
   public async installPluginFromMarket(plugin: any, webContents?: WebContents): Promise<any> {
     const pluginName = plugin?.name
-    if (!pluginName) {
+    if (typeof pluginName !== 'string' || !pluginName) {
       return { success: false, error: '无效的插件信息' }
+    }
+    if (isBundledInternalPlugin(pluginName)) {
+      return { success: false, error: BUNDLED_PLUGIN_INSTALL_ERROR }
     }
 
     if (this.marketDownloadTasks.has(pluginName)) {
@@ -509,7 +514,7 @@ export class PluginInstallerAPI {
       } catch {
         // 清理临时文件
         await fs.rm(tempDir, { recursive: true, force: true })
-        return { success: false, error: '这不是一个有效的 ZTools 插件包（缺少 plugin.json）' }
+        return { success: false, error: '这不是一个有效的 CAI 插件包（缺少 plugin.json）' }
       }
 
       // 7. 读取并验证 plugin.json
@@ -528,6 +533,11 @@ export class PluginInstallerAPI {
       }
 
       const pluginName = pluginConfig.name
+      // 先保护内置工具的注册记录，再进入覆盖安装流程。
+      if (isBundledInternalPlugin(pluginName)) {
+        await fs.rm(tempDir, { recursive: true, force: true })
+        return { success: false, error: BUNDLED_PLUGIN_INSTALL_ERROR }
+      }
       const targetPath = path.join(PLUGIN_DIR, pluginName)
 
       // 8. 检查是否已安装（覆盖安装逻辑）
@@ -610,7 +620,6 @@ export class PluginInstallerAPI {
         return { success: false, error: '插件列表不存在' }
       }
 
-      const { isBundledInternalPlugin } = await import('../../core/internalPlugins')
       const exportablePlugins = plugins.filter(
         (p: any) => !p.isDevelopment && !isBundledInternalPlugin(p.name)
       )
@@ -630,7 +639,7 @@ export class PluginInstallerAPI {
         `${pad(now.getSeconds())}`
 
       const downloadsDir = app.getPath('downloads')
-      const exportDir = path.join(downloadsDir, `ztools-plugins-${timestamp}`)
+      const exportDir = path.join(downloadsDir, `cai-plugins-${timestamp}`)
 
       await fs.mkdir(exportDir, { recursive: true })
 
@@ -797,6 +806,10 @@ export class PluginInstallerAPI {
     const previewName = pluginConfig?.name
     if (typeof previewName !== 'string' || !previewName) {
       return { success: false, error: '无效的插件文件：缺少 name 字段' }
+    }
+    // 以包内名称检查，市场条目使用其他名称时也不能替换内置注册记录。
+    if (isBundledInternalPlugin(previewName)) {
+      return { success: false, error: BUNDLED_PLUGIN_INSTALL_ERROR }
     }
     // 同名安装不排队，直接拒绝重复请求。
     if (this.installingPluginNames.has(previewName)) {

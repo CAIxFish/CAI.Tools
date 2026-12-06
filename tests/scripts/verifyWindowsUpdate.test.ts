@@ -29,7 +29,7 @@ beforeEach(async () => {
   )
   await fs.writeFile(
     path.join(resources, 'app-update.yml'),
-    yaml.stringify({ provider: 'github', owner: 'Caicy', repo: 'CAI.Tools', channel: 'local' })
+    yaml.stringify({ provider: 'github', owner: 'CAIxFish', repo: 'CAI.Tools', channel: 'local' })
   )
   await fs.writeFile(
     path.join(resources, 'ztools-install-info.json'),
@@ -42,6 +42,24 @@ afterEach(async () => {
 })
 
 describe('Windows release update contract', () => {
+  it.each([
+    ['3.2.0', 'latest'],
+    ['3.3.0-preview.1', 'preview']
+  ])('accepts %s with its matching channel', async (releaseVersion, channel) => {
+    const metadata = yaml.parse(await fs.readFile(path.join(root, 'local.yml'), 'utf8'))
+    metadata.version = releaseVersion
+    await fs.writeFile(path.join(root, `${channel}.yml`), yaml.stringify(metadata))
+    await fs.writeFile(
+      path.join(root, 'win-unpacked/resources/app-update.yml'),
+      yaml.stringify({ provider: 'github', owner: 'CAIxFish', repo: 'CAI.Tools', channel })
+    )
+    await expect(verifyWindowsUpdate(root, releaseVersion)).resolves.toBeUndefined()
+    await fs.writeFile(
+      path.join(root, 'win-unpacked/resources/app-update.yml'),
+      yaml.stringify({ provider: 'github', owner: 'CAIxFish', repo: 'CAI.Tools', channel: 'local' })
+    )
+    await expect(verifyWindowsUpdate(root, releaseVersion)).rejects.toThrow('update source')
+  })
   it('accepts a complete local release fixture', async () => {
     await expect(verifyWindowsUpdate(root, version)).resolves.toBeUndefined()
   })
@@ -58,7 +76,13 @@ describe('Windows release update contract', () => {
   })
   it.each([
     { provider: 'github', owner: 'ZToolsCenter', repo: 'ZTools', channel: 'local' },
-    { provider: 'github', owner: 'Caicy', repo: 'CAI.Tools', channel: 'local', token: 'fixture' },
+    {
+      provider: 'github',
+      owner: 'CAIxFish',
+      repo: 'CAI.Tools',
+      channel: 'local',
+      token: 'fixture'
+    },
     { provider: 'generic', url: 'https://example.com/feed' }
   ])('rejects a foreign or credential-bearing packaged source %j', async (feed) => {
     await fs.writeFile(

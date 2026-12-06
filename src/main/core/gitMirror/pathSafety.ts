@@ -1,10 +1,26 @@
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { lstat, realpath, readdir } from 'node:fs/promises'
+import type { Dirent, Stats } from 'node:fs'
 import { assertSafePluginArtifactPart } from '../../utils/pluginStorage'
 import { MIRROR_LIMITS } from '../../../shared/gitMirrorTypes'
 
 const reservedDevice = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i
+
+/**
+ * 路径边界检查使用的文件系统实现。
+ * 生产环境始终使用 Node 原生实现；测试可替换其中的单个方法，
+ * 以确定性覆盖 Windows 过滤驱动下无法在真机稳定复现的失败分支。
+ */
+export const pathSafetyIo: {
+  lstat: (target: string) => Promise<Stats>
+  realpath: (target: string) => Promise<string>
+  readdir: (target: string, options: { withFileTypes: true }) => Promise<Dirent[]>
+} = {
+  lstat: (target) => lstat(target),
+  realpath: (target) => realpath(target),
+  readdir: (target, options) => readdir(target, options)
+}
 
 /**
  * 验证协议路径采用唯一的 Windows 安全相对写法。
@@ -77,6 +93,34 @@ export function recordRelativePath(plugin: string, key: string): string {
 }
 
 /**
+ * 在 `lstat` 报告缺失时，用父目录的独立枚举证明该目录项确实不存在。
+ * 只有同时读到父目录且枚举结果里没有同名项时才允许按“不存在”继续；
+ * 否则必须按不可检查拒绝，避免过滤驱动返回的假 ENOENT 让链接检查失效。
+ * @param parent 已解析的父目录绝对路径。
+ * @param name 待检查的目录项名称。
+ * @param target 目标绝对路径，仅用于错误文案。
+ * @returns 目录项确实不存在时返回 null。
+ * @throws 父目录不可读、枚举结果自相矛盾或目录项是链接时抛错。
+ */
+async function proveMissing(parent: string, name: string, target: string): Promise<null> {
+  let entries: Dirent[]
+  try {
+    entries = await pathSafetyIo.readdir(parent, { withFileTypes: true })
+  } catch (error) {
+    throw new Error(
+      `PATH_NOT_INSPECTABLE: ${target} (lstat ENOENT, parent unreadable: ${
+        (error as NodeJS.ErrnoException).code ?? 'unknown'
+      })`
+    )
+  }
+  // 大小写不敏感比较与 Windows 目录语义一致；找不到同名项才算证明缺失。
+  const entry = entries.find((item) => item.name.toLowerCase() === name.toLowerCase())
+  if (!entry) return null
+  if (entry.isSymbolicLink()) throw new Error('SYMLINK_NOT_ALLOWED')
+  throw new Error(`PATH_NOT_INSPECTABLE: ${target} (lstat ENOENT while directory lists the entry)`)
+}
+
+/**
  * 逐级检查既存目录，拒绝 symlink、junction 和真实路径逃逸。
  * @param absolutePath 待校验的绝对路径，允许尚未创建的尾部。
  * @returns 按既存父目录规范化后的绝对路径。
@@ -97,20 +141,23 @@ async function inspectPhysicalPath(absolutePath: string): Promise<string> {
   for (let index = 0; index < parts.length; index++) {
     const component = parts[index]
     // 既存父目录不得通过大小写不同的名字指向同一实体。
-    const names = await readdir(current)
-    const alias = names.find((name) => name.toLowerCase() === component.toLowerCase())
-    if (alias && alias !== component) throw new Error('CASE_COLLISION')
+    const entries = await pathSafetyIo.readdir(current, { withFileTypes: true })
+    const alias = entries.find((entry) => entry.name.toLowerCase() === component.toLowerCase())
+    if (alias && alias.name !== component) throw new Error('CASE_COLLISION')
+    const parent = current
     current = path.join(current, component)
     let stat
     try {
-      stat = await lstat(current)
+      stat = await pathSafetyIo.lstat(current)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      // 只有父目录枚举能独立证明缺失时才允许继续；否则按不可信拒绝（fail-closed）。
+      await proveMissing(parent, component, current)
       return path.join(current, ...parts.slice(index + 1))
     }
     if (stat.isSymbolicLink()) throw new Error('SYMLINK_NOT_ALLOWED')
     if (index < parts.length - 1 && !stat.isDirectory()) throw new Error('NOT_DIRECTORY')
-    const physical = await realpath(current)
+    const physical = await pathSafetyIo.realpath(current)
     if (path.relative(path.dirname(current), physical) !== component) throw new Error('PATH_ESCAPE')
     current = physical
   }
@@ -130,7 +177,7 @@ export async function resolveSafeMirrorPath(
 ): Promise<string> {
   assertRelativeMirrorPath(relativePath)
   const root = await inspectPhysicalPath(repoRoot)
-  if (!(await lstat(root)).isDirectory()) throw new Error('NOT_DIRECTORY')
+  if (!(await pathSafetyIo.lstat(root)).isDirectory()) throw new Error('NOT_DIRECTORY')
   const target = await inspectPhysicalPath(path.join(root, relativePath))
   const relative = path.relative(root, target)
   if (
@@ -154,7 +201,7 @@ export async function resolveSafeMirrorPath(
 export async function assertSeparateMirrorRoot(repoRoot: string, localRoot: string): Promise<void> {
   const repo = await inspectPhysicalPath(repoRoot)
   const local = await inspectPhysicalPath(localRoot)
-  if (!(await lstat(repo)).isDirectory()) throw new Error('NOT_DIRECTORY')
+  if (!(await pathSafetyIo.lstat(repo)).isDirectory()) throw new Error('NOT_DIRECTORY')
   // path.relative 在 Windows 同时处理盘符与大小写；两个方向都必须在根外。
   for (const [parent, child] of [
     [repo, local],

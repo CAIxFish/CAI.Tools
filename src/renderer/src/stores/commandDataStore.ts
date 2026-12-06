@@ -1,5 +1,8 @@
 import Fuse from 'fuse.js'
-import { prioritizeStringToolMatches } from '@shared/stringToolsRecommendations'
+import {
+  isValidStringToolInput,
+  prioritizeStringToolMatches
+} from '@shared/stringToolsRecommendations'
 import { defineStore } from 'pinia'
 import { pinyin } from 'pinyin-pro'
 import { ref } from 'vue'
@@ -1462,7 +1465,8 @@ export const useCommandDataStore = defineStore('commandData', () => {
       if (cmd.matchCmd) {
         if (
           cmd.matchCmd.type === 'regex' &&
-          matchesRegexText(query, cmd.matchCmd as RegexCmdLike, { preserveFlags: false })
+          matchesRegexText(query, cmd.matchCmd as RegexCmdLike, { preserveFlags: false }) &&
+          isValidStringToolInput(query, cmd)
         ) {
           regexMatches.push(cmd)
         } else if (
@@ -1519,9 +1523,10 @@ export const useCommandDataStore = defineStore('commandData', () => {
 
       // 支持 regex 类型
       if (cmd.matchCmd?.type === 'regex') {
-        return matchesRegexText(pastedText, cmd.matchCmd as RegexCmdLike, {
-          preserveFlags: true
-        })
+        return (
+          matchesRegexText(pastedText, cmd.matchCmd as RegexCmdLike, { preserveFlags: true }) &&
+          isValidStringToolInput(pastedText, cmd)
+        )
       }
 
       return false

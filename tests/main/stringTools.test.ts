@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import path from 'node:path'
 import {
+  applyLineAction,
   buildSqlList,
   cleanLines,
   convertCase,
   decodeUnicode,
   encodeUnicode,
   joinText,
+  extractMatches,
   replaceText,
   organizeLines
 } from '../../internal-plugins/string-tools/public/transforms.mjs'
@@ -157,6 +159,15 @@ describe('custom joining', () => {
   })
 })
 
+describe('quick line actions', () => {
+  it('converts delimiters without trimming text or dropping empty segments', () => {
+    expect(applyLineAction(' a，，b,', 'comma-to-lines')).toBe(' a\n\nb\n')
+    expect(applyLineAction(' a\r\n\r\nb\rc\n', 'lines-to-comma')).toBe(' a,,b,c,')
+    expect(applyLineAction(' a\r\n\r\nb\rc\n', 'remove-newlines')).toBe(' abc')
+    expect(applyLineAction('a\r\n a\rA\n\na\n', 'unique-lines')).toBe('a\n a\nA\n')
+  })
+})
+
 describe('find and replace', () => {
   it('treats punctuation and dollar replacement tokens literally in plain mode', () => {
     expect(replaceText('a.b aXb a.b', { search: 'a.b', replacement: '$1$&' })).toBe('$1$& aXb $1$&')
@@ -165,6 +176,24 @@ describe('find and replace', () => {
     ).toBe('x aB ab')
     expect(replaceText('a\nb', { search: '\n', replacement: '' })).toBe('ab')
     expect(replaceText('你好你好', { search: '你好', replacement: '好' })).toBe('好好')
+  })
+
+  it('interprets newline escapes only when enabled and preserves regex capture syntax', () => {
+    expect(replaceText('a,b', { search: ',', replacement: '\\n' })).toBe('a\\nb')
+    expect(
+      replaceText('a,b', { search: ',', replacement: '\\r\\n', interpretNewlines: true })
+    ).toBe('a\r\nb')
+    expect(
+      replaceText('a\r\nb', { search: '\\r\\n', replacement: '\\\\n', interpretNewlines: true })
+    ).toBe('a\\nb')
+    expect(
+      replaceText('a\r\nb\nc', {
+        search: '(\\w)\\r?\\n',
+        replacement: '$1!\\n',
+        regex: true,
+        interpretNewlines: true
+      })
+    ).toBe('a!\nb!\nc')
   })
 
   it('supports regex capture groups, case and multiline anchors', () => {
@@ -245,6 +274,30 @@ describe('line sorting and filtering', () => {
   })
 })
 
+describe('extract matches', () => {
+  it('returns full matches in source order without deduplicating or trimming', () => {
+    expect(extractMatches(' ID-01\r\n ID-02\n ID-01', { pattern: ' ID-\\d+' })).toEqual({
+      output: ' ID-01\n ID-02\n ID-01',
+      count: 3
+    })
+  })
+
+  it('extracts the first capture and skips absent or empty values', () => {
+    expect(extractMatches('id=01 id= id=02', { pattern: 'id=(\\d+)?', capture: true })).toEqual({
+      output: '01\n02',
+      count: 2
+    })
+    expect(extractMatches('11', { pattern: '(?=(1))', capture: true }).output).toBe('1\n1')
+    expect(extractMatches('x', { pattern: '^' })).toEqual({ output: '', count: 0 })
+  })
+
+  it('distinguishes no matches and unconfigured steps from invalid patterns', () => {
+    expect(extractMatches('x', { pattern: '\\d+' })).toEqual({ output: '', count: 0 })
+    expect(extractMatches('x', { pattern: '' })).toEqual({ output: '', count: 0 })
+    expect(() => extractMatches('x', { pattern: '[' })).toThrow('正则表达式无效')
+  })
+})
+
 describe('bundled assets', () => {
   it('ships entry point, preload, icon, and offline resources in public', () => {
     const root = path.resolve('internal-plugins/string-tools/public')
@@ -258,6 +311,7 @@ describe('bundled assets', () => {
       'transforms.mjs',
       'replace-worker.mjs',
       'codecs.mjs',
+      'jsonDocument.mjs',
       'flowModel.mjs',
       'flowStorage.mjs',
       'style.css'
@@ -265,6 +319,7 @@ describe('bundled assets', () => {
       expect(existsSync(path.join(root, asset))).toBe(true)
     }
     expect(manifest.features.map((feature) => feature.code)).toEqual([
+      'workspace',
       'sql',
       'case',
       'unicode',
@@ -272,12 +327,21 @@ describe('bundled assets', () => {
       'lines',
       'join',
       'replace',
+      'extract',
       'url',
       'url-encode',
       'base64',
       'base64-encode',
       'json',
-      'json-encode'
+      'json-encode',
+      'json-format',
+      'json-compact',
+      'comma-to-lines',
+      'lines-to-comma',
+      'remove-newlines',
+      'unique-lines',
+      'url-query',
+      'timestamp-utc'
     ])
     expect(readFileSync(path.join(root, 'index.html'), 'utf8')).toContain("connect-src 'none'")
   })

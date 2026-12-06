@@ -2,9 +2,11 @@ packages:
   - internal-plugins/setting
 sharedWorkspaceLockfile: false
 allowBuilds:
+  '@qoder-ai/qoder-agent-sdk': false
   electron: true
   esbuild: true
   lmdb: true
   msgpackr-extract: true
   uiohook-napi: true
   less: true
+  electron-winstaller: false
