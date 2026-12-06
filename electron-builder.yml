@@ -14,7 +14,7 @@ files:
   - '!src/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml}'
-  - '!{CHANGELOG.md,changelog.md,README.md,README_EN.md,CONTRIBUTING.md}'
+  - '!{CHANGELOG.md,changelog.md,README.md,README_CN.md,CONTRIBUTING.md,CAI_TOOLS_INDEPENDENCE_AUDIT.md}'
   - '!{.env,.env.*,.npmrc,.gitmodules,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json,tsconfig.*.tsbuildinfo,vitest.config.*}'
   - '!{.claude/**,.githooks/**,.github/**}'
@@ -30,6 +30,7 @@ files:
   - '!tests/**'
   - '!vendor/**'
   - '!patches/**'
+  - '!resources/dsh-pet/**'
   - '!resources/.dsh-pet-build-*/**'
   - '!updater/**'
   - '!ztools-api-types/**'
@@ -48,16 +49,11 @@ asarUnpack:
   - '**/node_modules/sharp/**/*'
   - '**/node_modules/@img/**/*'
   - '**/node_modules/@koromix/koffi-*/**/*'
-fileAssociations:
-  - ext: zpx
-    name: CAI Plugin
-    description: CAI Plugin Package
-    role: Viewer
 win:
   compression: maximum
   # 保留已有自启注册和升级启动路径；面向用户的产品与安装包名称使用 CAI。
   executableName: CAI.Tools
-  artifactName: ${name}-${version}-${os}-${arch}.${ext}
+  artifactName: cai-tools-${version}-${os}-${arch}.${ext}
   target:
     - target: nsis
       arch:
@@ -66,7 +62,7 @@ win:
       arch:
         - x64
 nsis:
-  artifactName: ${name}-${version}-${os}-${arch}-setup.${ext}
+  artifactName: cai-tools-${version}-${os}-${arch}-setup.${ext}
   include: build/installer.nsh
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
@@ -91,17 +87,16 @@ mac:
   target:
     - dmg
     - zip
-  artifactName: ${name}-${version}-${os}-${arch}.${ext}
+  artifactName: cai-tools-${version}-${os}-${arch}.${ext}
 dmg:
-  artifactName: ${name}-${version}-${os}-${arch}.${ext}
+  artifactName: cai-tools-${version}-${os}-${arch}.${ext}
 linux:
   target:
     - AppImage
     - deb
   maintainer: Caicy
   category: Utility
-appImage:
-  artifactName: ${name}-${version}-${os}-${arch}.${ext}
+  artifactName: cai-tools-${version}-${os}-${arch}.${ext}
 npmRebuild: false
 
 afterPack: ./build/afterPack.js

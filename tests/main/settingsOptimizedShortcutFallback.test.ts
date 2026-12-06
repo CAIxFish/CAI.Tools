@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const originalPlatform = process.platform
 
 const mocks = vi.hoisted(() => ({
   electronRegister: vi.fn(),
@@ -66,6 +68,7 @@ const { SettingsAPI } = await import('../../src/main/api/renderer/settings')
 
 describe('SettingsAPI optimized shortcut fallback', () => {
   beforeEach(() => {
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
     vi.clearAllMocks()
     mocks.ensureListener.mockImplementation(() => {
       throw new Error('listener startup timed out')
@@ -76,6 +79,10 @@ describe('SettingsAPI optimized shortcut fallback', () => {
       target: 'demo/action',
       shouldCaptureSelectedText: false
     })
+  })
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
   })
 
   it('native listener startup failure falls back to Electron globalShortcut', async () => {

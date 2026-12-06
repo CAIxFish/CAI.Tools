@@ -226,16 +226,10 @@ test('CAI 品牌、Caicy 项目信息与原作者致谢', /**
     await inSettings(app, "document.querySelector('.about-credits summary').click(); true")
     expect(await inSettings(app, "document.querySelector('details.about-credits').open")).toBe(true)
     const credits = await inSettings(app, "document.querySelector('.about-credits').innerText")
-    for (const text of [
-      'lzx8589561',
-      '上游基线',
-      'MIT',
-      'PC2005-cloud',
-      'CC BY-NC-SA 4.0',
-      '非商业使用'
-    ]) {
+    for (const text of ['lzx8589561', '上游基线', 'MIT']) {
       expect(credits).toContain(text)
     }
+    expect(credits).not.toContain('PC2005-cloud')
     await captureSettings(app, testInfo.outputPath('cai-tools-credits.png'))
     await inSettings(
       app,
@@ -251,13 +245,7 @@ test('CAI 品牌、Caicy 项目信息与原作者致谢', /**
         () => (globalThis as any).__brandingClipboardText
       )
     ).toBe(buildVersion)
-    for (const label of [
-      '查看发布版本',
-      '报告问题',
-      '原始项目',
-      '支持原作者 Zing',
-      '桌宠素材来源'
-    ]) {
+    for (const label of ['查看发布版本', '报告问题', '原始项目', '支持原作者 Zing']) {
       await inSettings(
         app,
         `(() => {
@@ -281,8 +269,7 @@ test('CAI 品牌、Caicy 项目信息与原作者致谢', /**
         GITHUB_RELEASES_URL,
         GITHUB_ISSUES_URL,
         'https://github.com/ZToolsCenter/ZTools',
-        'https://afdian.com/a/ZTools',
-        'https://github.com/PC2005-cloud/dsh-pet'
+        'https://afdian.com/a/ZTools'
       ])
     // 实际进入通用设置，验证壁纸说明没有继续宣传旧数据目录。
     await inSettings(

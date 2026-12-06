@@ -13,7 +13,6 @@ import pluginsAPI from './renderer/plugins'
 import settingsAPI from './renderer/settings'
 import storageAPI from './renderer/storage'
 import { registerLocalCapabilities } from './renderer/localCapabilities'
-import localUpdater from './localUpdater'
 import updater from './updater'
 import systemAPI from './renderer/system'
 import { systemSettingsAPI } from './renderer/systemSettings'
@@ -23,8 +22,6 @@ import windowAPI from './renderer/window'
 import clipboardManager from '../managers/clipboardManager' // paste API 需要暂停剪贴板监听
 import windowManager from '../managers/windowManager' // paste/type API 需要隐藏主窗口
 import pluginAiAPI from './plugin/ai'
-import { registerCompanionTodosIPC } from './plugin/companionTodos'
-import { registerCompanionChatIPC } from './plugin/companionChat'
 import pluginClipboardAPI from './plugin/clipboard'
 import pluginDeviceAPI from './plugin/device'
 import pluginDialogAPI from './plugin/dialog'
@@ -126,18 +123,13 @@ class APIManager {
     storageAPI.init()
     systemAPI.init(mainWindow)
     systemSettingsAPI.init()
-    // 仅注册旧账号/同步入口的明确失败响应，不创建同步客户端。
     registerLocalCapabilities()
-    // 上游提醒与自有 GitHub 更新分别注册，更新器不加载官方服务目录。
-    localUpdater.init(mainWindow)
     updater.init(mainWindow)
     localShortcutsAPI.init(mainWindow)
     localShortcutsAPI.setCommandsCacheInvalidator(() => appsAPI.invalidateCommandsCache(false))
 
     // 初始化插件 API 统一分发器（必须在插件 API 初始化之前）
     initPluginApiDispatcher()
-    registerCompanionTodosIPC(pluginManager)
-    registerCompanionChatIPC(pluginManager)
 
     // 初始化插件API
     pluginToolsAPI.init(pluginManager)

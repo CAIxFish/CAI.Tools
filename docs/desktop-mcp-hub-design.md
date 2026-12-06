@@ -44,7 +44,6 @@ flowchart LR
   REG --> PE["McpPolicyEngine (R0-R3 x Allow/Ask/AskOnce/Deny)"]
   PE -->|"Deny / KillSwitch"| AUD["McpAuditLogger (Device LMDB Ring Buffer)"]
   PE -->|"Ask / AskOnce miss"| AC["McpApprovalCoordinator (30s Fail-Closed Queue)"]
-  AC -->|"State-driven cue"| PET["Desktop Companion Event Bus (Bubble Cue Only)"]
   AC -->|"Non-focus-stealing card"| WIN["Approval Window (Approve / Once / Deny)"]
   AC -->|"Approved"| EX["Tool Executor (Builtin / Plugin)"]
   PE -->|"Allow / Session Grant Hit"| EX
@@ -123,7 +122,7 @@ sequenceDiagram
 | **确定性处理流**     | [internal-plugins/string-tools/public/flowModel.mjs](file:///c:/Workspace/ai-100/002-CAI.Tools/internal-plugins/string-tools/public/flowModel.mjs)（`FLOW_CONFIG_ID`、`FLOW_TOOLS`）、`transforms.mjs`、`codecs.mjs`                                                                                                  | 将纯 JS 转换引擎抽离为共享纯函数模块供主进程直接调用，**不启动隐藏插件 WebContentsView**；只读读取 `PLUGIN/string-tools/string-flows-v1`，正则步骤保留 Worker 超时终止。 |
 | **离线翻译**         | [src/main/core/translationManager.ts](file:///c:/Workspace/ai-100/002-CAI.Tools/src/main/core/translationManager.ts)                                                                                                                                                                                                  | 仅在翻译引擎就绪（`status === 'ready'`）时执行离线翻译；未下载模型时明确返回未就绪提示，不静默触发外部网络下载。                                                         |
 | **多 Agent 态势**    | [src/main/core/agentQuota/agentQuotaController.ts](file:///c:/Workspace/ai-100/002-CAI.Tools/src/main/core/agentQuota/agentQuotaController.ts)（`AgentQuotaController.inspect`）、`agentUpdatesMonitor.ts`、[agentCatalog.ts](file:///c:/Workspace/ai-100/002-CAI.Tools/src/main/core/agentUpdates/agentCatalog.ts)   | 仅读取当前内存缓存读数与安装版本清单，**绝不读取或透传任何授权文件/Cookie**。                                                                                            |
-| **通知与桌宠联动**   | 现有系统 Toast（`src/main/api/plugin/toast.ts`）与 `desktopPet` 运行时状态通道                                                                                                                                                                                                                                        | 仅通过主进程内事件总线推送状态提示，严禁在桌宠上增加任何交互控制按钮（遵循 `AGENTS.md` 桌宠交互原则）。                                                                  |
+| **通知**             | 现有系统 Toast（`src/main/api/plugin/toast.ts`）                                                                                                                                                                                                                                                                      | 通知使用轻量 Toast 并按客户端限流。                                                                                                                                      |
 | **隔离浏览器（V2）** | [src/main/core/zbrowser/zbrowserManager.ts](file:///c:/Workspace/ai-100/002-CAI.Tools/src/main/core/zbrowser/zbrowserManager.ts)（`ZBrowserManager`）+ `turndown`                                                                                                                                                     | 为内置 MCP 使用专用 `runtimeNamespace`（如 `cai-mcp.zbrowser`），强制经过 Data Guard URL 校验与域名白名单。                                                              |
 
 ---
@@ -189,7 +188,7 @@ sequenceDiagram
 | `cai_flow_run`               | 处理流        | `R0` | `readOnly: true, idempotent: true` | 执行已保存处理流或显式工具步骤链，毫秒级返回结果且不写入历史                 |
 | `cai_translate_offline`      | 离线翻译      | `R0` | `readOnly: true, idempotent: true` | 调用本地 Bergamot WASM 引擎完成离线文本翻译（当前基线支持 `en` → `zh`）      |
 | `cai_agents_status`          | 多 Agent 枢纽 | `R1` | `readOnly: true`                   | 返回已探测 AI 应用版本状态及缓存额度/重置倒计时（无任何密钥字段）            |
-| `cai_notify_user`            | 多 Agent 枢纽 | `R2` | `destructive: false`               | 发送桌面 Toast 或桌宠气泡提醒（受单客户端每分钟频率限制）                    |
+| `cai_notify_user`            | 多 Agent 枢纽 | `R2` | `destructive: false`               | 发送桌面 Toast 提醒（受单客户端每分钟频率限制）                              |
 
 #### V1 工具完整 JSON Schema 定义
 
@@ -385,7 +384,7 @@ export const MVP_BUILTIN_TOOL_SCHEMAS = {
     }
   },
   cai_notify_user: {
-    description: '通过桌面轻提醒或桌宠气泡向用户发送任务完成/状态通知。',
+    description: '通过桌面轻提醒向用户发送任务完成或状态通知。',
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
@@ -399,7 +398,7 @@ export const MVP_BUILTIN_TOOL_SCHEMAS = {
       properties: {
         title: { type: 'string', minLength: 1, maxLength: 80 },
         message: { type: 'string', minLength: 1, maxLength: 300 },
-        channel: { type: 'string', enum: ['auto', 'toast', 'companion'], default: 'auto' }
+        channel: { type: 'string', enum: ['auto', 'toast'], default: 'auto' }
       }
     }
   }
@@ -533,7 +532,6 @@ export interface McpAuditRecord {
 - **不抢占焦点**：审批窗口使用独立轻量 `BrowserWindow`（`focusable: false`、`alwaysOnTop: true`、`skipTaskbar: true`，调用 `showInactive()` 显示），防止打断用户在 IDE 或终端的打字流。
 - **Fail-Closed 超时与断连**：每条请求绑定 `30s` 定时器；超时、窗口意外关闭、系统锁屏/休眠或 HTTP 请求提前断开（`req.on('close')` 触发 `AbortController`）均立即按拒绝收口并从队列移除。
 - **人话摘要生成**：每种内置工具提供人类可读摘要构造器（例如：`Codex CLI 请求读取最近 24 小时包含 "nginx" 的剪贴板记录（最多 10 条）`），原始参数默认折叠。
-- **桌宠状态联动（可选）**：仅发布进程内事件 `mcp:approval-pending` / `mcp:approval-resolved`，由 `desktopPet` 决定是否显示轻量提醒气泡；不给桌宠加操作按钮。
 
 ---
 
@@ -600,7 +598,7 @@ export interface McpAuditRecord {
 
 1. **探测复用**：调用 `src/main/core/agentUpdates/agentInventory.ts` 的安装扫描能力，识别本机是否存在 Antigravity、Codex、TRAE、Qoder 等目标客户端及其默认配置路径。
 2. **双模式接入**：
-   - **安全直写模式**（适用于结构明确的标准 JSON/TOML 配置文件）：遵循 CAI 在 `windows-context-menu` 与 `companionSnapshots` 中验证过的安全链路——先生成只读差异预览（Draft Diff），写入前核对目标文件当前哈希是否被外部篡改（冲突则 `fail-closed` 拒绝覆盖），先写入 `.bak` 备份再执行临时文件原子替换，并支持一键回滚。
+   - **安全直写模式**（适用于结构明确的标准 JSON/TOML 配置文件）：先生成只读差异预览（Draft Diff），写入前核对目标文件当前哈希是否被外部篡改（冲突则 `fail-closed` 拒绝覆盖），先写入 `.bak` 备份再执行临时文件原子替换，并支持一键回滚。
    - **一键复制模式**（零风险兜底）：提供标准 Streamable HTTP 配置片段与 `cai-mcp-bridge` `stdio` 配置片段复制按钮。
 3. **接入后即时验活**：用户点击「探测连通性」，主进程使用该客户端配置通道测通 `initialize` + `tools/list`，在设置页直观显示可用工具数与响应延迟。
 
@@ -627,16 +625,15 @@ export interface McpAuditRecord {
 
 ### 10.3 分阶段实施里程碑（M1–M3）
 
-| 里程碑                            | 目标范围                            | 交付内容                                                                                                        | 退出验收标准（Exit Criteria）                                                                          |
-| :-------------------------------- | :---------------------------------- | :-------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| **M1：安全底座与客户端治理**      | 传输加固 + 策略引擎 + 审计          | 拆分 `src/main/core/mcp/*`、绑定 `127.0.0.1`、多客户端 Token、Kill Switch、审计日志、新版设置页基础面板         | `mcpTransportSecurity` / `mcpPolicyEngine` / `mcpDataGuard` 单测全绿，旧设置项向后兼容                 |
-| **M2：MVP 11 工具与桌面审批闭环** | V1 内置工具 + Data Guard + 审批浮窗 | 剪贴板 4 工具、桌面上下文 2 工具、处理流 2 工具、离线翻译 1 工具、枢纽 2 工具；独立非抢焦审批浮窗与桌宠状态提示 | 11 个工具单测 + Playwright 真实 `tools/call` 审批与脱敏 E2E 全绿，通过 `pnpm typecheck` 与 `pnpm test` |
-| **M3：一键接入与 V2 扩展能力**    | Onboarding 向导 + V2 7 工具         | `mcpAgentOnboarding` 安全预览/备份/回滚/自检、`cai-mcp-bridge`、V2 ZBrowser（含 SSRF 防护）与受控动作工具       | 在 Windows 本机验证至少 2 个已安装 Agent 一键配置 + 真实调用闭环                                       |
+| 里程碑                            | 目标范围                            | 交付内容                                                                                                  | 退出验收标准（Exit Criteria）                                                                          |
+| :-------------------------------- | :---------------------------------- | :-------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| **M1：安全底座与客户端治理**      | 传输加固 + 策略引擎 + 审计          | 拆分 `src/main/core/mcp/*`、绑定 `127.0.0.1`、多客户端 Token、Kill Switch、审计日志、新版设置页基础面板   | `mcpTransportSecurity` / `mcpPolicyEngine` / `mcpDataGuard` 单测全绿，旧设置项向后兼容                 |
+| **M2：MVP 11 工具与桌面审批闭环** | V1 内置工具 + Data Guard + 审批浮窗 | 剪贴板 4 工具、桌面上下文 2 工具、处理流 2 工具、离线翻译 1 工具、枢纽 2 工具；独立非抢焦审批浮窗         | 11 个工具单测 + Playwright 真实 `tools/call` 审批与脱敏 E2E 全绿，通过 `pnpm typecheck` 与 `pnpm test` |
+| **M3：一键接入与 V2 扩展能力**    | Onboarding 向导 + V2 7 工具         | `mcpAgentOnboarding` 安全预览/备份/回滚/自检、`cai-mcp-bridge`、V2 ZBrowser（含 SSRF 防护）与受控动作工具 | 在 Windows 本机验证至少 2 个已安装 Agent 一键配置 + 真实调用闭环                                       |
 
 ---
 
 ## 待拍板决策（进入 M1 开发前确认）
 
 1. **旧版兼容策略**：升级老用户若此前已开启 MCP，默认保留 `allowLegacyApiKey: true` 并在设置页提示迁移，还是强制重启后切为新客户端 Token 体系？
-2. **桌宠审批联动强度**：当有 `Ask` 请求进入队列时，是仅由独立审批浮窗展示，还是同时让小薄荷桌宠弹出一条同步提示气泡（严格遵循无按钮、状态驱动原则）？
-3. **`cai-mcp-bridge` 形态**：先随包提供一段可直接运行的 Node 轻脚本命令（零额外构建负担），还是打包进独立可执行 shim？
+2. **`cai-mcp-bridge` 形态**：先随包提供一段可直接运行的 Node 轻脚本命令（零额外构建负担），还是打包进独立可执行 shim？

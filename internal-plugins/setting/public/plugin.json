@@ -18,12 +18,6 @@
       "cmds": ["查额度", "AI 应用额度", "TRAE 积分"]
     },
     {
-      "code": "ui.router?router=DesktopCompanion",
-      "explain": "桌面伙伴设置",
-      "icon": "logo.png",
-      "cmds": ["桌面伙伴", "桌宠设置"]
-    },
-    {
       "code": "ui.router?router=GeneralSetting",
       "explain": "应用设置",
       "icon": "logo.png",

@@ -1,5 +1,6 @@
 const fs = require('fs/promises')
 const path = require('path')
+const bundledInternalPluginNames = require('../src/shared/bundledInternalPlugins.json')
 
 async function pathExists(p) {
   try {
@@ -271,16 +272,6 @@ module.exports = async function (context) {
   // 复制内置插件
   console.log('\n开始复制内置插件...')
   const internalPluginsDir = path.resolve(__dirname, '../internal-plugins')
-  const pluginNames = [
-    'setting',
-    'system',
-    'string-tools',
-    'clipboard-history',
-    'windows-context-menu',
-    'companion',
-    'password-vault'
-  ]
-
   try {
     let resourcesPath = ''
     if (context.electronPlatformName === 'darwin') {
@@ -293,7 +284,7 @@ module.exports = async function (context) {
 
     const destInternalPluginsDir = path.join(resourcesPath, 'app.asar.unpacked', 'internal-plugins')
 
-    for (const pluginName of pluginNames) {
+    for (const pluginName of bundledInternalPluginNames) {
       console.log(`\n正在复制插件: ${pluginName}`)
       const pluginSrcDir = path.join(internalPluginsDir, pluginName)
       const pluginDestDir = path.join(destInternalPluginsDir, pluginName)
@@ -303,12 +294,6 @@ module.exports = async function (context) {
 
       // 优先复制 dist 目录（需要编译的插件，如 setting）
       const distSrc = path.join(pluginSrcDir, 'dist')
-      if (
-        pluginName === 'windows-context-menu' &&
-        !(await pathExists(path.join(distSrc, 'index.html')))
-      ) {
-        throw new Error('缺少右键菜单插件构建产物，请先执行 pnpm build:context-menu')
-      }
       if (await pathExists(distSrc)) {
         const files = await fs.readdir(distSrc)
         for (const file of files) {

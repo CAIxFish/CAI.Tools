@@ -2,7 +2,7 @@
 
 感谢你对 CAI.Tools 的关注！我们欢迎所有形式的贡献。
 
-CAI.Tools 是 [ZTools](https://github.com/ZToolsCenter/ZTools) 的免登录本地版分支。贡献前请先阅读 [AGENTS.md](./AGENTS.md)，其中的架构说明、IPC 体系与注释规范是权威依据。
+CAI.Tools 是基于 ZTools 源码独立维护的本地工具箱。贡献前请阅读项目的架构与开发规范。[AGENTS.md](./AGENTS.md)
 
 ## 📋 贡献方式
 
@@ -52,10 +52,11 @@ git remote add upstream https://github.com/CAIxFish/CAI.Tools.git
 ### 2. 创建分支
 
 ```bash
-# 从 main 分支创建新分支
-git checkout -b feature/my-feature
+# 从 CAI 的 preview 分支创建新分支
+git fetch upstream preview
+git checkout -b feature/my-feature upstream/preview
 # 或
-git checkout -b fix/my-bugfix
+git checkout -b fix/my-bugfix upstream/preview
 ```
 
 分支命名规范：
@@ -76,7 +77,7 @@ git checkout -b fix/my-bugfix
 
 ```bash
 # 安装依赖（postinstall 会自动配置 git hooks）
-pnpm install
+pnpm install --frozen-lockfile
 
 # 启动开发模式（主进程 + setting 内置插件并行热重载）
 pnpm dev
@@ -254,7 +255,7 @@ function search(query: string): SearchResult {
 - 启动链不得重新启用官方账号、支付、云同步、活动心跳或原版更新器；相关兼容入口必须继续返回明确的 `OFFICIAL_CAPABILITY_UNAVAILABLE`，不能静默失败
 - 插件市场保持匿名访问，不得为请求附加 `Authorization`
 - AI 能力只使用用户自配的供应商
-- 更新只做手动上游版本检查，自动检查保持关闭，不下载或安装更新包
+- 主程序从 CAI.Tools 私有 GitHub Release 手动下载安装，内置工具随主程序更新
 - 数据根固定为 `~/.cai-tools`（可由 `ZTOOLS_DATA_ROOT` 覆盖），不得探测或自动导入原版 `.ztools` 数据
 - AI 凭据保留在设备本地；插件数据导出必须使用显式投影适配器，不得将全部 `PLUGIN/` 数据直接纳入 Git 镜像
 
@@ -281,7 +282,7 @@ git checkout -- .                         # 还原钩子产生的无关改动
 如果你的改动涉及：
 
 - 新功能：更新 `README.md` 与 `README_CN.md`（两份必须保持章节对应），必要时更新 [AGENTS.md](./AGENTS.md)
-- API 变更：更新 AGENTS.md 中的 API 文档；插件 API 类型变更需同步 `ztools-api-types` 子模块
+- API 变更时更新 AGENTS.md 中的 API 文档，并直接维护仓库内 `ztools-api-types` 的兼容类型
 - 配置变更：更新相关文档
 - 行为或版本变更：更新 [changelog.md](./changelog.md)
 - Bug 修复：可选择更新文档

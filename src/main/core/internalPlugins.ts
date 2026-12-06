@@ -1,33 +1,24 @@
 import path from 'path'
+import bundledInternalPluginNames from '../../shared/bundledInternalPlugins.json'
 import { isDevelopmentRuntime } from './runtimeMode'
 
 /**
  * 随包内置插件名称列表
  * 这些插件存在于 internal-plugins 目录，并由宿主在启动时自动装载。
  */
-export const BUNDLED_INTERNAL_PLUGIN_NAMES = [
-  'setting',
-  'system',
-  'string-tools',
-  'clipboard-history',
-  'companion',
-  'windows-context-menu',
-  'password-vault'
-] as const
+export const BUNDLED_INTERNAL_PLUGIN_NAMES: readonly string[] = bundledInternalPluginNames
 
 /**
  * 内部 API 特权插件名称列表
  * 这些插件允许调用 window.ztools.internal，但不一定是随包内置插件。
  */
 export const INTERNAL_API_PLUGIN_NAMES = [
-  'windows-context-menu',
   'setting',
   'system',
   'ztools-developer-plugin__dev',
   'ztools-developer-plugin'
 ] as const
 
-export type BundledInternalPluginName = (typeof BUNDLED_INTERNAL_PLUGIN_NAMES)[number]
 export type InternalApiPluginName = (typeof INTERNAL_API_PLUGIN_NAMES)[number]
 
 export const CUSTOM_INTERNAL_API_PLUGIN_NAMES_KEY = 'customInternalApiPluginNames'
@@ -52,7 +43,7 @@ export function normalizeCustomInternalApiPluginNames(value: unknown): string[] 
  * @returns 是否为随包内置插件
  */
 export function isBundledInternalPlugin(pluginName: string): boolean {
-  return BUNDLED_INTERNAL_PLUGIN_NAMES.includes(pluginName as BundledInternalPluginName)
+  return BUNDLED_INTERNAL_PLUGIN_NAMES.includes(pluginName)
 }
 
 /**
@@ -76,7 +67,7 @@ export function canPluginUseInternalApi(
  * @param pluginName 插件名称
  * @returns 插件路径
  */
-export function getInternalPluginPath(pluginName: BundledInternalPluginName): string {
+export function getInternalPluginPath(pluginName: string): string {
   const isDev = isDevelopmentRuntime()
 
   if (isDev) {

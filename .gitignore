@@ -23,15 +23,10 @@ _*
 # 本地 agy 委派快照、会话和验收副本不进入版本控制。
 /.agy-runs/
 
-# 本地右键菜单设计原型不纳入版本控制。
+# 忽略旧版本可能留下的生成资源。
 /designs/windows-context-menu-redesign/
-
-# 从固定 vendor 源码生成的完整桌宠运行资源。
 /resources/dsh-pet/
 /resources/.dsh-pet-build-*/
-
-# 未激活的上游候选只在本机审查，不能进入提交或安装包。
-/patches/dsh-pet/candidates/
 
 # 单元与集成测试临时目录不纳入版本控制。
 /.test-tmp/

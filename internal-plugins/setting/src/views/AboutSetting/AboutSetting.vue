@@ -185,18 +185,6 @@ onMounted(loadLocalEdition)
                 支持原作者 Zing
               </button>
             </div>
-            <p>
-              蓝色大肥鱼来自 dsh-pet。代码 © 2026 PC2005-cloud，采用 MIT 许可。按上游声明，
-              动画、提示词及源视频限非商业使用，角色形象采用 CC BY-NC-SA 4.0。 原作「溟月」由
-              @上善无形创作，大肥鱼女仆鲸设计来自 @ZipZipPipe。
-            </p>
-            <button
-              type="button"
-              class="about-link"
-              @click="openProjectLink('https://github.com/PC2005-cloud/dsh-pet')"
-            >
-              桌宠素材来源
-            </button>
           </div>
         </details>
       </div>

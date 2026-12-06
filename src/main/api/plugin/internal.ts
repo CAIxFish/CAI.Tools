@@ -6,7 +6,6 @@ import logCollector from '../../core/logCollector.js'
 import { NativeLogger } from '../../core/native/index.js'
 import clipboardManager from '../../managers/clipboardManager.js'
 import detachedWindowManager from '../../core/detachedWindowManager.js'
-import floatingBallManager from '../../core/floatingBallManager.js'
 import httpServer from '../../core/httpServer.js'
 import mcpServer, { mcpDatabaseSettings, mcpOnboarding } from '../../core/mcpServer.js'
 import { registerMcpDatabaseSettings } from './mcpDatabaseSettings'
@@ -20,7 +19,6 @@ import commandsAPI from '../renderer/commands.js'
 import pluginsAPI from '../renderer/plugins.js'
 import type { DeletePluginOptions } from '../renderer/plugins'
 import { promises as fs } from 'fs'
-import { registerWindowsContextMenuIPC } from './windowsContextMenu'
 import settingsAPI from '../renderer/settings.js'
 import systemAPI from '../renderer/system.js'
 import windowAPI from '../renderer/window.js'
@@ -35,7 +33,6 @@ import {
   type CommandAliasStore
 } from '@shared/commandShared'
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
-import type { CompanionConfigurationInput } from '../../../shared/desktopCompanionContracts'
 import type {
   McpClientCreateInput,
   McpClientUpdatePatch,
@@ -100,33 +97,7 @@ export class InternalPluginAPI {
   public init(mainWindow: Electron.BrowserWindow, pluginManager: PluginManager): void {
     this.mainWindow = mainWindow
     this.pluginManager = pluginManager
-    // 未知 WebContents 不享有浮窗配置权限。
-    floatingBallManager.setSettingsAuthorizer(
-      /**
-       * 按宿主身份或明确插件授权判断配置权限。
-       * @param event 配置调用事件。
-       * @returns 是否允许配置。
-       */
-      (event) =>
-        event.sender === mainWindow.webContents ||
-        pluginManager.getPluginInfoByWebContents(event.sender)?.canUseInternalApi === true
-    )
     this.setupIPC()
-  }
-
-  /**
-   * 验证浮窗配置调用来自主窗口或明确授权的插件主 frame。
-   * @param event 当前调用事件。
-   * @returns 无返回值。
-   * @throws 身份不满足时抛出权限错误。
-   */
-  private requireDesktopPetSettings(event: IpcMainInvokeEvent): void {
-    const allowed =
-      event.sender === this.mainWindow?.webContents ||
-      this.pluginManager?.getPluginInfoByWebContents(event.sender)?.canUseInternalApi === true
-    if (!allowed || event.senderFrame !== event.sender.mainFrame) {
-      throw new PermissionDeniedError('desktop-pet-settings')
-    }
   }
 
   /**
@@ -136,10 +107,7 @@ export class InternalPluginAPI {
    * @returns 无返回值。
    * @throws 身份或 frame 不符合时抛错。
    */
-  private requireSettingsPage(
-    event: IpcMainInvokeEvent,
-    capability = 'desktop-companion-settings'
-  ): void {
+  private requireSettingsPage(event: IpcMainInvokeEvent, capability: string): void {
     const plugin = this.pluginManager?.getPluginInfoByWebContents(event.sender)
     const allowed =
       event.sender === this.mainWindow?.webContents ||
@@ -214,7 +182,6 @@ export class InternalPluginAPI {
    * @returns 无返回值
    */
   private setupIPC(): void {
-    registerWindowsContextMenuIPC(this.pluginManager)
     this.registerAgentUpdatesIPC()
     ipcMain.handle(
       'internal:agent-quota',
@@ -232,126 +199,9 @@ export class InternalPluginAPI {
       }
     )
     ipcMain.handle(
-      'internal:get-companion-configuration',
-      /**
-       * 返回可信设置页的原子配置快照。
-       * @param event 当前调用事件。
-       * @returns 配置与读取版本。
-       * @throws 未授权或读取失败时拒绝。
-       */ (event) => {
-        this.requireSettingsPage(event)
-        return floatingBallManager.getCompanionConfiguration()
-      }
-    )
-    ipcMain.handle(
-      'internal:save-companion-configuration',
-      /**
-       * 保存版本化配置，陈旧草稿由门面拒绝。
-       * @param event 当前调用事件。
-       * @param input 层草稿及其读取版本。
-       * @returns 保存或冲突结果。
-       * @throws 未授权或参数无效时拒绝。
-       */ (event, input: CompanionConfigurationInput) => {
-        this.requireSettingsPage(event)
-        return floatingBallManager.saveCompanionConfiguration(input)
-      }
-    )
-    ipcMain.handle(
-      'internal:list-companion-snapshots',
-      /**
-       * 只读列出迁移快照，供设置页选择恢复目标。
-       * @param event 当前调用事件。
-       * @returns 快照描述数组。
-       * @throws 未授权或目录不可读时拒绝。
-       */ (event) => {
-        this.requireSettingsPage(event)
-        return floatingBallManager.listCompanionSnapshots()
-      }
-    )
-    ipcMain.handle(
-      'internal:restore-companion-snapshot',
-      /**
-       * 恢复指定快照；必须先备份当前层并走集中配置队列。
-       * @param event 当前调用事件。
-       * @param name 来自列表的快照文件名。
-       * @returns 恢复结果与恢复前备份路径。
-       * @throws 未授权、目标非法或恢复失败时拒绝，源快照保留。
-       */ (event, name: string) => {
-        this.requireSettingsPage(event)
-        return floatingBallManager.restoreCompanionSnapshot(name)
-      }
-    )
-    ipcMain.handle(
-      'internal:delete-companion-snapshot',
-      /**
-       * 显式删除单个快照，不接受“全部清空”。
-       * @param event 当前调用事件。
-       * @param name 来自列表的快照文件名。
-       * @returns 被删除的快照描述。
-       * @throws 未授权、目标非法或删除失败时拒绝。
-       */ (event, name: string) => {
-        this.requireSettingsPage(event)
-        return floatingBallManager.deleteCompanionSnapshot(name)
-      }
-    )
-    ipcMain.handle(
-      'internal:start-companion-runner',
-      /**
-       * 从伙伴设置启动独立游戏，不恢复旧常驻角色。
-       * @param event 当前调用事件。
-       * @returns 无返回值。
-       * @throws 未授权时拒绝。
-       */ (event) => {
-        this.requireSettingsPage(event)
-        floatingBallManager.startRunner()
-      }
-    )
-    ipcMain.handle(
-      'internal:open-full-pet-settings',
-      /**
-       * 仅为授权设置页面打开完整桌宠配置。
-       * @param event 当前顶层 IPC 事件。
-       * @returns 页面打开后的 Promise。
-       * @throws 身份无效、未启用或启动失败时抛错。
-       */
-      (event) => {
-        this.requireDesktopPetSettings(event)
-        return floatingBallManager.openFullPetSettings()
-      }
-    )
-
-    ipcMain.handle(
-      'internal:get-desktop-pet-config',
-      /**
-       * 验证身份后返回桌面入口快照。
-       * @param event IPC调用事件。
-       * @returns 当前配置与错误信息。
-       * @throws 未授权时拒绝请求。
-       */
-      (event) => {
-        this.requireDesktopPetSettings(event)
-        return floatingBallManager.getSnapshot()
-      }
-    )
-    ipcMain.handle(
-      'internal:set-desktop-pet-config',
-      /**
-       * 验证身份后保存桌面入口配置。
-       * @param event IPC调用事件。
-       * @param config 待验证配置。
-       * @returns 保存后的配置快照。
-       * @throws 身份、参数或持久化无效时拒绝请求。
-       */
-      (event, config: unknown) => {
-        this.requireDesktopPetSettings(event)
-        return floatingBallManager.setPetConfig(config)
-      }
-    )
-    // ==================== 数据库 API (ZTOOLS/ 命名空间) ====================
-    ipcMain.handle(
       'internal:db-put',
       /**
-       * 保存宿主设置，保护由专用接口更新的桌宠和剪贴板配置。
+       * 保存宿主设置，保护由专用接口更新的剪贴板配置。
        * @param event 当前 IPC 事件。
        * @param key 宿主数据键。
        * @param value 待保存的数据。
@@ -365,15 +215,7 @@ export class InternalPluginAPI {
         // 在同一主进程调用内保留专用设置，避免过期表单覆盖新值。
         if (key === 'settings-general' && value && typeof value === 'object') {
           const current = databaseAPI.dbGet(key)
-          // 显示状态只由专用接口保存，旧的通用设置草稿不能覆盖托盘操作。
           value = { ...value }
-          if (current?.floatingBallEnabled !== undefined)
-            value.floatingBallEnabled = current.floatingBallEnabled
-          else delete value.floatingBallEnabled
-          if (current?.desktopPet !== undefined)
-            value = { ...value, desktopPet: current.desktopPet }
-          if (current?.desktopCompanionMigration !== undefined)
-            value = { ...value, desktopCompanionMigration: current.desktopCompanionMigration }
           for (const field of ['clipboardHistoryPaused', 'clipboardRetentionDays'] as const) {
             if (current?.[field] !== undefined) value[field] = current[field]
             else delete value[field]
@@ -1612,21 +1454,6 @@ export class InternalPluginAPI {
       this.mainWindow?.webContents.send('update-space-open-command', enabled)
       return { success: true }
     })
-
-    // 通知主渲染进程更新悬浮球双击目标指令
-    ipcMain.handle(
-      'internal:update-floating-ball-double-click-command',
-      async (event, command: string) => {
-        if (!requireInternalPlugin(this.pluginManager, event)) {
-          throw new PermissionDeniedError('internal:update-floating-ball-double-click-command')
-        }
-        // 广播到主渲染进程
-        this.mainWindow?.webContents.send('update-floating-ball-double-click-command', command)
-        // 同步更新 floatingBallManager 的双击命令，使其立即生效
-        floatingBallManager.setDoubleClickCommand(command)
-        return { success: true }
-      }
-    )
 
     // 通知主渲染进程更新本地应用搜索配置
     ipcMain.handle('internal:update-local-app-search', async (event, enabled: boolean) => {

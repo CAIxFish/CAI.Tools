@@ -14,7 +14,6 @@ import {
   focusAccessibilityPermissionWindow,
   isAccessibilityPermissionWindowActive
 } from './core/accessibilityPermissionGate'
-import floatingBallManager from './core/floatingBallManager'
 import httpServer from './core/httpServer'
 import mcpServer from './core/mcpServer'
 import { registerIconProtocolForSession, registerIconScheme } from './core/iconProtocol'
@@ -28,8 +27,6 @@ const isE2ETest = process.env.ZTOOLS_E2E === '1'
 // 待打开的 .zpx 文件路径（在 app.ready 之前收到的文件打开事件）
 let pendingZpxFile: string | null = null
 let applicationInitialized = false
-let companionCleanupStarted = false
-let companionCleanupFinished = false
 
 // macOS 在 ready 事件前隐藏 Dock 图标，避免应用启动期间短暂显示。
 if (platform.isMacOS) {
@@ -168,16 +165,6 @@ app.whenReady().then(async () => {
   // 注册全局快捷键
   if (!isE2ETest) windowManager.registerShortcut()
 
-  // 初始化悬浮球（从配置决定是否显示）
-  if (!isE2ETest || process.env.ZTOOLS_E2E_DESKTOP_PET === '1') {
-    // 伙伴迁移失败保留源数据并允许设置入口重试，不阻断启动器与插件启动。
-    try {
-      await floatingBallManager.init()
-    } catch (error) {
-      console.error('[DesktopCompanion] 初始化失败，宿主继续启动', error)
-    }
-  }
-
   // 自动启动已配置的"跟随主程序同时启动运行"的插件
   if (mainWindow && !isE2ETest) {
     try {
@@ -248,8 +235,6 @@ app.on('will-quit', () => {
   agentUpdates.stop()
   // 停止应用目录监听
   appWatcher.stop()
-  // 清理悬浮球
-  void floatingBallManager.cleanup().catch(console.error)
   // 关闭 HTTP 服务器
   httpServer.stop()
   // 关闭 MCP 服务器
@@ -259,7 +244,7 @@ app.on('will-quit', () => {
 app.on(
   'before-quit',
   /**
-   * 区分自动化与用户退出，先等待伙伴持久化和后台资源清理。
+   * 区分托盘主动退出和快捷键隐藏窗口。
    * @param event 可阻止退出的应用事件。
    * @returns 无返回值。
    */
@@ -279,26 +264,6 @@ app.on(
       return
     }
 
-    // Electron 不等待事件中的 Promise；阻止首轮退出，排空后只重入一次。
-    if (!companionCleanupFinished) {
-      event.preventDefault()
-      if (!companionCleanupStarted) {
-        companionCleanupStarted = true
-        void floatingBallManager
-          .cleanup()
-          .catch(console.error)
-          .finally(
-            /**
-             * 无论清理成功或失败都完成退出，失败已记录且不重复清理。
-             * @returns 无返回值。
-             */ () => {
-              companionCleanupFinished = true
-              app.quit()
-            }
-          )
-      }
-      return
-    }
     if (!isE2ETest) {
       // 主动退出时，同步销毁所有窗口
       console.log('[Main] 开始同步销毁所有窗口...')

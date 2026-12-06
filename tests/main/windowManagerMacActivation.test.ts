@@ -213,8 +213,11 @@ vi.mock('../../src/main/managers/pluginManager', () => ({
   }
 }))
 
+const originalPlatform = process.platform
+
 describe('windowManager macOS activation', () => {
   beforeEach(() => {
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
     vi.resetModules()
     vi.useFakeTimers()
     vi.clearAllMocks()
@@ -228,6 +231,7 @@ describe('windowManager macOS activation', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
   })
 
   it('shows the main panel without activating the app on macOS', async () => {

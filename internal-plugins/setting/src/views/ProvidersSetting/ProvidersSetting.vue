@@ -10,7 +10,7 @@ type Tab = 'ai' | 'translation' | 'ocr' | 'voice'
 
 const route = useRoute()
 
-// 支持通过 query.tab 深链直达某个 tab（如通用设置页的「前往翻译」或桌面伙伴的「配置语音提供商」）
+// 支持通过 query.tab 深链直达某个 tab（如通用设置页的「前往翻译」）
 const initialTab = ((): Tab => {
   const t = typeof route.query.tab === 'string' ? route.query.tab : ''
   return t === 'translation' || t === 'ocr' || t === 'voice' || t === 'ai' ? (t as Tab) : 'ai'

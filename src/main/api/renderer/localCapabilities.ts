@@ -1,5 +1,10 @@
 import { ipcMain } from 'electron'
-import { unavailableOfficialCapability } from '../../../shared/localEdition'
+import {
+  LOCAL_PRODUCT_NAME,
+  UPSTREAM_BASE_VERSION,
+  unavailableOfficialCapability,
+  type LocalEditionInfo
+} from '../../../shared/localEdition'
 
 // 旧 sync.ts 和 resources/preload.js 的账号/同步请求均为 invoke 通道；推送事件无需注册。
 // 保留确定清单供旧插件兼容，测试同时核对原模块与 preload，防止漏掉历史入口。
@@ -49,10 +54,19 @@ const UNAVAILABLE_CHANNELS = [
 ] as const
 
 /**
- * 注册原账号与同步 IPC 的本地版响应，不初始化账号存储或同步客户端。
+ * 注册本地版产品信息和旧账号与同步 IPC 的本地响应。
  * @returns 无返回值。
  */
 export function registerLocalCapabilities(): void {
+  ipcMain.handle(
+    'local-edition:get-info',
+    (): LocalEditionInfo => ({
+      product: LOCAL_PRODUCT_NAME,
+      upstreamBase: UPSTREAM_BASE_VERSION,
+      officialAccount: false,
+      cloudSync: false
+    })
+  )
   // 会话只读查询保持空身份；其他旧入口统一给出稳定的能力不可用错误。
   ipcMain.handle('account:get-session', () => null)
   for (const channel of UNAVAILABLE_CHANNELS) {

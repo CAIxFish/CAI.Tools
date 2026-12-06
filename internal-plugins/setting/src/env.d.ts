@@ -3,13 +3,7 @@
 
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { DbSettingsApi } from '@shared/mcp/mcpDbSettingsTypes'
-import type { DesktopPetConfig, PetSnapshot } from '@shared/desktopPetTypes'
-import type {
-  CompanionConfigurationSnapshot,
-  CompanionConfigurationInput,
-  CompanionConfigurationResult
-} from '@shared/desktopCompanionContracts'
-import type { LocalEditionInfo, UpstreamNotice } from '@shared/localEdition'
+import type { LocalEditionInfo } from '@shared/localEdition'
 import type { AgentAppId, AgentUpdatesSnapshot } from '@shared/agentUpdates'
 import type { AgentQuotaAction, AgentQuotaId, AgentQuotaState } from '@shared/agentQuota'
 import type {
@@ -51,21 +45,12 @@ declare global {
       hideMainWindow: (isRestorePreWindow?: boolean) => boolean | Promise<boolean>
 
       internal: {
-        getCompanionConfiguration: () => Promise<CompanionConfigurationSnapshot>
         getAgentUpdates: () => Promise<AgentUpdatesSnapshot>
         checkAgentUpdates: () => Promise<AgentUpdatesSnapshot>
         setAgentUpdatesAutoCheck: (enabled: boolean) => Promise<AgentUpdatesSnapshot>
         openAgentUpdatePage: (id: AgentAppId) => Promise<void>
         agentQuota: (id: AgentQuotaId, action: AgentQuotaAction) => Promise<AgentQuotaState>
-        saveCompanionConfiguration: (
-          input: CompanionConfigurationInput
-        ) => Promise<CompanionConfigurationResult>
-        startCompanionRunner: () => Promise<void>
         getLocalEditionInfo: () => Promise<LocalEditionInfo>
-        checkUpstreamUpdate: () => Promise<UpstreamNotice>
-        openUpstreamRelease: (
-          url: string
-        ) => Promise<{ success: boolean; code?: string; error?: string }>
         // 数据库操作（主程序专用，直接操作 ZTOOLS 命名空间）
         dbPut: (key: string, data: any) => Promise<any>
         dbGet: (key: string) => Promise<any>
@@ -446,45 +431,11 @@ declare global {
         updateTabKeyFunction: (mode: 'navigate' | 'target-command') => Promise<void>
         updateTabTarget: (target: string) => Promise<void>
         updateSpaceOpenCommand: (enabled: boolean) => Promise<void>
-        updateFloatingBallDoubleClickCommand: (command: string) => Promise<void>
         setTheme: (theme: string) => Promise<void>
         updatePrimaryColor: (primaryColor: string, customColor?: string) => Promise<void>
         setTrayIconVisible: (visible: boolean) => Promise<void>
         setGameMode: (v: boolean) => Promise<void>
         setIgnoreHotkeysOnFullscreen: (v: boolean) => Promise<void>
-        setFloatingBallEnabled: (enabled: boolean) => Promise<{ success: boolean }>
-        getFloatingBallEnabled: () => Promise<boolean>
-        openFullPetSettings: () => Promise<void>
-        getDesktopPetConfig: () => Promise<PetSnapshot>
-        setDesktopPetConfig: (config: DesktopPetConfig) => Promise<PetSnapshot>
-        listCompanionSnapshots: () => Promise<
-          Array<{
-            name: string
-            kind: 'backup' | 'pending'
-            capturedAt: number | null
-            modifiedAt: number
-            size: number
-          }>
-        >
-        restoreCompanionSnapshot: (name: string) => Promise<{
-          snapshot: {
-            name: string
-            kind: 'backup' | 'pending'
-            capturedAt: number | null
-            modifiedAt: number
-            size: number
-          }
-          backupPath: string | null
-        }>
-        deleteCompanionSnapshot: (name: string) => Promise<{
-          name: string
-          kind: 'backup' | 'pending'
-          capturedAt: number | null
-          modifiedAt: number
-          size: number
-        }>
-        setFloatingBallLetter: (letter: string) => Promise<{ success: boolean }>
-        getFloatingBallLetter: () => Promise<string>
         setLaunchAtLogin: (enable: boolean) => Promise<void>
         getLaunchAtLogin: () => Promise<boolean>
         setProxyConfig: (config: { enabled: boolean; url: string }) => Promise<{

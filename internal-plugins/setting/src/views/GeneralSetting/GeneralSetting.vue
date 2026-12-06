@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { normalizeDesktopPetConfig } from '@shared/desktopPetTypes'
 import {
   DEFAULT_AVATAR,
   DEFAULT_PLACEHOLDER,
@@ -201,9 +200,6 @@ const tabKeyFunction = ref<'navigate' | 'target-command'>('navigate')
 // 空格打开指令
 const spaceOpenCommand = ref(false)
 
-// 悬浮球双击目标指令
-const floatingBallDoubleClickCommand = ref('')
-
 // 超级面板设置
 const superPanelEnabled = ref(false)
 const superPanelMouseButton = ref<MouseButtonType>('middle')
@@ -272,135 +268,6 @@ const windowDefaultHeight = ref(541)
 
 // 托盘图标显示设置
 const showTrayIcon = ref(true)
-
-// 悬浮球设置
-const floatingBallEnabled = ref(false)
-const floatingBallLetter = ref('Z')
-const desktopPet = ref(normalizeDesktopPetConfig(null))
-const desktopPetError = ref<string | null>(null)
-
-/** 迁移快照的界面视图，字段与宿主 internal API 保持一致。 */
-interface CompanionSnapshotView {
-  name: string
-  kind: 'backup' | 'pending'
-  capturedAt: number | null
-  modifiedAt: number
-  size: number
-}
-
-const companionSnapshots = ref<CompanionSnapshotView[]>([])
-const companionSnapshotsLoading = ref(false)
-const companionSnapshotError = ref('')
-const companionSnapshotResult = ref('')
-const companionSnapshotBusy = ref('')
-
-/**
- * 格式化快照时间；文件名时间缺失时回退到文件修改时间。
- * @param snapshot 快照描述。
- * @returns 本地时间字符串。
- */
-function formatCompanionSnapshotTime(snapshot: CompanionSnapshotView): string {
-  return new Date(snapshot.capturedAt ?? snapshot.modifiedAt).toLocaleString()
-}
-
-/**
- * 格式化快照大小。
- * @param bytes 文件字节数。
- * @returns 人类可读大小。
- */
-function formatCompanionSnapshotSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  return `${(bytes / 1024).toFixed(1)} KB`
-}
-
-/**
- * 读取迁移快照列表；失败只更新错误提示，不阻断设置页其他功能。
- * @returns 列表读取完成的 Promise。
- */
-async function refreshCompanionSnapshots(): Promise<void> {
-  companionSnapshotsLoading.value = true
-  companionSnapshotError.value = ''
-  try {
-    companionSnapshots.value = await window.ztools.internal.listCompanionSnapshots()
-  } catch (reason) {
-    companionSnapshots.value = []
-    companionSnapshotError.value =
-      reason instanceof Error ? reason.message : '读取迁移备份失败，请重试。'
-  } finally {
-    companionSnapshotsLoading.value = false
-  }
-}
-
-/**
- * 显式恢复指定快照，并展示恢复来源与恢复前备份位置。
- * @param name 快照文件名。
- * @returns 恢复处理完成的 Promise。
- */
-async function handleRestoreCompanionSnapshot(name: string): Promise<void> {
-  if (companionSnapshotBusy.value) return
-  companionSnapshotBusy.value = name
-  companionSnapshotResult.value = ''
-  try {
-    const restored = await window.ztools.internal.restoreCompanionSnapshot(name)
-    companionSnapshotResult.value = `已从 ${name} 恢复；当前配置已备份到 ${
-      restored.backupPath ?? '（当前层不存在，未生成备份）'
-    }`
-    success('伙伴配置已恢复')
-    await Promise.all([refreshCompanionSnapshots(), refreshDesktopPet()])
-  } catch (reason) {
-    const message = reason instanceof Error ? reason.message : '恢复伙伴配置失败，请重试。'
-    companionSnapshotResult.value = `恢复失败：${message}`
-    error(message)
-  } finally {
-    companionSnapshotBusy.value = ''
-  }
-}
-
-/**
- * 二次确认后显式删除单个快照。
- * @param name 快照文件名。
- * @returns 删除处理完成的 Promise。
- */
-async function handleDeleteCompanionSnapshot(name: string): Promise<void> {
-  if (companionSnapshotBusy.value) return
-  const confirmed = await confirm({
-    title: '删除伙伴配置备份',
-    message: `将永久删除备份文件：\n${name}\n\n删除后无法再从 CAI 界面恢复此版本。`,
-    type: 'danger',
-    confirmText: '删除备份',
-    cancelText: '取消'
-  })
-  if (!confirmed) return
-  companionSnapshotBusy.value = name
-  companionSnapshotResult.value = ''
-  try {
-    await window.ztools.internal.deleteCompanionSnapshot(name)
-    success('备份已删除')
-    await refreshCompanionSnapshots()
-  } catch (reason) {
-    error(reason instanceof Error ? reason.message : '删除伙伴备份失败，请重试。')
-  } finally {
-    companionSnapshotBusy.value = ''
-  }
-}
-
-/**
- * 从宿主读取实际配置，供加载与失败回滚使用。
- * @returns 配置读取完成的 Promise。
- */
-async function refreshDesktopPet(): Promise<void> {
-  const snapshot = await window.ztools.internal.getDesktopPetConfig()
-  desktopPet.value = snapshot.config
-  desktopPetError.value = snapshot.error
-}
-
-/**
- * 将伙伴编辑集中到原生伙伴页。
- * @returns 路由切换结果。
- */
-function manageDesktopCompanion(): Promise<unknown> {
-  return router.push('/desktopCompanion')
-}
 
 // 开机启动设置
 const launchAtLogin = ref(false)
@@ -1130,18 +997,6 @@ async function handleTrayIconChange(): Promise<void> {
   }
 }
 
-// 处理悬浮球开关变化
-async function handleFloatingBallChange(): Promise<void> {
-  try {
-    await window.ztools.internal.setFloatingBallEnabled(floatingBallEnabled.value)
-    console.log('悬浮球设置已更新:', floatingBallEnabled.value)
-  } catch (err) {
-    console.error('更新悬浮球设置失败:', err)
-    // 恢复状态
-    floatingBallEnabled.value = !floatingBallEnabled.value
-  }
-}
-
 // 处理窗口材质变化
 async function handleWindowMaterialChange(): Promise<void> {
   try {
@@ -1438,8 +1293,6 @@ async function loadSettings(): Promise<void> {
       tabTargetCommand.value = data.tabTargetCommand ?? ''
       // 空格打开指令
       spaceOpenCommand.value = data.spaceOpenCommand ?? false
-      // 悬浮球双击目标指令
-      floatingBallDoubleClickCommand.value = data.floatingBallDoubleClickCommand ?? ''
 
       // 超级面板配置
       superPanelEnabled.value = data.superPanelEnabled ?? false
@@ -1466,11 +1319,6 @@ async function loadSettings(): Promise<void> {
       proxyEnabled.value = data.proxyEnabled ?? false
       proxyUrl.value = data.proxyUrl ?? ''
 
-      // 悬浮球配置
-      floatingBallEnabled.value = data.floatingBallEnabled ?? false
-      floatingBallLetter.value = data.floatingBallLetter || 'Z'
-      desktopPet.value = normalizeDesktopPetConfig(data.desktopPet)
-
       // 终端打开配置
       terminal.value = data.terminal ?? 'default'
       terminalCustomCommand.value = data.terminalCustomCommand ?? ''
@@ -1482,9 +1330,6 @@ async function loadSettings(): Promise<void> {
 
       applyPrimaryColor(primaryColor.value, customColor.value)
     }
-
-    await refreshDesktopPet()
-    await refreshCompanionSnapshots()
 
     // 获取当前实际注册的快捷键
     const currentShortcut = await window.ztools.internal.getCurrentShortcut()
@@ -1534,9 +1379,6 @@ async function saveSettings(): Promise<void> {
       tabKeyFunction: tabKeyFunction.value,
       tabTargetCommand: tabTargetCommand.value,
       spaceOpenCommand: spaceOpenCommand.value,
-      floatingBallDoubleClickCommand: floatingBallDoubleClickCommand.value,
-      floatingBallEnabled: floatingBallEnabled.value,
-      floatingBallLetter: floatingBallLetter.value,
       superPanelEnabled: superPanelEnabled.value,
       superPanelMouseButton: superPanelMouseButton.value,
       superPanelLongPressMs: superPanelLongPressMs.value,
@@ -2372,115 +2214,6 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- ==================== 桌面伙伴 ==================== -->
-    <div class="setting-group">
-      <h3 class="setting-group-title">桌面伙伴</h3>
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>显示桌面伙伴</span
-          ><span class="setting-desc">仅控制桌面显示，隐藏后保留对话、待办与已有数据</span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle"
-            ><input
-              v-model="floatingBallEnabled"
-              type="checkbox"
-              @change="handleFloatingBallChange" /><span class="toggle-slider"></span
-          ></label>
-        </div>
-      </div>
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>{{ desktopPetError || '蓝色大肥鱼与自定义伙伴' }}</span
-          ><span class="setting-desc">{{
-            desktopPet.paused
-              ? '动画与自主调度已暂停'
-              : '实例、行为、声音与高级偏好统一在伙伴设置中管理'
-          }}</span>
-        </div>
-        <div class="setting-control">
-          <button class="btn" @click="manageDesktopCompanion">管理桌面伙伴</button>
-        </div>
-      </div>
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>迁移与备份</span
-          ><span class="setting-desc"
-            >列出迁移生成的 .bak / .pending 快照；恢复前会先备份当前配置</span
-          >
-        </div>
-        <div class="setting-control">
-          <button
-            class="btn"
-            :disabled="companionSnapshotsLoading"
-            @click="refreshCompanionSnapshots"
-          >
-            刷新备份
-          </button>
-        </div>
-      </div>
-      <div v-if="companionSnapshotError" class="setting-item">
-        <div class="setting-label">
-          <span class="setting-desc">{{ companionSnapshotError }}</span>
-        </div>
-      </div>
-      <div v-else-if="companionSnapshotsLoading" class="setting-item">
-        <div class="setting-label">
-          <span class="setting-desc">正在读取迁移备份…</span>
-        </div>
-      </div>
-      <div
-        v-else-if="companionSnapshots.length === 0"
-        class="setting-item"
-        data-companion-snapshots-empty
-      >
-        <div class="setting-label">
-          <span>暂无备份</span
-          ><span class="setting-desc">尚未生成迁移快照，或备份已被手动清理</span>
-        </div>
-      </div>
-      <template v-else>
-        <div
-          v-for="snapshot in companionSnapshots"
-          :key="snapshot.name"
-          class="setting-item"
-          :data-companion-snapshot="snapshot.name"
-        >
-          <div class="setting-label">
-            <span :title="snapshot.name">
-              {{ snapshot.kind === 'backup' ? '.bak' : '.pending' }} ·
-              {{ formatCompanionSnapshotTime(snapshot) }}
-            </span>
-            <span class="setting-desc" :title="snapshot.name"
-              >{{ snapshot.name }} · {{ formatCompanionSnapshotSize(snapshot.size) }}</span
-            >
-          </div>
-          <div class="setting-control">
-            <button
-              class="btn"
-              data-action="restore"
-              :disabled="Boolean(companionSnapshotBusy) || companionSnapshotsLoading"
-              @click="handleRestoreCompanionSnapshot(snapshot.name)"
-            >
-              {{ companionSnapshotBusy === snapshot.name ? '恢复中…' : '恢复' }}
-            </button>
-            <button
-              class="btn btn-danger"
-              data-action="delete"
-              :disabled="Boolean(companionSnapshotBusy) || companionSnapshotsLoading"
-              @click="handleDeleteCompanionSnapshot(snapshot.name)"
-            >
-              删除
-            </button>
-          </div>
-        </div>
-      </template>
-      <div v-if="companionSnapshotResult" class="setting-item" data-companion-snapshot-result>
-        <div class="setting-label">
-          <span class="setting-desc">{{ companionSnapshotResult }}</span>
-        </div>
-      </div>
-    </div>
     <!-- ==================== 网络 ==================== -->
     <div class="setting-group">
       <h3 class="setting-group-title">网络</h3>

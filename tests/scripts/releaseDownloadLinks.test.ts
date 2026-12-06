@@ -38,4 +38,14 @@ describe('release download links', () => {
     expect(notes).toContain('https://github.com/CAIxFish/CAI.Tools/releases)')
     expect(notes).not.toMatch(/\/tag\/|\/download\//)
   })
+
+  it('links to release assets using the independent package name', () => {
+    const version = '3.2.0-preview.12'
+    const installer = `cai-tools-${version}-win-x64-setup.exe`
+    const zip = `cai-tools-${version}-win-x64.zip`
+    const notes = generateDownloadLinksMarkdown(version, [installer, zip], false)
+
+    expect(notes).toContain(`/releases/download/v${version}/${installer}`)
+    expect(notes).toContain(`/releases/download/v${version}/${zip}`)
+  })
 })

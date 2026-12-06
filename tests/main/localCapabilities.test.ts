@@ -124,6 +124,15 @@ describe('local capability compatibility boundary', () => {
     const { registerLocalCapabilities } =
       await import('../../src/main/api/renderer/localCapabilities')
     registerLocalCapabilities()
+    expect(await handler('handle', 'local-edition:get-info')({})).toEqual({
+      product: 'CAI',
+      upstreamBase: '3.2.0',
+      officialAccount: false,
+      cloudSync: false
+    })
+    expect(ipc.handle.mock.calls.map(([channel]) => channel)).not.toContain(
+      'local-edition:check-upstream'
+    )
     const oldChannels = [
       'account:get-session',
       'sync:test-connection',
@@ -233,7 +242,6 @@ describe('local capability compatibility boundary', () => {
     }).outputText
     const exports: Record<string, any> = {}
     const imported: string[] = []
-    const registerContextMenus = vi.fn()
     const registerMcpDatabaseSettings =
       vi.fn<
         (
@@ -250,15 +258,11 @@ describe('local capability compatibility boundary', () => {
       exports,
       require: (specifier: string) => {
         imported.push(specifier)
-        if (specifier.includes('windowsContextMenu'))
-          return { registerWindowsContextMenuIPC: registerContextMenus }
         if (specifier === './mcpDatabaseSettings') return { registerMcpDatabaseSettings }
         if (specifier === '../../core/agentQuota/agentQuota') return { manageAgentQuota }
         if (specifier === 'electron') return { ipcMain: ipc }
         if (specifier.includes('localEdition')) return { unavailableOfficialCapability }
         if (specifier.includes('updateSource')) return { GITHUB_RELEASES_PRIVATE: true }
-        if (specifier.includes('floatingBallManager'))
-          return { default: { setSettingsAuthorizer: vi.fn() } }
         if (specifier === '../updater') return { default: selfUpdater }
         return { default: {} }
       }
@@ -270,7 +274,6 @@ describe('local capability compatibility boundary', () => {
       })
     }
     new exports.InternalPluginAPI().init({}, manager)
-    expect(registerContextMenus).toHaveBeenCalledWith(manager)
     // 额度会话只能由设置页顶层读取或操作。
     const quota = handler('handle', 'internal:agent-quota')
     const setting = { name: 'setting', trusted: true, mainFrame: {} }
@@ -342,16 +345,7 @@ describe('local capability compatibility boundary', () => {
     })
     expect(selfUpdater.setAutoCheck).toHaveBeenCalledWith(false)
     expect(ipc.fetch).not.toHaveBeenCalled()
-    // 只有已授权的主动检查可请求固定上游接口，返回值不包含官方安装包信息。
-    ipc.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        tag_name: 'v3.3.0',
-        html_url: 'https://github.com/ZToolsCenter/ZTools/releases/tag/v3.3.0',
-        draft: false,
-        prerelease: false
-      })
-    })
+    // 授权后的主程序更新操作交给 CAI 更新器。
     expect(
       await handler('handle', 'internal:updater-check-update')({ sender: { trusted: true } })
     ).toMatchObject({

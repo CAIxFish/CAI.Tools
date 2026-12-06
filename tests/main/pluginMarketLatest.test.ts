@@ -32,10 +32,24 @@ describe('PluginMarketAPI anonymous storefront requests', () => {
   })
 
   it('routes catalog, recommendations and both rankings through the bounded anonymous request', async () => {
+    const bundledTool = { name: 'string-tools', version: '1.0.0' }
+    const closedSourcePlugin = { ...catalogPlugin, sourceType: 'closed_source' }
+    mockDbGet.mockImplementation((key: string) =>
+      key === 'plugins' ? [catalogPlugin, bundledTool] : undefined
+    )
     mockRequestPluginMarket.mockImplementation(async (requestPath: string) => {
       const url = new URL(requestPath, 'https://market.example')
       if (url.pathname === '/plugins') {
-        return { data: { categories: [{ id: 1, plugins: [catalogPlugin] }] } }
+        return {
+          data: {
+            categories: [
+              {
+                id: 1,
+                plugins: [closedSourcePlugin, { ...bundledTool, sourceType: 'closed_source' }]
+              }
+            ]
+          }
+        }
       }
       if (url.pathname === '/plugins/recommendations') {
         return { data: JSON.stringify({ items: [{ name: 'recommended', version: '2.0.0' }, {}] }) }
@@ -65,7 +79,7 @@ describe('PluginMarketAPI anonymous storefront requests', () => {
     ])
     expect(result).toMatchObject({
       success: true,
-      data: [catalogPlugin, { name: 'popular' }, { name: 'recent' }],
+      data: [closedSourcePlugin, bundledTool, { name: 'popular' }, { name: 'recent' }],
       storefront: {
         sections: expect.arrayContaining([
           {
@@ -82,6 +96,7 @@ describe('PluginMarketAPI anonymous storefront requests', () => {
       }
     })
     expect(mockDbPut).toHaveBeenCalledWith('plugin-market-data', result.data)
+    expect(mockDbPut).toHaveBeenCalledWith('plugins', [closedSourcePlugin, bundledTool])
   })
 
   it.each(['recommendations', 'popular', 'recent'])(

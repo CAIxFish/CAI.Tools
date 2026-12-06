@@ -26,7 +26,7 @@ it('reads replaced installer archive without reusing the old header' /**
     )
     await asar.createPackage(source, archive)
     expect(readInstalledVersion(installed)).toBe('3.2.0-local.14')
-    await fs.writeFile(path.join(source, 'a-new-file.txt'), 'new pet companion asset')
+    await fs.writeFile(path.join(source, 'a-new-file.txt'), 'new CAI resource')
     await fs.writeFile(
       path.join(source, 'package.json'),
       JSON.stringify({ version: '3.2.0-local.15' })

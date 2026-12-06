@@ -7,7 +7,6 @@ import {
   type AgentQuotaState
 } from '../../shared/agentQuota'
 import type {
-  McpCompanionCueEvent,
   McpOnboardingAgentId,
   McpOnboardingAgentInfo,
   McpOnboardingPreview,
@@ -32,7 +31,6 @@ import type { McpDesktopWindowInfo, McpRegionCaptureOutput } from './mcp/builtin
 import { McpAgentOnboarding } from './mcp/mcpAgentOnboarding'
 import { McpApprovalCoordinator } from './mcp/mcpApprovalCoordinator'
 import { McpApprovalWindow } from './mcp/mcpApprovalWindow'
-import { emitMcpCompanionCue, mcpCompanionEvents } from './mcp/mcpCompanionEvents'
 import { McpHttpServer, type McpServerDependencies } from './mcp/mcpHttpServer'
 import type { McpKeyValueStore } from './mcp/mcpStorageAdapter'
 import { ScreenCapture, WindowManager } from './native'
@@ -42,8 +40,6 @@ import translationManager from './translationManager'
 import zbrowserManager from './zbrowser/zbrowserManager'
 
 const ZBROWSER_MCP_NAMESPACE = 'cai-mcp'
-
-export { mcpCompanionEvents }
 
 /**
  * 基于主进程 LMDB databaseAPI 的默认键值存储适配器。
@@ -146,9 +142,6 @@ const approvalCoordinator = new McpApprovalCoordinator({
       approvalWindow?.destroy()
       approvalWindow = null
     }
-  },
-  onCompanionCue: (event: McpCompanionCueEvent) => {
-    emitMcpCompanionCue(event)
   }
 })
 
@@ -418,13 +411,6 @@ registerMvpBuiltinTools(server, {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const pluginToastAPI = require('../api/plugin/toast').default
       pluginToastAPI.showToast({ message: `${title}：${message}`, type: 'info' })
-    },
-    emitCompanionNotify: (title, message) => {
-      emitMcpCompanionCue({
-        type: 'tool-notify',
-        title,
-        message
-      })
     }
   }
 })

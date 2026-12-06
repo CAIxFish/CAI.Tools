@@ -5,7 +5,6 @@ import type {
   McpApprovalRequest,
   McpApprovalResolution,
   McpClientProfile,
-  McpCompanionCueEvent,
   McpToolDescriptor
 } from '../../../shared/mcp/mcpTypes'
 import { summarizeArgs } from './mcpDataGuard'
@@ -43,7 +42,6 @@ export interface McpApprovalCoordinatorOptions {
   presenter: McpApprovalPresenter
   timeoutMs?: number
   now?: () => number
-  onCompanionCue?: (event: McpCompanionCueEvent) => void
 }
 
 interface PendingApprovalEntry {
@@ -199,7 +197,6 @@ export class McpApprovalCoordinator {
   private readonly presenter: McpApprovalPresenter
   private readonly timeoutMs: number
   private readonly now: () => number
-  private readonly onCompanionCue?: (event: McpCompanionCueEvent) => void
   private active: PendingApprovalEntry | null = null
   private readonly queue: PendingApprovalEntry[] = []
 
@@ -211,7 +208,6 @@ export class McpApprovalCoordinator {
     this.presenter = options.presenter
     this.timeoutMs = options.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS
     this.now = options.now ?? (() => Date.now())
-    this.onCompanionCue = options.onCompanionCue
   }
 
   /**
@@ -323,7 +319,6 @@ export class McpApprovalCoordinator {
       this.active = null
       this.cleanupEntry(current)
       current.settled = true
-      this.emitCue('approval-resolved', current.request, outcome)
       current.resolve({ outcome })
     }
 
@@ -373,7 +368,6 @@ export class McpApprovalCoordinator {
     }, this.timeoutMs)
 
     this.presenter.show(this.getSnapshot())
-    this.emitCue('approval-pending', next.request)
   }
 
   /**
@@ -415,7 +409,6 @@ export class McpApprovalCoordinator {
     this.active = null
     this.cleanupEntry(entry)
     entry.settled = true
-    this.emitCue('approval-resolved', entry.request, result.outcome)
     entry.resolve(result)
 
     if (this.queue.length > 0) {
@@ -436,31 +429,5 @@ export class McpApprovalCoordinator {
       entry.timer = null
     }
     entry.signal.removeEventListener('abort', entry.onAbort)
-  }
-
-  /**
-   * 向桌面伙伴或宿主广播状态驱动型通知事件（无交互按钮）。
-   * @param type 事件类型。
-   * @param request 关联的审批请求。
-   * @param outcome 审批结束时的结果（可选）。
-   * @returns 无返回值。
-   */
-  private emitCue(
-    type: 'approval-pending' | 'approval-resolved',
-    request: McpApprovalRequest,
-    outcome?: McpApprovalOutcome
-  ): void {
-    if (!this.onCompanionCue) return
-    this.onCompanionCue({
-      type,
-      title: type === 'approval-pending' ? 'MCP 待确认' : 'MCP 审批完成',
-      message:
-        type === 'approval-pending'
-          ? request.humanSummary
-          : `${request.clientDisplayName} · ${request.toolName} (${outcome || 'done'})`,
-      requestId: request.requestId,
-      clientDisplayName: request.clientDisplayName,
-      toolName: request.toolName
-    })
   }
 }

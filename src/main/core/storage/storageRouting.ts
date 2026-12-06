@@ -22,9 +22,6 @@ const ACCOUNT_EXACT_KEYS = new Set([
 const DEVICE_EXACT_KEYS = new Set([
   'ZTOOLS/device-settings',
   'ZTOOLS/settings-general',
-  toHostDocId(HOST_STORAGE_KEYS.desktopPetRunner),
-  toHostDocId(HOST_STORAGE_KEYS.desktopPetRunnerPosition),
-  toHostDocId(HOST_STORAGE_KEYS.desktopPetCompanion),
   'ZTOOLS/plugins',
   'ZTOOLS/disabled-plugins',
   toHostDocId(HOST_STORAGE_KEYS.pluginOrder),

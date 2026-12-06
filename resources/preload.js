@@ -375,111 +375,7 @@ async function requestPluginPayment(input, callback) {
   }
 }
 
-/** 待办广播是否已向主进程登记；页面卸载时统一退订。 */
-let companionTodoSubscribed = false
-
 window.ztools = {
-  companionTodos: {
-    /**
-     * 读取全局待办。
-     * @returns {Promise<Array<object>>} 待办列表。
-     */
-    list: () => electron.ipcRenderer.invoke('companion-todos:list'),
-    /**
-     * 新增一条待办。
-     * @param {object} input 待办正文与到期时间。
-     * @returns {Promise<object>} 新增的待办。
-     */
-    create: (input) => electron.ipcRenderer.invoke('companion-todos:create', toIpcCloneable(input)),
-    /**
-     * 更新指定待办。
-     * @param {string} id 待办标识。
-     * @param {object} patch 更新字段。
-     * @param {object} [expected] 编辑开始时的正文和时间。
-     * @returns {Promise<object>} 更新后的待办。
-     */
-    update: (id, patch, expected) =>
-      electron.ipcRenderer.invoke(
-        'companion-todos:update',
-        id,
-        toIpcCloneable(patch),
-        toIpcCloneable(expected)
-      ),
-    /**
-     * 删除指定待办。
-     * @param {string} id 待办标识。
-     * @returns {Promise<boolean>} 是否删除。
-     */
-    remove: (id) => electron.ipcRenderer.invoke('companion-todos:remove', id),
-    /**
-     * 订阅存储落盘后的待办变更广播。
-     * @param {Function} callback 收到变更类型与完整清单的回调。
-     * @returns {Function} 取消本次监听的回调。
-     * @throws 回调不是函数时抛错。
-     */
-    onChange: (callback) => {
-      if (typeof callback !== 'function') throw new TypeError('待办变更回调必须是函数')
-      const listener = (_event, change) => callback(change)
-      electron.ipcRenderer.on('companion-todos:changed', listener)
-      // 首次订阅才登记页面；登记失败时允许后续调用重试。
-      if (!companionTodoSubscribed) {
-        companionTodoSubscribed = true
-        electron.ipcRenderer.invoke('companion-todos:subscribe').catch(() => {
-          companionTodoSubscribed = false
-        })
-        window.addEventListener(
-          'unload',
-          () => electron.ipcRenderer.send('companion-todos:unsubscribe'),
-          { once: true }
-        )
-      }
-      return () => electron.ipcRenderer.removeListener('companion-todos:changed', listener)
-    }
-  },
-  companionChat: {
-    /**
-     * 读取指定伙伴的对话历史。
-     * @param {string} [petId] 伙伴标识。
-     * @param {number} [rounds] 读取轮数。
-     * @returns {Promise<object>} 历史记录响应。
-     */
-    getHistory: (petId, rounds) =>
-      electron.ipcRenderer.invoke('companion-chat:history', petId, rounds),
-    /**
-     * 发起对话并返回最终生成结果。
-     * @param {string} requestId 请求标识。
-     * @param {string} text 用户输入的正文。
-     * @param {string} [petId] 伙伴标识。
-     * @returns {Promise<object>} 生成结果。
-     */
-    sendMessage: (requestId, text, petId) =>
-      electron.ipcRenderer.invoke('companion-chat:send', requestId, text, petId),
-    /**
-     * 中断或取消对话生成。
-     * @param {string} requestId 请求标识。
-     * @returns {Promise<object>} 中断结果。
-     */
-    abort: (requestId) => electron.ipcRenderer.invoke('companion-chat:abort', requestId),
-    /**
-     * 清空指定伙伴的历史记录。
-     * @param {string} [petId] 伙伴标识。
-     * @returns {Promise<object>} 清空结果。
-     */
-    clearHistory: (petId) => electron.ipcRenderer.invoke('companion-chat:clear', petId),
-    /**
-     * 监听当前请求的正文流式增量与状态事件。
-     * @param {string} requestId 请求标识。
-     * @param {Function} callback 接收事件回调。
-     * @returns {Function} 取消监听回调。
-     */
-    onDelta: (requestId, callback) => {
-      if (typeof callback !== 'function') throw new TypeError('增量回调必须是函数')
-      const channel = `companion-chat:delta:${requestId}`
-      const listener = (_event, data) => callback(data)
-      electron.ipcRenderer.on(channel, listener)
-      return () => electron.ipcRenderer.removeListener(channel, listener)
-    }
-  },
   requestPayment: requestPluginPayment,
   getPaymentRecords: (query = {}) => ipcInvoke('getPaymentRecords', toIpcCloneable(query)),
   /**
@@ -1161,18 +1057,6 @@ window.ztools = {
      * @returns 本地版能力信息的 Promise。
      */
     getLocalEditionInfo: () => electron.ipcRenderer.invoke('local-edition:get-info'),
-    /**
-     * 按用户请求检查上游稳定版发布信息。
-     * @returns 上游版本提醒的 Promise。
-     */
-    checkUpstreamUpdate: () => electron.ipcRenderer.invoke('local-edition:check-upstream'),
-    /**
-     * 通过主进程校验后打开上游发布页。
-     * @param url 待校验的上游发布页地址。
-     * @returns 包含成功状态或错误信息的 Promise。
-     */
-    openUpstreamRelease: (url) =>
-      electron.ipcRenderer.invoke('local-edition:open-upstream-release', url),
     // ==================== 数据库 API (ZTOOLS/ 命名空间) ====================
     dbPut: async (key, value) => await electron.ipcRenderer.invoke('internal:db-put', key, value),
     dbGet: async (key) => await electron.ipcRenderer.invoke('internal:db-get', key),
@@ -1450,12 +1334,6 @@ window.ztools = {
     // 通知主渲染进程更新空格打开指令配置
     updateSpaceOpenCommand: async (enabled) =>
       await electron.ipcRenderer.invoke('internal:update-space-open-command', enabled),
-    // 通知主渲染进程更新悬浮球双击目标指令
-    updateFloatingBallDoubleClickCommand: async (command) =>
-      await electron.ipcRenderer.invoke(
-        'internal:update-floating-ball-double-click-command',
-        command
-      ),
     // 通知主渲染进程更新本地应用搜索配置
     updateLocalAppSearch: async (enabled) =>
       await electron.ipcRenderer.invoke('internal:update-local-app-search', enabled),
@@ -1647,46 +1525,6 @@ window.ztools = {
     },
 
     // ==================== 其他 API ====================
-    /**
-     * 获取受支持的 Windows 右键菜单项及系统环境。
-     * @returns 菜单列表、环境信息及操作结果
-     */
-    listWindowsContextMenus: async () =>
-      await electron.ipcRenderer.invoke('internal:context-menu-list'),
-    /**
-     * 获取重启后仍保留的菜单修改记录。
-     * @returns 修改记录及可还原状态
-     */
-    getWindowsContextMenuBackups: async () =>
-      await electron.ipcRenderer.invoke('internal:context-menu-backups'),
-    /**
-     * 按记录依次撤销修改。
-     * @param {string[]} backupIds 修改记录标识列表
-     * @returns 整体及逐条还原结果
-     */
-    restoreWindowsContextMenus: async (backupIds) =>
-      await electron.ipcRenderer.invoke('internal:context-menu-restore', backupIds),
-    /**
-     * 备份后批量设置菜单项状态。
-     * @param {Array<{id: string, state: string, label?: string}>} changes 菜单项与目标状态
-     * @returns 整体及逐项结果
-     */
-    applyWindowsContextMenuStates: async (changes) =>
-      await electron.ipcRenderer.invoke('internal:context-menu-apply', changes),
-    /**
-     * 切换 Windows 11 经典右键菜单。
-     * @param {boolean} enabled 是否启用经典菜单
-     * @returns 操作结果及备份位置
-     */
-    setWindowsClassicContextMenu: async (enabled) =>
-      await electron.ipcRenderer.invoke('internal:context-menu-classic', enabled),
-    /**
-     * 重启资源管理器，使菜单修改立即生效。
-     * @returns 重启结果
-     */
-    restartWindowsExplorer: async () =>
-      await electron.ipcRenderer.invoke('internal:context-menu-restart-explorer'),
-
     revealInFinder: async (path) =>
       await electron.ipcRenderer.invoke('internal:reveal-in-finder', path),
 
@@ -1830,18 +1668,6 @@ window.ztools = {
         await electron.ipcRenderer.invoke('internal:web-search-fetch-favicon', url)
     },
 
-    // ==================== 悬浮球 API ====================
-    /**
-     * 获取桌面宠物配置与运行错误。
-     * @returns {Promise<object>} 当前配置快照。
-     */
-    getDesktopPetConfig: () => electron.ipcRenderer.invoke('internal:get-desktop-pet-config'),
-    /**
-     * 获取可信设置页使用的伙伴配置与版本。
-     * @returns {Promise<object>} 配置快照。
-     */
-    getCompanionConfiguration: () =>
-      electron.ipcRenderer.invoke('internal:get-companion-configuration'),
     /**
      * 读取当前设备上已识别 AI 应用的版本和监控选项。
      * @returns {Promise<object>} 应用更新快照。
@@ -1872,58 +1698,6 @@ window.ztools = {
      * @returns {Promise<object>} 去除凭据后的额度状态。
      */
     agentQuota: (id, action) => electron.ipcRenderer.invoke('internal:agent-quota', id, action),
-    /**
-     * 按读取版本保存完整种类草稿。
-     * @param {object} input 配置及版本。
-     * @returns {Promise<object>} 保存或冲突结果。
-     */
-    saveCompanionConfiguration: (input) =>
-      electron.ipcRenderer.invoke('internal:save-companion-configuration', input),
-    /**
-     * 打开独立桌面快跑。
-     * @returns {Promise<void>} 打开安排完成后的 Promise。
-     */
-    startCompanionRunner: () => electron.ipcRenderer.invoke('internal:start-companion-runner'),
-    /**
-     * 只读列出迁移快照。
-     * @returns {Promise<object[]>} 快照描述数组。
-     */
-    listCompanionSnapshots: () => electron.ipcRenderer.invoke('internal:list-companion-snapshots'),
-    /**
-     * 恢复指定迁移快照，写入仍走集中配置队列。
-     * @param {string} name 来自列表的快照文件名。
-     * @returns {Promise<object>} 恢复结果与恢复前备份路径。
-     */
-    restoreCompanionSnapshot: (name) =>
-      electron.ipcRenderer.invoke('internal:restore-companion-snapshot', name),
-    /**
-     * 显式删除单个迁移快照。
-     * @param {string} name 来自列表的快照文件名。
-     * @returns {Promise<object>} 被删除的快照描述。
-     */
-    deleteCompanionSnapshot: (name) =>
-      electron.ipcRenderer.invoke('internal:delete-companion-snapshot', name),
-    /**
-     * 打开蓝色大肥鱼完整设置。
-     * @returns {Promise<void>} 设置页面打开后的 Promise。
-     */
-    openFullPetSettings: () => electron.ipcRenderer.invoke('internal:open-full-pet-settings'),
-    /**
-     * 保存桌面宠物配置并刷新浮窗。
-     * @param {object} config 宠物配置。
-     * @returns {Promise<object>} 保存后的配置快照。
-     */
-    setDesktopPetConfig: (config) =>
-      electron.ipcRenderer.invoke('internal:set-desktop-pet-config', config),
-    setFloatingBallEnabled: async (enabled) =>
-      await electron.ipcRenderer.invoke('floating-ball:set-enabled', enabled),
-    getFloatingBallEnabled: async () =>
-      await electron.ipcRenderer.invoke('floating-ball:get-enabled'),
-    setFloatingBallLetter: async (letter) =>
-      await electron.ipcRenderer.invoke('floating-ball:set-letter', letter),
-    getFloatingBallLetter: async () =>
-      await electron.ipcRenderer.invoke('floating-ball:get-letter'),
-
     // ==================== HTTP 服务 API ====================
     httpServerGetConfig: async () =>
       await electron.ipcRenderer.invoke('internal:http-server-get-config'),

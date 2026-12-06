@@ -21,7 +21,6 @@ export interface McpHubAdapter {
   getAgentUpdatesSnapshot(): Promise<AgentUpdatesSnapshot>
   getAgentQuotaStates(): Promise<Record<AgentQuotaId, AgentQuotaState>>
   showToast(title: string, message: string): void
-  emitCompanionNotify?(title: string, message: string): void
   now?: () => number
 }
 
@@ -152,7 +151,7 @@ export function createHubBuiltinTools(adapter: McpHubAdapter): BuiltinMcpToolDef
     },
     {
       name: 'cai_notify_user',
-      description: '通过桌面轻提醒或桌宠气泡向用户发送任务完成/状态通知。',
+      description: '通过桌面轻提醒向用户发送任务完成或状态通知。',
       riskLevel: 'R2',
       annotations: {
         readOnlyHint: false,
@@ -167,7 +166,7 @@ export function createHubBuiltinTools(adapter: McpHubAdapter): BuiltinMcpToolDef
         properties: {
           title: { type: 'string', minLength: 1, maxLength: MAX_TITLE_CHARS },
           message: { type: 'string', minLength: 1, maxLength: MAX_MESSAGE_CHARS },
-          channel: { type: 'string', enum: ['auto', 'toast', 'companion'], default: 'auto' }
+          channel: { type: 'string', enum: ['auto', 'toast'], default: 'auto' }
         }
       },
       handler: async (args, context) => {
@@ -176,7 +175,7 @@ export function createHubBuiltinTools(adapter: McpHubAdapter): BuiltinMcpToolDef
         const message =
           typeof args.message === 'string' ? args.message.trim().slice(0, MAX_MESSAGE_CHARS) : ''
         const channel =
-          typeof args.channel === 'string' && ['auto', 'toast', 'companion'].includes(args.channel)
+          typeof args.channel === 'string' && ['auto', 'toast'].includes(args.channel)
             ? args.channel
             : 'auto'
 
@@ -198,13 +197,7 @@ export function createHubBuiltinTools(adapter: McpHubAdapter): BuiltinMcpToolDef
         recent.push(now)
         notifyBuckets.set(context.clientId, recent)
 
-        if (channel === 'toast' || channel === 'auto') {
-          adapter.showToast(title, message)
-        }
-        if (channel === 'companion' || channel === 'auto') {
-          adapter.emitCompanionNotify?.(title, message)
-        }
-
+        adapter.showToast(title, message)
         return {
           delivered: true,
           channel,

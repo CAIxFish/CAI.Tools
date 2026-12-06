@@ -3,7 +3,6 @@ import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import svgLoader from 'vite-svg-loader'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import { execFileSync } from 'node:child_process'
 
 const packageJson = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8'))
 const targetElectronVersion = packageJson.devDependencies.electron
@@ -28,24 +27,7 @@ export default defineConfig({
         '@platform-updater': getPlatformUpdaterEntry()
       }
     },
-    plugins: [
-      externalizeDepsPlugin(),
-      {
-        name: 'build-complete-desktop-pet',
-        /**
-         * 源码构建前生成完整桌宠资源，使开发、E2E 与安装包使用同一产物。
-         * @returns 无返回值。
-         * @throws 桌宠资源构建失败时终止构建。
-         */
-        buildStart() {
-          execFileSync(process.execPath, ['scripts/build-full-pet.mjs'], {
-            cwd: __dirname,
-            stdio: 'inherit',
-            env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
-          })
-        }
-      }
-    ],
+    plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
         input: {
@@ -65,7 +47,6 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
-          'desktop-pet-runner': resolve(__dirname, 'src/preload/desktop-pet-runner.ts'),
           'afdian-payment': resolve(__dirname, 'src/preload/afdian-payment.ts')
         }
       }
@@ -88,7 +69,6 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
-          'desktop-pet-runner': resolve(__dirname, 'src/renderer/desktop-pet-runner.html'),
           'detached-titlebar': resolve(__dirname, 'src/renderer/detached-titlebar.html'),
           'super-panel': resolve(__dirname, 'src/renderer/super-panel.html'),
           updater: resolve(__dirname, 'src/renderer/updater.html'),

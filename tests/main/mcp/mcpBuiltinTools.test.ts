@@ -63,7 +63,6 @@ describe('MCP 11 个 MVP 内置桌面工具集成测试', () => {
     approvalDecision: { next: 'approved_once' | 'denied' }
     writtenClipboard: unknown[]
     toasts: Array<{ title: string; message: string }>
-    cues: Array<{ title: string; message: string }>
     setTranslateReady: (v: boolean) => void
     setCaptureSuccess: (v: boolean) => void
     setActiveWindowApp: (app: string) => void
@@ -112,7 +111,6 @@ describe('MCP 11 个 MVP 内置桌面工具集成测试', () => {
     let activeWindowApp = 'Code.exe'
     const writtenClipboard: unknown[] = []
     const toasts: Array<{ title: string; message: string }> = []
-    const cues: Array<{ title: string; message: string }> = []
 
     const server = new McpHttpServer({
       store: createMemoryStore(),
@@ -232,7 +230,6 @@ describe('MCP 11 个 MVP 内置桌面工具集成测试', () => {
             }
           }) as never,
         showToast: (title, message) => toasts.push({ title, message }),
-        emitCompanionNotify: (title, message) => cues.push({ title, message }),
         now: () => now
       }
     })
@@ -242,7 +239,6 @@ describe('MCP 11 个 MVP 内置桌面工具集成测试', () => {
       approvalDecision,
       writtenClipboard,
       toasts,
-      cues,
       setTranslateReady: (v: boolean) => {
         translateReady = v
       },
@@ -424,7 +420,7 @@ describe('MCP 11 个 MVP 内置桌面工具集成测试', () => {
     expect(agentsData.updates.apps[0].id).toBe('codex')
     expect(agentsData.quotas.some((q) => q.id === 'codex')).toBe(true)
 
-    // 11. 桌面通知（支持 toast/companion，超过每分钟 6 条限流）
+    // 11. 桌面通知（超过每分钟 6 条限流）
     ctx.server.saveDataGuardConfig({ rateLimitPerMinute: 100 })
     for (let i = 0; i < 6; i++) {
       const notifyOk = await callMcp(port, dev.plainToken, 'tools/call', {
@@ -439,6 +435,5 @@ describe('MCP 11 个 MVP 内置桌面工具集成测试', () => {
     })
     expect((notifyLimited.result as { isError?: boolean }).isError).toBe(true)
     expect(ctx.toasts.length).toBe(6)
-    expect(ctx.cues.length).toBe(6)
   })
 })

@@ -2,6 +2,7 @@ import { expect, test, _electron as electron, type ElectronApplication } from '@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import AdmZip from 'adm-zip'
 import { UPSTREAM_BASE_VERSION } from '../../src/shared/localEdition'
 
 const projectRoot = path.resolve(__dirname, '../..')
@@ -58,7 +59,7 @@ async function createLocalPlugin(root: string): Promise<string> {
   return path.join(root, 'plugin.json')
 }
 
-test('本地版首次免登录、旧入口收敛、插件存储与主题快捷键可用', async ({
+test('ZTools 市场不可用时，本地版免登录、内置工具、兼容插件与设置可用', async ({
   browserName: _browserName
 }, testInfo) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-local-edition-e2e-'))
@@ -87,6 +88,13 @@ test('本地版首次免登录、旧入口收敛、插件存储与主题快捷�
     })
     const page = await application.firstWindow()
     await expect(page.locator('.search-input')).toBeVisible()
+    // 在 Electron 请求层拒绝市场链接，覆盖正式安装所使用的同一网络通道。
+    await application.evaluate(({ session }) => {
+      session.defaultSession.webRequest.onBeforeRequest(
+        { urls: ['https://z-tools.top/*'] },
+        (_details, callback) => callback({ cancel: true })
+      )
+    })
     expect(await application.evaluate(({ app }) => app.getPath('userData'))).toBe(dataRoot)
     await page.locator('.search-input').fill('通用设置')
     await page.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
@@ -105,6 +113,33 @@ test('本地版首次免登录、旧入口收敛、插件存储与主题快捷�
     expect(await application.evaluate(({ app }) => app.getVersion())).toBe(buildVersion)
     expect(await settings('window.ztools.internal.getAppVersion()')).toBe(buildVersion)
     expect(await settings('window.ztools.internal.accountGetSession()')).toBeNull()
+    expect(await settings('window.ztools.internal.fetchPluginMarket()')).toMatchObject({
+      success: false
+    })
+    const sameNamePackage = path.join(root, 'string-tools.zip')
+    const zip = new AdmZip()
+    zip.addFile(
+      'plugin.json',
+      Buffer.from(JSON.stringify({ name: 'string-tools', version: '99.0.0' }))
+    )
+    zip.writeZip(sameNamePackage)
+    const bundledTools = await settings('window.ztools.internal.getAllPlugins()')
+    const stringTools = bundledTools.find((plugin: any) => plugin.name === 'string-tools')
+    expect(stringTools.path).toContain(path.join('internal-plugins', 'string-tools'))
+    for (const install of [
+      `installPluginFromPath(${JSON.stringify(sameNamePackage)})`,
+      "installPluginFromMarket({ name: 'string-tools' })"
+    ]) {
+      expect(await settings(`window.ztools.internal.${install}`)).toMatchObject({
+        success: false,
+        error: '内置工具随 CAI 更新，不能通过插件安装覆盖'
+      })
+    }
+    expect(
+      await settings(
+        "(async () => (await window.ztools.internal.getAllPlugins()).find(plugin => plugin.name === 'string-tools'))()"
+      )
+    ).toEqual(stringTools)
     const menus = await settings(
       '[...document.querySelectorAll(".menu-item")].map(item => item.textContent)'
     )
@@ -206,6 +241,19 @@ test('本地版首次免登录、旧入口收敛、插件存储与主题快捷�
     })
     expect(await fs.readdir(legacyRoot)).toEqual(['sentinel'])
     expect(await fs.readFile(path.join(legacyRoot, 'sentinel'), 'utf8')).toBe('untouched')
+    await inPlugin(application, 'local-api-e2e', 'window.ztools.outPlugin(true)')
+    await page.locator('.search-input').fill('字符串处理')
+    await page.locator('.app-item, .list-item').filter({ hasText: '字符串处理' }).first().click()
+    await expect
+      .poll(() =>
+        inPlugin(
+          application!,
+          '/string-tools/public/index.html',
+          'Boolean(document.querySelector("#source"))'
+        )
+      )
+      .toBe(true)
+    await inPlugin(application, '/string-tools/public/index.html', 'window.ztools.outPlugin(true)')
     // 自配 AI 的 OpenAI Chat/Responses/Anthropic 实际流式调用复用 aiChat.spec.ts；真实匿名市场安装见 local-runtime-audit.mjs --market-install。
   } finally {
     if (application && previousShortcut)

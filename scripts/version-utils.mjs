@@ -92,7 +92,7 @@ export function generateDownloadLinksMarkdown(version, artifactNames, isDev) {
 
   // 本地开发构建没有发布标签，只链接发布列表。
   if (!isDev) {
-    const prefixes = ['CAI.Tools', 'CAI'].map((product) => `${product}-${version}-`)
+    const prefixes = ['cai-tools', 'CAI.Tools', 'CAI'].map((product) => `${product}-${version}-`)
     const artifactTypes = /^(?:win-x64(?:-setup\.exe|\.zip)|mac-(?:x64|arm64)\.(?:dmg|zip))$/
     for (const name of [...new Set(artifactNames)].sort()) {
       const prefix = prefixes.find((candidate) => name.startsWith(candidate))

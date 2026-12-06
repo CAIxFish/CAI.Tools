@@ -46,9 +46,6 @@ const REPLACEMENTS = [
   { from: /ubrowser/g, to: 'zbrowser' },
   { from: /utools\./g, to: 'ztools.' }, // 方法调用 utools.xxx() -> ztools.xxx()
 
-  // 组织和项目名称
-  { from: /uTools-Labs/gi, to: 'ZTools-Labs' },
-
   // 描述文本（但保留一些特定的）
   { from: /\buTools\b/g, to: 'ZTools' }
 ]
@@ -62,8 +59,7 @@ const FILES_TO_CONVERT = [
   'resource/utools.schema.json', // 会被重命名为 ztools.schema.json
   'package.json',
   'tsconfig.json',
-  'README.md',
-  'LICENSE'
+  'README.md'
 ]
 
 console.log('🚀 开始同步 uTools API Types...\n')
@@ -93,6 +89,8 @@ try {
 
   // Step 3: 复制并转换文件
   console.log('🔄 Step 3: 转换文件...')
+  // 许可文本和原版权声明按来源原样保留。
+  fs.copyFileSync(path.join(SOURCE_DIR, 'LICENSE'), path.join(TARGET_DIR, 'LICENSE'))
   FILES_TO_CONVERT.forEach((file) => {
     const sourcePath = path.join(SOURCE_DIR, file)
 

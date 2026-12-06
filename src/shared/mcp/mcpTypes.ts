@@ -203,18 +203,6 @@ export interface McpApprovalQueueSnapshot {
 }
 
 /**
- * 面向桌面伙伴状态联动与通知的轻量只读事件。
- */
-export interface McpCompanionCueEvent {
-  type: 'approval-pending' | 'approval-resolved' | 'tool-notify'
-  title: string
-  message: string
-  requestId?: string
-  clientDisplayName?: string
-  toolName?: string
-}
-
-/**
  * 支持一键接入向导的本机 AI 客户端标识。
  */
 export type McpOnboardingAgentId = 'antigravity' | 'codex' | 'trae' | 'qoder'

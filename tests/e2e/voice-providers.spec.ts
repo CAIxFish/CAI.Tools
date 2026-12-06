@@ -114,7 +114,6 @@ test('独立语音提供商设置与插件语音调用', async ({ browserName: _
       env: {
         ...launchEnv,
         ZTOOLS_E2E: '1',
-        ZTOOLS_E2E_DESKTOP_PET: '1',
         ZTOOLS_DATA_ROOT: dataRoot,
         ZTOOLS_LEGACY_USER_DATA_PATH: legacyRoot,
         ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'

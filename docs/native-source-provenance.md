@@ -12,6 +12,8 @@
 
 宿主适配层位于 `src/main/core/native/index.ts`，按操作系统加载各自的 Node-API 模块。macOS 的 Swift 动态库与绑定文件配套部署。
 
+当前 CAI 的 `preview` 已将候选源码纳入 `native/ztools-native-api`。原生工作流从同一仓库检出源码并单独上传制品，应用发布仍打包上表三个固定文件。普通构建由本仓库提供原生二进制，原生变更的发布验收仍需完成源码和新制品的验证。[导入记录](../native/ztools-native-api/PROVENANCE.md) · [原生构建工作流](../.github/workflows/native-build.yml) · [宿主加载入口](../src/main/core/native/index.ts)
+
 ## 候选源码与待补证据
 
 原生仓库的提交 `8b221e72c4b5462ba2c9b490370cc10df72108cc` 于 2026 年 10 月 2 日 21:33（UTC+8）合入截图翻译和 Provider 桥接。同日 23:58，ZTools 主仓库更新了三个二进制。功能变更和时间吻合，二进制提交中未记录原生源码 SHA 或制品摘要，源码对应关系仍待确认。 [原生仓库候选提交](https://github.com/ZToolsCenter/ZTools-native-api/commit/8b221e72c4b5462ba2c9b490370cc10df72108cc)

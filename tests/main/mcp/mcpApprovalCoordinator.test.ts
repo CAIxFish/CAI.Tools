@@ -7,7 +7,6 @@ import {
 import type {
   McpApprovalQueueSnapshot,
   McpClientProfile,
-  McpCompanionCueEvent,
   McpToolDescriptor
 } from '../../../src/shared/mcp/mcpTypes'
 
@@ -71,13 +70,11 @@ describe('MCP 桌面审批协调器（McpApprovalCoordinator）', () => {
     vi.useRealTimers()
   })
 
-  it('按 FIFO 串行排队展示审批请求，推进并触发桌宠状态事件', async () => {
+  it('按 FIFO 串行排队展示审批请求并在完成后关闭浮窗', async () => {
     const spy = createSpyPresenter()
-    const cues: McpCompanionCueEvent[] = []
     const coordinator = new McpApprovalCoordinator({
       presenter: spy.presenter,
-      timeoutMs: 30_000,
-      onCompanionCue: (cue) => cues.push(cue)
+      timeoutMs: 30_000
     })
 
     const client = makeClient()
@@ -120,12 +117,6 @@ describe('MCP 桌面审批协调器（McpApprovalCoordinator）', () => {
     expect(await p2).toEqual({ outcome: 'denied', allowRawSecretOnce: false })
 
     expect(spy.hideCount()).toBe(1)
-    expect(cues.map((c) => c.type)).toEqual([
-      'approval-pending',
-      'approval-resolved',
-      'approval-pending',
-      'approval-resolved'
-    ])
   })
 
   it('强制执行 R3 不可会话免审不变量', async () => {

@@ -96,11 +96,6 @@ jobs:
           node node_modules/electron/install.js
           if ($LASTEXITCODE -ne 0) { throw 'Electron runtime preparation failed.' }
 
-      # Integration tests load the generated desktop-pet host before the application build.
-      - name: Build desktop pet runtime for tests
-        run: pnpm build:pet
-
-      # Real registry operations spawn PowerShell; avoid competing with parallel transforms.
       - name: Run unit and release-contract tests
         run: pnpm test --maxWorkers=1
 
@@ -109,16 +104,16 @@ jobs:
           ZTOOLS_TARGET_PLATFORM: win32
         run: pnpm build
 
-      - name: Verify context menu and companion interactions with source Electron
-        run: pnpm test:e2e tests/e2e/windows-context-menu.spec.ts tests/e2e/desktop-pet-companion.spec.ts tests/e2e/dsh-pet.spec.ts
+      - name: Verify string workflows, local edition, and password vault in source Electron
+        run: pnpm test:e2e tests/e2e/string-tools.spec.ts tests/e2e/local-edition.spec.ts tests/e2e/password-vault.spec.ts
 
-      - name: Upload context menu verification evidence
+      - name: Upload source Electron verification evidence
         if: always()
         # The source Electron test step itself gates publication.
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: context-menu-verification
+          name: source-electron-verification
           path: test-results/playwright
           if-no-files-found: ignore
 
@@ -143,6 +138,13 @@ jobs:
             Remove-Item -LiteralPath $manifestBackup
           }
 
+      - name: Verify install and uninstall preserve existing ZTools registrations
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem -LiteralPath dist -Filter 'cai-tools-*-win-x64-setup.exe' -File)
+          if ($installers.Count -ne 1) { throw 'Expected exactly one CAI installer.' }
+          .\scripts\verify-windows-installer-isolation.ps1 -Installer $installers[0].FullName
+
       - name: Prepare version summary for Release and updater
         if: inputs.publish_release
         run: node scripts/prepare-windows-release-notes.mjs ${{ steps.policy.outputs.channel }}
@@ -150,17 +152,16 @@ jobs:
       - name: Verify updater metadata and packaged identity
         run: node scripts/verify-windows-update.mjs dist
 
-      - name: Verify bundled context menu plugin
+      - name: Verify bundled string workflow resources
         shell: pwsh
         run: |
-          # Check the actual packaged resources before allowing publication.
-          $plugin = Join-Path 'dist/win-unpacked/resources/app.asar.unpacked/internal-plugins' 'windows-context-menu'
+          $plugin = Join-Path 'dist/win-unpacked/resources/app.asar.unpacked/internal-plugins' 'string-tools'
           $manifest = Get-Content -LiteralPath (Join-Path $plugin 'plugin.json') -Raw | ConvertFrom-Json
-          if ($manifest.name -ne 'windows-context-menu' -or !(Test-Path -LiteralPath (Join-Path $plugin 'index.html'))) {
-            throw 'The Windows context menu plugin is missing from the application package.'
-          }
-          if (@(Get-ChildItem -LiteralPath (Join-Path $plugin 'assets') -Filter '*.js' -File).Count -eq 0) {
-            throw 'The packaged context menu plugin has no compiled JavaScript.'
+          if ($manifest.name -ne 'string-tools') { throw 'Unexpected bundled plugin identity.' }
+          foreach ($file in @('index.html', 'app.mjs', 'flowModel.mjs', 'transforms.mjs')) {
+            if (!(Test-Path -LiteralPath (Join-Path $plugin $file) -PathType Leaf)) {
+              throw "The packaged string workflow resources are missing $file."
+            }
           }
 
       - name: Verify packages and create checksums
@@ -248,8 +249,6 @@ jobs:
         run: throw 'Private CAI distribution requires manual installation; this legacy public-feed automatic upgrade harness is unavailable.'
       - name: Check out acceptance harness
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:

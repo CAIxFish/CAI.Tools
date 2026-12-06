@@ -12,6 +12,7 @@ import pluginWindowManager from './pluginWindowManager'
 import { getDetachedWindowSizeKey } from '../../shared/pluginRuntimeNamespace'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import type { AiRequestStatus } from '../../shared/aiRequestStatus'
+import { LOCAL_APP_ID } from '../../shared/localEdition'
 import { passwordVaultService } from './passwordVault/service'
 import {
   STANDARD_DETACHED_WINDOW_TITLEBAR_HEIGHT,
@@ -349,7 +350,7 @@ class DetachedWindowManager {
         this.applyWindowMaterial(win)
         // 设置插件窗口ID，避免任务栏窗口合并
         win.setAppDetails({
-          appId: 'ZTools.' + pluginName
+          appId: `${LOCAL_APP_ID}.plugin.${pluginName}`
         })
       }
 

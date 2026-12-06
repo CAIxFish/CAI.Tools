@@ -11,13 +11,6 @@ export interface LocalEditionInfo {
   cloudSync: false
 }
 
-export interface UpstreamNotice {
-  kind: 'available' | 'up-to-date' | 'unavailable'
-  version?: string
-  releaseUrl?: string
-  message?: string
-}
-
 /**
  * 为本地版未提供的官方服务能力生成稳定的失败结果。
  * @param capability 不可用能力的名称。
