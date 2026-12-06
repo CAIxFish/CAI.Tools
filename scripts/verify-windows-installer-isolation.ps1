@@ -50,8 +50,12 @@ try {
     }
     Assert-ForeignRegistrations
 
-    $uninstaller = Join-Path $installRoot 'Uninstall CAI.exe'
-    $remove = Start-Process -FilePath $uninstaller -ArgumentList '/S /currentuser' -Wait -PassThru
+    # NSIS names the uninstaller using its generated product filename.
+    $uninstallers = @(Get-ChildItem -LiteralPath $installRoot -Filter 'Uninstall*.exe' -File)
+    if ($uninstallers.Count -ne 1) {
+        throw "Expected one CAI uninstaller in $installRoot, found $($uninstallers.Count)."
+    }
+    $remove = Start-Process -FilePath $uninstallers[0].FullName -ArgumentList '/S /currentuser' -Wait -PassThru
     if ($remove.ExitCode -ne 0 -or (Test-Path -LiteralPath (Join-Path $installRoot 'CAI.Tools.exe'))) {
         throw "CAI uninstall failed with exit code $($remove.ExitCode)."
     }
