@@ -7,6 +7,7 @@ import { harnessQuotaAdapter } from '../../src/main/core/agentQuota/harnessQuota
 
 const mocks = vi.hoisted(() => ({
   spawn: vi.fn(),
+  execFile: vi.fn().mockResolvedValue({ stdout: '', stderr: '' }),
   openExternal: vi.fn().mockResolvedValue(undefined),
   openPath: vi.fn().mockResolvedValue(''),
   firstExecutable: vi.fn(),
@@ -16,10 +17,15 @@ const mocks = vi.hoisted(() => ({
   readFile: vi.fn().mockRejectedValue(new Error('Missing local config'))
 }))
 
-vi.mock('node:child_process', async (original) => ({
-  ...(await original<typeof import('node:child_process')>()),
-  spawn: mocks.spawn
-}))
+vi.mock('node:child_process', async (original) => {
+  const { promisify } = await import('node:util')
+  return {
+    ...(await original<typeof import('node:child_process')>()),
+    // Windows 安装发现会用 promisify(execFile) 查询卸载记录，单测使用空注册表结果。
+    execFile: Object.assign(vi.fn(), { [promisify.custom]: mocks.execFile }),
+    spawn: mocks.spawn
+  }
+})
 vi.mock('electron', () => ({
   app: {},
   shell: { openExternal: mocks.openExternal, openPath: mocks.openPath }
@@ -76,6 +82,7 @@ describe('DeepSeek Harness CLI 发现', () => {
         return { isFile: () => !isAsar, isDirectory: () => isAsar }
       })
       const result = await harnessQuotaAdapter.connect(new AbortController().signal)
+      expect(mocks.execFile).toHaveBeenCalledTimes(1)
       expect(mocks.openPath).toHaveBeenCalledExactlyOnceWith(
         win32.join(root, 'DeepSeek Harness.exe')
       )
