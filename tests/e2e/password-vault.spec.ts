@@ -282,8 +282,8 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
       await clickVault(app, '#unlock-windows-btn')
     }
     await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
-    const detachedId = await app.evaluate(
-      ({ BrowserWindow }, { entry, mainId }) => {
+    await app.evaluate(
+      async ({ BrowserWindow }, { entry, mainId }) => {
         const detached = BrowserWindow.getAllWindows().find(
           (win) =>
             win.id !== mainId &&
@@ -294,18 +294,18 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
             )
         )
         if (!detached) throw new Error('密码箱分离窗口不存在')
-        const id = detached.id
-        detached.close()
-        return id
+        // 在关闭前订阅事件，避免窗口销毁时通过调试通道轮询新请求。
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('等待密码箱分离窗口关闭超时')), 15_000)
+          detached.once('closed', () => {
+            clearTimeout(timer)
+            resolve()
+          })
+          detached.close()
+        })
       },
       { entry: pluginEntry, mainId }
     )
-    // 等宿主移除分离窗口，避免向正在销毁的 WebContents 发起脚本调用。
-    await expect
-      .poll(() =>
-        app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id) === null, detachedId)
-      )
-      .toBe(true)
     await mainWindow.evaluate((win) => win.show())
     await search.fill('密码箱')
     await result.click()
