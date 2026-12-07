@@ -255,7 +255,7 @@ function search(query: string): SearchResult {
 - 启动链不得重新启用官方账号、支付、云同步、活动心跳或原版更新器；相关兼容入口必须继续返回明确的 `OFFICIAL_CAPABILITY_UNAVAILABLE`，不能静默失败
 - 插件市场保持匿名访问，不得为请求附加 `Authorization`
 - AI 能力只使用用户自配的供应商
-- 主程序从 CAI.Tools 私有 GitHub Release 手动下载安装，内置工具随主程序更新
+- 主程序从 CAI.Tools 的公开 GitHub Release 检查更新，内置工具随主程序更新
 - 数据根固定为 `~/.cai-tools`（可由 `ZTOOLS_DATA_ROOT` 覆盖），不得探测或自动导入原版 `.ztools` 数据
 - AI 凭据保留在设备本地；插件数据导出必须使用显式投影适配器，不得将全部 `PLUGIN/` 数据直接纳入 Git 镜像
 

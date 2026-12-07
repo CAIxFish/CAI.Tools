@@ -5,8 +5,8 @@ export const GITHUB_ISSUES_URL = `${GITHUB_REPOSITORY_URL}/issues`
 export const GITHUB_RELEASES_URL = `${GITHUB_REPOSITORY_URL}/releases`
 // GitHub /latest 不包含 local 预发布版，手动入口必须展示完整发布列表。
 export const GITHUB_LATEST_RELEASE_URL = GITHUB_RELEASES_URL
-// 私有分发通过已登录的系统浏览器下载；应用不持有仓库令牌或匿名查询私有 feed。
-export const GITHUB_RELEASES_PRIVATE = true
+// 正式分发使用 CAI.Tools 的公开 GitHub Release，客户端无需仓库令牌。
+export const GITHUB_RELEASES_PRIVATE = false
 export const PRIVATE_RELEASE_UPDATE_MESSAGE =
   'CAI 使用私有仓库分发，请在浏览器登录有访问权限的 GitHub 账号，前往发布页手动下载安装。'
 

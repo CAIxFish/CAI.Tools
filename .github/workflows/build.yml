@@ -42,9 +42,9 @@ jobs:
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          # The preview channel is intended for the private CAI repository.
-          if ('${{ github.ref }}' -eq 'refs/heads/preview' -and '${{ github.event.repository.private }}' -ne 'true') {
-            throw 'Preview builds require the private CAI repository.'
+          # Both update channels need an anonymous Release feed.
+          if ('${{ inputs.publish_release }}' -eq 'true' -and '${{ github.event.repository.private }}' -eq 'true') {
+            throw 'Publishing CAI update feeds requires a public repository.'
           }
           node scripts/release-policy.mjs
           if ($LASTEXITCODE -ne 0) { throw 'Release policy validation failed.' }
@@ -104,8 +104,8 @@ jobs:
           ZTOOLS_TARGET_PLATFORM: win32
         run: pnpm build
 
-      - name: Verify string workflows, local edition, and password vault in source Electron
-        run: pnpm test:e2e tests/e2e/string-tools.spec.ts tests/e2e/local-edition.spec.ts tests/e2e/password-vault.spec.ts
+      - name: Verify workflows, local tools, and update preferences in source Electron
+        run: pnpm test:e2e tests/e2e/string-tools.spec.ts tests/e2e/local-edition.spec.ts tests/e2e/password-vault.spec.ts tests/e2e/auto-update.spec.ts
 
       - name: Upload source Electron verification evidence
         if: always()
@@ -246,7 +246,7 @@ jobs:
     steps:
       - name: Reject obsolete public-feed upgrade acceptance
         shell: pwsh
-        run: throw 'Private CAI distribution requires manual installation; this legacy public-feed automatic upgrade harness is unavailable.'
+        run: throw 'This legacy harness only supports retired local.N versions.'
       - name: Check out acceptance harness
         uses: actions/checkout@v4
       - name: Set up pnpm

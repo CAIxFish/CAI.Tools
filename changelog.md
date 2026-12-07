@@ -1,3 +1,10 @@
+# CAI.Tools 3.2.1
+
+- 公开 CAI.Tools 源码和 GitHub Release，下载 Windows 安装包无需登录。
+- Windows 安装版默认检查 CAI.Tools 的正式版更新，确认后可在应用内下载并重启安装。使用旧私有发行版的用户需手动覆盖安装本版一次。
+
+---
+
 # CAI.Tools 3.2.0
 
 - CAI 在自有仓库独立开发和发布，应用更新从 CAI.Tools 的 GitHub Release 手动下载安装。ZTools 插件市场和本地插件兼容入口继续可用。

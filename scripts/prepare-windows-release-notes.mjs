@@ -56,7 +56,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       '',
       '发布通道：' + channel + '。',
       '',
-      '请使用有权访问私有仓库的 GitHub 账号，在发布页下载 *-setup.exe 并安装。ZIP 为便携分发。已有安装请使用完整安装程序原位更新，以保留本地设置、插件和数据库。',
+      '在发布页下载 *-setup.exe 并安装，或选择便携 ZIP。安装版默认检查同一通道的更新，下载和安装前需确认。旧私有发行版请手动覆盖安装一次，以保留本地设置、插件和数据库。',
       '',
       '更新元数据 ' + channel + '.yml、差分 blockmap 与 SHA256SUMS.txt 随本版本发布。',
       '',

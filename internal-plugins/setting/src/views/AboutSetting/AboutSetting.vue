@@ -131,21 +131,20 @@ onMounted(loadLocalEdition)
 
       <div class="about-actions">
         <button
-          v-if="GITHUB_RELEASES_PRIVATE"
-          type="button"
-          class="btn about-primary"
-          @click="openProjectLink(GITHUB_RELEASES_URL)"
-        >
-          查看发布版本
-        </button>
-        <button
-          v-else
+          v-if="!GITHUB_RELEASES_PRIVATE"
           type="button"
           class="btn about-primary"
           :disabled="isCheckingUpdate"
           @click="handleCheckUpdate"
         >
           {{ isCheckingUpdate ? '检查中…' : '检查更新' }}
+        </button>
+        <button
+          type="button"
+          :class="GITHUB_RELEASES_PRIVATE ? 'btn about-primary' : 'about-link'"
+          @click="openProjectLink(GITHUB_RELEASES_URL)"
+        >
+          查看发布版本
         </button>
         <button type="button" class="about-link" @click="openProjectLink(GITHUB_ISSUES_URL)">
           报告问题

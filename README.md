@@ -16,13 +16,13 @@ English · [简体中文](./README_CN.md) · [Downloads](https://github.com/CAIx
 
 ### Install on Windows
 
-Sign in with a GitHub account that has access to this private repository, then choose a Windows x64 asset from the latest stable release. [Latest release](https://github.com/CAIxFish/CAI.Tools/releases/latest)
+Choose a Windows x64 installer or portable archive from the latest stable release. [Latest release](https://github.com/CAIxFish/CAI.Tools/releases/latest)
 
 - `cai-tools-x.y.z-win-x64-setup.exe` is the installer.
 - `cai-tools-x.y.z-win-x64.zip` is the portable archive.
 - `SHA256SUMS.txt` contains checksums for both files.
 
-Install updates manually from the release page. `master` is the stable release branch. Development and pre-releases use `preview`. [Release instructions](./docs/releasing.md)
+The installed Windows build checks for updates automatically and asks before downloading and installing. If you use `3.2.0` or an earlier private release, run the latest installer once over your existing installation. Update the portable ZIP manually. Development and pre-releases use `preview`. [Release instructions](./docs/releasing.md)
 
 Windows x64 is the platform with downloadable builds. For macOS and Linux, see [Development](#-development) to build from source. Native features vary by platform.
 
@@ -209,7 +209,7 @@ pnpm dev
 
 The preview checkout includes the plugin API types, plugin CLI, and native addon source. A regular clone retrieves all three.
 
-CAI features are developed in this repository and bundled with the app. Local package import and the `window.ztools` compatibility API work offline. Browsing, downloading, and checking versions for third-party market plugins use the public ZTools marketplace. CAI publishes its app and provides manual updates through [CAI.Tools Releases](https://github.com/CAIxFish/CAI.Tools/releases).
+CAI features are developed in this repository and bundled with the app. Local package import and the `window.ztools` compatibility API work offline. Browsing, downloading, and checking versions for third-party market plugins use the public ZTools marketplace. The app gets its own updates from CAI.Tools Releases. [CAI.Tools Releases](https://github.com/CAIxFish/CAI.Tools/releases)
 
 ### Development Commands
 

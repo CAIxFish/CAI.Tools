@@ -16,13 +16,13 @@ CAI 把键盘启动器、剪贴板历史、加密密码箱和桌面工具集成�
 
 ### 安装 Windows 版
 
-登录有此私有仓库访问权限的 GitHub 账号，再从最新正式版下载 Windows x64 安装文件。[最新正式版](https://github.com/CAIxFish/CAI.Tools/releases/latest)
+从最新正式版下载 Windows x64 安装包或便携压缩包。[最新正式版](https://github.com/CAIxFish/CAI.Tools/releases/latest)
 
 - `cai-tools-x.y.z-win-x64-setup.exe` 是安装包。
 - `cai-tools-x.y.z-win-x64.zip` 是免安装压缩包。
 - `SHA256SUMS.txt` 包含上述文件的校验值。
 
-更新时到发布页手动下载安装。`master` 用于正式发布，开发和预览发布走 `preview`。[发布说明](./docs/releasing.md)
+Windows 安装版默认自动检查更新，下载和安装前会请你确认。使用 `3.2.0` 或更早私有发行版的用户需手动覆盖安装一次。便携 ZIP 从发布页手动更新。开发和预览发布走 `preview`。[发布说明](./docs/releasing.md)
 
 可直接下载的构建适用于 Windows x64。macOS 和 Linux 可按[开发](#-开发)一节从源码构建。原生功能因平台而异。
 
@@ -209,7 +209,7 @@ pnpm dev
 
 插件 API 类型、开发 CLI 和原生模块源码都随 `preview` 分支一同克隆。
 
-CAI 的功能在本仓库开发。内置工具随 CAI 安装包发布，本地包导入和 `window.ztools` 兼容 API 可离线使用。第三方插件的浏览、下载和市场版本查询使用 ZTools 公开插件市场。主程序版本发布与手动更新使用 [CAI.Tools Releases](https://github.com/CAIxFish/CAI.Tools/releases)。
+CAI 的功能在本仓库开发。内置工具随 CAI 安装包发布，本地包导入和 `window.ztools` 兼容 API 可离线使用。第三方插件的浏览、下载和市场版本查询使用 ZTools 公开插件市场。主程序从 CAI.Tools Releases 获取更新。[CAI.Tools Releases](https://github.com/CAIxFish/CAI.Tools/releases)
 
 ### 开发命令
 
