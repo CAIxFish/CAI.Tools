@@ -92,6 +92,27 @@ async function setVaultClipboardFixture(app: ElectronApplication, text: string):
 }
 
 /**
+ * 关闭本用例启动的 Electron，防止调试连接在失败后阻塞测试进程清理。
+ * @param application 使用隔离数据目录的测试应用。
+ * @returns 关闭事件或有界清理结束后的 Promise。
+ */
+async function closeVaultTestApp(application: ElectronApplication): Promise<void> {
+  const process = application.process()
+  const closed = application.waitForEvent('close', { timeout: 10_000 })
+  // 让主进程先返回调试请求，再退出窗口和插件视图。
+  void application
+    .evaluate(({ app }) => {
+      setImmediate(() => app.exit(0))
+    })
+    .catch(() => {})
+  try {
+    await closed
+  } catch {
+    if (process.exitCode === null) process.kill()
+  }
+}
+
+/**
  * 截取密码箱插件 WebContentsView 当前可见区域截图到 test-results/playwright。
  * @param app 隔离 Electron 实例。
  * @param filePath 输出图片路径。
@@ -308,10 +329,12 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
     )
     await mainWindow.evaluate((win) => win.show())
     await search.fill('密码箱')
-    await result.click()
+    await expect(result).toHaveClass(/selected/)
+    // 窗口重获焦点时用启动器的回车入口打开当前选中项。
+    await search.press('Enter')
     await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
   } finally {
-    await app.close()
+    await closeVaultTestApp(app)
   }
 })
 
@@ -461,6 +484,6 @@ test('粘贴并填充可选择连接、核对明文并只保存确认后的条�
         .toBe('')
     }
   } finally {
-    await app.close()
+    await closeVaultTestApp(app)
   }
 })
