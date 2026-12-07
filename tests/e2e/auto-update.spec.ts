@@ -2,7 +2,7 @@ import { expect, test, _electron as electron, type ElectronApplication } from '@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
-import { GITHUB_RELEASES_URL, PRIVATE_RELEASE_UPDATE_MESSAGE } from '../../src/shared/updateSource'
+import { GITHUB_RELEASES_URL } from '../../src/shared/updateSource'
 
 const projectRoot = path.resolve(__dirname, '../..')
 
@@ -49,8 +49,8 @@ async function launchSettings(root: string): Promise<ElectronApplication> {
   return application
 }
 
-test('私有发布入口、更新限制及设置与插件目录重启保留', /**
- * 验证私有发布的浏览器交接、更新限制及重启后的隔离数据保留。
+test('公开发布入口、自动检查偏好及本地数据重启保留', /**
+ * 验证公开发布的浏览器交接、默认自动检查和关闭偏好的持久化。
  * @param fixtures Playwright 测试夹具。
  * @returns 验证与资源清理完成的 Promise。
  */ async ({ browserName: _ }) => {
@@ -71,20 +71,16 @@ test('私有发布入口、更新限制及设置与插件目录重启保留', /*
        * @returns 无返回值。
        */
       ({ shell }) => {
-        ;(globalThis as any).__privateReleaseLinks = []
+        ;(globalThis as any).__releaseLinks = []
         /**
          * 收集经过真实宿主接口的发布页地址。
          * @param url 请求打开的页面地址。
          * @returns 记录完成后结束的 Promise。
          */
         shell.openExternal = async (url: string): Promise<void> => {
-          ;(globalThis as any).__privateReleaseLinks.push(url)
+          ;(globalThis as any).__releaseLinks.push(url)
         }
       }
-    )
-    await inSettings(
-      app,
-      `window.ztools.internal.dbPut('settings-general', { autoCheckUpdate: true })`
     )
     await inSettings(app, `location.hash = '#/about'; true`)
     await expect
@@ -96,19 +92,12 @@ test('私有发布入口、更新限制及设置与插件目录重启保留', /*
         () => inSettings(app, 'document.body.innerText')
       )
       .toContain('查看发布版本')
-    expect(await inSettings(app, 'document.body.innerText')).not.toContain(
-      PRIVATE_RELEASE_UPDATE_MESSAGE
-    )
-    expect(
-      await inSettings(app, `!document.querySelector('.about-container input[type="checkbox"]')`)
-    ).toBe(true)
-    expect(await inSettings(app, 'window.ztools.internal.updaterCheckUpdate()')).toMatchObject({
-      success: false,
-      status: 'manual-download-required',
-      releaseUrl: GITHUB_RELEASES_URL
-    })
+    const autoCheck = '.about-update input[type="checkbox"]'
+    await expect
+      .poll(() => inSettings(app, `document.querySelector(${JSON.stringify(autoCheck)})?.checked`))
+      .toBe(true)
     expect(await inSettings(app, 'window.ztools.internal.updaterSetAutoCheck(true)')).toMatchObject(
-      { success: true, enabled: false }
+      { success: true, enabled: true }
     )
     expect(await inSettings(app, 'window.ztools.internal.updaterStartUpdate()')).toMatchObject({
       success: false
@@ -129,7 +118,7 @@ test('私有发布入口、更新限制及设置与插件目录重启保留', /*
              * 返回隔离进程捕获的发布页地址。
              * @returns 已记录的地址列表。
              */
-            () => (globalThis as any).__privateReleaseLinks
+            () => (globalThis as any).__releaseLinks
           )
       )
       .toEqual([GITHUB_RELEASES_URL])
@@ -143,7 +132,16 @@ test('私有发布入口、更新限制及设置与插件目录重启保留', /*
         (win) => win.url().includes('updater.html')
       )
     ).toBe(false)
-    // 历史自动更新偏好仍保存在原数据中，私有策略不会因此开启后台更新。
+    // 用户可以关闭默认的自动检查，重启后继续使用自己的偏好。
+    await inSettings(app, `document.querySelector(${JSON.stringify(autoCheck)}).click(); true`)
+    await expect
+      .poll(() =>
+        inSettings(
+          app,
+          "window.ztools.internal.dbGet('settings-general').then(data => data?.autoCheckUpdate)"
+        )
+      )
+      .toBe(false)
     const pluginsBefore = await inSettings(app, 'window.ztools.internal.getAllPlugins()')
     await inSettings(
       app,
@@ -161,7 +159,7 @@ test('私有发布入口、更新限制及设置与插件目录重启保留', /*
         application,
         `window.ztools.internal.dbGet('settings-general').then(data => data?.autoCheckUpdate)`
       )
-    ).toBe(true)
+    ).toBe(false)
     expect(
       await inSettings(application, `window.ztools.db.get('update-retention-sentinel')`)
     ).toMatchObject({ data: { value: 'preserved' } })

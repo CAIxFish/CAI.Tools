@@ -3,7 +3,11 @@ import { NsisUpdater } from 'electron-updater'
 import { GitHubProvider } from 'electron-updater/out/providers/GitHubProvider'
 import type { AppAdapter } from 'electron-updater/out/AppAdapter'
 import type { ElectronHttpExecutor } from 'electron-updater/out/electronHttpExecutor'
-import { getGitHubUpdateChannel } from '../../src/shared/updateSource'
+import {
+  getGitHubUpdateChannel,
+  GITHUB_UPDATE_OWNER,
+  GITHUB_UPDATE_REPO
+} from '../../src/shared/updateSource'
 
 /**
  * 使用实际 electron-updater 和隔离适配器建立版本策略测试实例。
@@ -39,6 +43,37 @@ describe('installed electron-updater release channel behavior', () => {
     // 只测试依赖内的版本策略，不读真实设备 staging 标识。
     updater.isUserWithinRollout = async () => true
     expect(await (updater as any).isUpdateAvailable({ version: next })).toBe(available)
+  })
+
+  it('reads the latest CAI release for a stable install when the Atom feed starts with a preview', async () => {
+    const releasePath = `/${GITHUB_UPDATE_OWNER}/${GITHUB_UPDATE_REPO}/releases`
+    const packageName = 'cai-tools-3.2.2-win-x64-setup.exe'
+    const request = vi.fn(async ({ path }: { path: string }) => {
+      // Reproduce the separate public feed and latest-release requests of electron-updater.
+      if (path === `${releasePath}.atom`)
+        return `<?xml version="1.0"?><feed>
+          <entry><title>preview</title><link href="https://github.com${releasePath}/tag/v3.3.0-preview.1"/></entry>
+          <entry><title>stable</title><link href="https://github.com${releasePath}/tag/v3.2.2"/></entry>
+        </feed>`
+      if (path === `${releasePath}/latest`) return '{"tag_name":"v3.2.2"}'
+      if (path === `${releasePath}/download/v3.2.2/latest.yml`)
+        return `version: 3.2.2\nfiles:\n  - url: ${packageName}\n    sha512: fixture\n    size: 123\n`
+      throw new Error(`Unexpected update path: ${path}`)
+    })
+    const provider = new GitHubProvider(
+      { provider: 'github', owner: GITHUB_UPDATE_OWNER, repo: GITHUB_UPDATE_REPO },
+      updaterFor('3.2.1'),
+      {
+        platform: 'win32',
+        isUseMultipleRangeRequest: false,
+        executor: { request } as unknown as ElectronHttpExecutor
+      }
+    )
+    const update = await provider.getLatestVersion()
+    expect(update.version).toBe('3.2.2')
+    expect(provider.resolveFiles(update)[0].url.href).toBe(
+      `https://github.com${releasePath}/download/v3.2.2/${packageName}`
+    )
   })
 
   it('uses the own-repo local.yml even when a newer upstream-style stable tag is in the Atom feed', async () => {

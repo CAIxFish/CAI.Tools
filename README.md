@@ -16,13 +16,13 @@ English · [简体中文](./README_CN.md) · [Downloads](https://github.com/CAIx
 
 ### Install the Windows preview
 
-Sign in with a GitHub account that has access to this private repository. On [Releases](https://github.com/CAIxFish/CAI.Tools/releases), open the release marked **Pre-release** for the version you want and choose a Windows x64 asset.
+Choose a Windows x64 asset from the desired **Pre-release**. [Releases](https://github.com/CAIxFish/CAI.Tools/releases)
 
 - `cai-tools-x.y.z-preview.N-win-x64-setup.exe` is the installer.
 - `cai-tools-x.y.z-preview.N-win-x64.zip` is the portable archive.
 - `SHA256SUMS.txt` contains checksums for both files.
 
-Older releases keep their original filenames. Install preview updates manually from the same page. `preview` is the active development and pre-release branch. `master` is the stable release branch. See [release instructions](./docs/releasing.md) for the versioning rules.
+Installed builds that support updates check their own channel and ask before downloading and installing. Use the release page for portable ZIP updates or to replace an older private build. `preview` is the active development and pre-release branch. [Release instructions](./docs/releasing.md)
 
 Windows x64 is the platform with downloadable builds. For macOS and Linux, see [Development](#-development) to build from source. Native features vary by platform.
 
@@ -209,7 +209,7 @@ pnpm dev
 
 The preview checkout includes the plugin API types, plugin CLI, and native addon source. A regular clone retrieves all three.
 
-CAI features are developed in this repository and bundled with the app. Local package import and the `window.ztools` compatibility API work offline. Browsing, downloading, and checking versions for third-party market plugins use the public ZTools marketplace. CAI publishes its app and provides manual updates through [CAI.Tools Releases](https://github.com/CAIxFish/CAI.Tools/releases).
+CAI features are developed in this repository and bundled with the app. Local package import and the `window.ztools` compatibility API work offline. Browsing, downloading, and checking versions for third-party market plugins use the public ZTools marketplace. The app gets its own updates from CAI.Tools Releases. [CAI.Tools Releases](https://github.com/CAIxFish/CAI.Tools/releases)
 
 ### Development Commands
 

@@ -22,6 +22,11 @@ const mocks = vi.hoisted(
   })
 )
 
+vi.mock('../../src/shared/updateSource', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/shared/updateSource')>()),
+  GITHUB_RELEASES_PRIVATE: true
+}))
+
 vi.mock(
   'electron',
   /**

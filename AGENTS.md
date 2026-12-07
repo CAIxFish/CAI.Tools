@@ -31,7 +31,7 @@ CAI.Tools 是基于 ZTools 的本地版应用启动器和插件平台，代码�
 
 当前产品采用本地免登录模式。官方账号、支付和云同步由本地兼容入口明确返回不可用；启动链不得因复用历史模块而重新启用这些能力。以 `src/main/appMain.ts`、`src/main/api/index.ts` 和 `src/shared/localEdition.ts` 为准。
 
-日常开发基于 CAI.Tools 的 `preview` 分支。内置工具随 CAI 发布，主程序通过 CAI.Tools 私有 GitHub Release 手动更新。ZTools 公开插件市场用于第三方插件的浏览、获取和版本查询。
+日常开发基于 CAI.Tools 的 `preview` 分支。内置工具随 CAI 发布，Windows 安装版从 CAI.Tools 公开 GitHub Release 检查更新。ZTools 公开插件市场用于第三方插件的浏览、获取和版本查询。
 
 ## 开发命令
 
