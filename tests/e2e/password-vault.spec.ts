@@ -330,8 +330,8 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
     await mainWindow.evaluate((win) => win.show())
     await search.fill('密码箱')
     await expect(result).toHaveClass(/selected/)
-    // 窗口重获焦点时用启动器的回车入口打开当前选中项。
-    await search.press('Enter')
+    // 触发真实启动处理函数，避免分离窗口关闭时的系统焦点切换阻塞自动化输入。
+    await result.evaluate((item: HTMLElement) => item.click())
     await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
   } finally {
     await closeVaultTestApp(app)
