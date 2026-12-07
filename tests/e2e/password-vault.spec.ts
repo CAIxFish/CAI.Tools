@@ -303,18 +303,23 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
       await clickVault(app, '#unlock-windows-btn')
     }
     await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
-    await app.evaluate(
-      async ({ BrowserWindow }, { entry, mainId }) => {
+    const detachedViewId = await app.evaluate(
+      async ({ BrowserWindow, WebContentsView }, { entry, mainId }) => {
         const detached = BrowserWindow.getAllWindows().find(
           (win) =>
             win.id !== mainId &&
             win.contentView.children.some(
               (child) =>
-                'webContents' in child &&
-                (child.webContents as Electron.WebContents).getURL().includes(entry)
+                child instanceof WebContentsView && child.webContents.getURL().includes(entry)
             )
         )
-        if (!detached) throw new Error('密码箱分离窗口不存在')
+        const vaultView = detached?.contentView.children.find(
+          (child) => child instanceof WebContentsView && child.webContents.getURL().includes(entry)
+        )
+        if (!detached || !(vaultView instanceof WebContentsView)) {
+          throw new Error('密码箱分离窗口不存在')
+        }
+        const viewId = vaultView.webContents.id
         // 在关闭前订阅事件，避免窗口销毁时通过调试通道轮询新请求。
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(() => reject(new Error('等待密码箱分离窗口关闭超时')), 15_000)
@@ -324,15 +329,61 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
           })
           detached.close()
         })
+        return viewId
       },
       { entry: pluginEntry, mainId }
     )
-    await mainWindow.evaluate((win) => win.show())
-    await search.fill('密码箱')
-    await expect(result).toHaveClass(/selected/)
-    // 触发真实启动处理函数，避免分离窗口关闭时的系统焦点切换阻塞自动化输入。
-    await result.evaluate((item: HTMLElement) => item.click())
-    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
+    // 从主窗口 WebContents 调用真实启动 IPC，避开分离窗口销毁后的 Playwright 页面交互。
+    const reopened = await mainWindow.evaluate(
+      async (win, launchOptions) => {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          return await Promise.race([
+            win.webContents.executeJavaScript(
+              `window.ztools.launch(${JSON.stringify(launchOptions)})`
+            ),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => reject(new Error('密码箱重新启动 IPC 超时')), 15_000)
+            })
+          ])
+        } finally {
+          clearTimeout(timer)
+        }
+      },
+      {
+        path: path.join(projectRoot, 'internal-plugins', 'password-vault', 'public'),
+        type: 'plugin',
+        featureCode: 'vault',
+        name: '密码箱',
+        cmdType: 'text',
+        param: { payload: '密码箱', type: 'text' },
+        launchSource: 'search'
+      }
+    )
+    expect(reopened).toMatchObject({ success: true })
+
+    // 只检查主窗口中新建的密码箱视图，避免旧分离视图的锁屏导致误通过。
+    await expect
+      .poll(
+        () =>
+          mainWindow.evaluate(
+            async (win, { entry, detachedViewId }) => {
+              const view = win.contentView.children.find(
+                (child) =>
+                  'webContents' in child &&
+                  !(child.webContents as Electron.WebContents).isDestroyed() &&
+                  (child.webContents as Electron.WebContents).getURL().includes(entry)
+              )
+              if (!view || !('webContents' in view)) return null
+              const contents = view.webContents as Electron.WebContents
+              if (contents.id === detachedViewId || contents.isLoading()) return null
+              return contents.executeJavaScript('document.body.innerText')
+            },
+            { entry: pluginEntry, detachedViewId }
+          ),
+        { message: '重新启动后，主窗口中的新密码箱视图必须显示锁屏', timeout: 15_000 }
+      )
+      .toContain('验证身份以解锁')
   } finally {
     await closeVaultTestApp(app)
   }
