@@ -44,9 +44,30 @@ try {
     $approvalKey.SetValue($legacyId, $legacyApproval, 'Binary')
     $zpxKey.SetValue('', $foreignAssociation)
 
+    $installStartedAt = Get-Date
     $setup = Start-Process -FilePath $Installer -ArgumentList "/S /currentuser /D=$installRoot" -Wait -PassThru
-    if ($setup.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $installRoot 'CAI.Tools.exe'))) {
-        throw "CAI installation failed with exit code $($setup.ExitCode)."
+    $installed = Test-Path -LiteralPath (Join-Path $installRoot 'CAI.Tools.exe') -PathType Leaf
+    if ($setup.ExitCode -ne 0 -or !$installed) {
+        $createdRoot = Test-Path -LiteralPath $installRoot -PathType Container
+        $wroteMarker = Test-Path -LiteralPath (Join-Path $installRoot 'resources\.ztools-nsis-installed') -PathType Leaf
+        $installerName = [System.IO.Path]::GetFileName($Installer)
+        Write-Host "Install root created=$createdRoot; executable installed=$installed; NSIS marker written=$wroteMarker."
+
+        # Windows can write the crash event after Start-Process has returned.
+        if ($setup.ExitCode -eq -1073741819) {
+            $eventFilter = @{ LogName = 'Application'; Id = 1000, 1001; StartTime = $installStartedAt.AddSeconds(-1) }
+            for ($attempt = 0; $attempt -lt 5; $attempt++) {
+                $crashes = @(Get-WinEvent -FilterHashtable $eventFilter -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Message -like "*$installerName*" })
+                if ($crashes.Count -gt 0) {
+                    $crashes | Select-Object -First 2 | ForEach-Object { Write-Host $_.Message }
+                    break
+                }
+                Start-Sleep -Seconds 1
+            }
+        }
+
+        throw "CAI installation failed with exit code $($setup.ExitCode) (0x$('{0:X8}' -f $setup.ExitCode))."
     }
     Assert-ForeignRegistrations
 

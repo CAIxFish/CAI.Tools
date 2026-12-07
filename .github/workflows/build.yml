@@ -139,11 +139,23 @@ jobs:
           }
 
       - name: Verify install and uninstall preserve existing ZTools registrations
+        id: installer-isolation
         shell: pwsh
         run: |
           $installers = @(Get-ChildItem -LiteralPath dist -Filter 'cai-tools-*-win-x64-setup.exe' -File)
           if ($installers.Count -ne 1) { throw 'Expected exactly one CAI installer.' }
           .\scripts\verify-windows-installer-isolation.ps1 -Installer $installers[0].FullName
+
+      - name: Compare a failed 3.2.1 install against the released 3.2.0 installer
+        if: failure() && steps.installer-isolation.outcome == 'failure' && inputs.version == '3.2.1'
+        shell: pwsh
+        run: |
+          $baseline = Join-Path $env:RUNNER_TEMP 'cai-tools-3.2.0-win-x64-setup.exe'
+          Invoke-WebRequest -Uri 'https://github.com/CAIxFish/CAI.Tools/releases/download/v3.2.0/cai-tools-3.2.0-win-x64-setup.exe' -OutFile $baseline -TimeoutSec 60
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $baseline).Hash -ne '7e6ac127b38c1ec2c152b50c684eaa0daa4704a174f1dd213dc77b53db795045') {
+            throw 'The baseline installer did not match the released 3.2.0 checksum.'
+          }
+          .\scripts\verify-windows-installer-isolation.ps1 -Installer $baseline
 
       - name: Prepare version summary for Release and updater
         if: inputs.publish_release
