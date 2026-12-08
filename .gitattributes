@@ -1,0 +1,2 @@
+# Vite needs an LF-terminated shebang when Vitest imports this CLI on Windows.
+/scripts/decrypt-kvault.mjs text eol=lf
