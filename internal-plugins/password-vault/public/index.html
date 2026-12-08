@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:"
@@ -292,6 +293,7 @@
                   <div class="detail-value-row">
                     <code id="detail-password" class="detail-value secret-mask">••••••••••••</code>
                     <div class="inline-actions">
+                      <span id="detail-reveal-hint" class="detail-reveal-hint" hidden></span>
                       <button
                         id="detail-reveal-btn"
                         type="button"
@@ -696,6 +698,12 @@
               <button type="submit" class="subtle-btn">更新主密码</button>
             </div>
           </form>
+
+          <div class="settings-block">
+            <h2>安全审计日志</h2>
+            <p class="hint">仅在当前密码箱内加密保存，不记录任何密码、备注或密钥明文。</p>
+            <div id="audit-log-list" class="audit-log-list"></div>
+          </div>
 
           <div class="settings-block danger-zone">
             <h2>危险操作</h2>

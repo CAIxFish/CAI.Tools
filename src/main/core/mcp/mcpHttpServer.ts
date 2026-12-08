@@ -14,7 +14,6 @@ import type {
 } from '../../../shared/mcp/mcpTypes'
 import { McpAuditLogger } from './mcpAuditLogger'
 import { constantTimeEqual, McpClientStore } from './mcpClientStore'
-import { DbSqlGuardError } from './db/dbSqlGuard'
 import { McpDataGuardStore, sanitizeToolOutput, summarizeArgs } from './mcpDataGuard'
 import { McpPolicyEngine, McpRateLimiter } from './mcpPolicyEngine'
 import { generateLegacyMcpApiKey, McpServerConfigStore } from './mcpServerConfigStore'
@@ -1018,7 +1017,7 @@ export class McpHttpServer {
         validate()
         if (grantSession)
           this.policyEngine.grantSession(client.clientId, sessionToolName, tool.riskLevel)
-        // 数据库工具已经按最终响应结构脱敏和控制预算。
+        // 受保护工具已经在 execute 中按最终响应结构脱敏和控制预算。
         const response = this.formatToolSuccessResult(result.value)
         audit('isError' in response ? 'failed' : auditDecision, result.redacted, result.rowCount)
         return response
@@ -1038,14 +1037,10 @@ export class McpHttpServer {
         rawResult.isError === true
       audit(failed ? 'failed' : auditDecision, sanitized.redacted)
       return response
-    } catch (error) {
+    } catch {
       // 在工具边界收敛异常，避免进入外层 HTTP 请求的原始异常日志。
       audit(callSignal.aborted ? 'aborted' : 'failed')
-      const message =
-        prepare && error instanceof DbSqlGuardError
-          ? `${error.errorCode}: ${error.safeReason}`
-          : 'Tool execution failed'
-      return this.buildToolErrorResult(message)
+      return this.buildToolErrorResult('Tool execution failed')
     } finally {
       if (controller) this.protectedCalls.delete(controller)
     }

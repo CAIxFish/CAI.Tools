@@ -43,6 +43,24 @@ export interface VaultSettings {
 }
 
 /**
+ * 持久化到设备库的连续错误退避锁定状态。
+ */
+export interface PersistedVaultLockout {
+  failedAttempts: number
+  lockedUntil: number
+}
+
+/**
+ * 持久化到设备库的密码箱安全审计日志条目（不含任何明文密码或密钥）。
+ */
+export interface VaultAuditEntry {
+  id: string
+  at: number
+  action: string
+  summary: string
+}
+
+/**
  * 持久化到设备库的密码箱配置文档。
  */
 export interface PersistedVaultConfig {
@@ -54,6 +72,7 @@ export interface PersistedVaultConfig {
   windowsSlot?: string
   windowsUnlockEnabled: boolean
   settings: VaultSettings
+  lockout?: PersistedVaultLockout
 }
 
 /**
@@ -72,6 +91,7 @@ export interface PersistedVaultItemRecord {
 export interface PersistedVaultItemsDoc {
   version: 1
   items: PersistedVaultItemRecord[]
+  encryptedAuditLog?: EncryptedBlob
 }
 
 /**

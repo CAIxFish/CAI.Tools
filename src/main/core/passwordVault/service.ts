@@ -1,7 +1,11 @@
 import crypto from 'node:crypto'
 import {
   createKeyCheck,
+  decryptAesGcm,
+  decryptAuditLog,
   decryptVaultItem,
+  encryptAesGcm,
+  encryptAuditLog,
   encryptVaultItem,
   generateRandomPassword,
   generateTotpCode,
@@ -20,27 +24,52 @@ import {
 } from './store'
 import {
   PasswordVaultError,
+  type EncryptedBlob,
   type PasswordGeneratorOptions,
   type PersistedVaultConfig,
   type PersistedVaultItemRecord,
   type PersistedVaultItemsDoc,
+  type PersistedVaultLockout,
+  type ScryptParams,
+  type VaultAuditEntry,
   type VaultCategory,
-  type VaultItem,
   type VaultItemPayload,
   type VaultItemSecret,
   type VaultItemSummary,
   type VaultSettings,
   type VaultStatus
 } from './types'
-import { createWindowsAuthProvider, type WindowsAuthProvider } from './windowsAuth'
+import {
+  createWindowsAuthProvider,
+  type WindowsAuthProvider,
+  type WindowsAuthVerificationOptions
+} from './windowsAuth'
 
 const MAX_PASSWORD_ATTEMPTS_BEFORE_LOCKOUT = 5
 const LOCKOUT_DURATIONS_MS = [5000, 15000, 30000, 60000]
+const MAX_AUDIT_LOG_ENTRIES = 200
+const MEM_ITEM_AAD_PREFIX = 'cai-password-vault:mem-item:v1:'
 const ALLOWED_AUTO_LOCK_MINUTES = new Set([0, 1, 5, 15, 30])
 const ALLOWED_CLIPBOARD_CLEAR_SECONDS = new Set([0, 15, 30, 60])
 const VALID_CATEGORIES = new Set<VaultCategory>(['login', 'api-key', 'card', 'note', 'other'])
 const VALID_ITEM_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
 const RESET_CONFIRMATION_TEXT = '重置密码箱'
+
+/**
+ * 内存中按条密封的密码条目（仅保留脱敏摘要与受 DEK 加密的敏感载荷）。
+ */
+interface SealedVaultItemEntry extends VaultItemSummary {
+  encryptedSecrets: EncryptedBlob
+}
+
+/**
+ * 内存中按需解封的单条敏感字段。
+ */
+interface ItemSecretsPayload {
+  password: string
+  notes: string
+  totpSecret: string
+}
 
 export const DEFAULT_VAULT_SETTINGS: VaultSettings = {
   autoLockMinutes: 5,
@@ -66,6 +95,7 @@ export interface PasswordVaultServiceDeps {
   windowsAuth?: WindowsAuthProvider
   clipboard?: VaultClipboardAdapter
   now?: () => number
+  scryptParams?: ScryptParams
 }
 
 /**
@@ -109,9 +139,11 @@ export class PasswordVaultService {
   private windowsAuth: WindowsAuthProvider
   private clipboard: VaultClipboardAdapter | null
   private readonly now: () => number
+  private readonly scryptParams?: ScryptParams
 
   private vaultKey: Buffer | null = null
-  private itemsCache: Map<string, VaultItem> | null = null
+  private itemsCache: Map<string, SealedVaultItemEntry> | null = null
+  private auditLog: VaultAuditEntry[] = []
   private autoLockTimer: ReturnType<typeof setTimeout> | null = null
   private clipboardClearTimer: ReturnType<typeof setTimeout> | null = null
   private pendingClipboardSha256: string | null = null
@@ -132,6 +164,7 @@ export class PasswordVaultService {
     this.windowsAuth = deps.windowsAuth ?? createWindowsAuthProvider()
     this.clipboard = deps.clipboard ?? null
     this.now = deps.now ?? (() => Date.now())
+    this.scryptParams = deps.scryptParams
   }
 
   /**
@@ -207,10 +240,11 @@ export class PasswordVaultService {
       settings
     }
 
-    if (this.lockedUntil > nowMs) {
+    const lockoutState = this.getActiveLockout(config)
+    if (lockoutState.lockedUntil > nowMs) {
       status.lockout = {
-        lockedUntil: this.lockedUntil,
-        remainingSeconds: Math.ceil((this.lockedUntil - nowMs) / 1000)
+        lockedUntil: lockoutState.lockedUntil,
+        remainingSeconds: Math.ceil((lockoutState.lockedUntil - nowMs) / 1000)
       }
     }
 
@@ -240,7 +274,9 @@ export class PasswordVaultService {
     let keptInMemory = false
 
     try {
-      const passwordSlot = await wrapVaultKeyWithPassword(vaultKey, masterPassword)
+      const passwordSlot = this.scryptParams
+        ? await wrapVaultKeyWithPassword(vaultKey, masterPassword, this.scryptParams)
+        : await wrapVaultKeyWithPassword(vaultKey, masterPassword)
       const keyCheck = createKeyCheck(vaultKey)
 
       let windowsSlot: string | undefined
@@ -265,9 +301,11 @@ export class PasswordVaultService {
         windowsUnlockEnabled,
         settings: { ...DEFAULT_VAULT_SETTINGS }
       }
+      const initialAuditLog = [this.createAuditEntry('vault_initialized', '初始化个人密码箱')]
       const emptyItems: PersistedVaultItemsDoc = {
         version: 1,
-        items: []
+        items: [],
+        encryptedAuditLog: encryptAuditLog(vaultKey, initialAuditLog)
       }
 
       // 锁定或另一份初始化结果生效后，禁止旧请求发布密钥槽。
@@ -277,6 +315,9 @@ export class PasswordVaultService {
       }
 
       // 初始化后直接进入已解锁会话，避免用户刚创建就重复输入主密码。
+      this.failedAttempts = 0
+      this.lockedUntil = 0
+      this.auditLog = initialAuditLog
       this.activateUnlockedSession(vaultKey, new Map())
       keptInMemory = true
       return this.getStatus()
@@ -297,8 +338,9 @@ export class PasswordVaultService {
     const config = this.requireConfig()
     const revision = this.stateRevision
     const nowMs = this.now()
-    if (this.lockedUntil > nowMs) {
-      const waitSeconds = Math.ceil((this.lockedUntil - nowMs) / 1000)
+    const lockoutState = this.getActiveLockout(config)
+    if (lockoutState.lockedUntil > nowMs) {
+      const waitSeconds = Math.ceil((lockoutState.lockedUntil - nowMs) / 1000)
       throw new PasswordVaultError(`密码尝试次数过多，请 ${waitSeconds} 秒后再试`, 'LOCKED_OUT')
     }
 
@@ -311,7 +353,7 @@ export class PasswordVaultService {
       vaultKey = await unwrapVaultKeyWithPassword(config.passwordSlot, masterPassword)
     } catch (error) {
       this.requireCurrentState(revision)
-      this.recordFailedPasswordAttempt()
+      this.recordFailedPasswordAttempt(config)
       throw error
     }
 
@@ -319,12 +361,13 @@ export class PasswordVaultService {
       // 主密码派生结束时确认会话仍允许解锁，再接管临时密钥。
       this.requireCurrentState(revision)
       if (!verifyKeyCheck(vaultKey, config.keyCheck)) {
-        this.recordFailedPasswordAttempt()
+        this.recordFailedPasswordAttempt(config)
         throw new PasswordVaultError('主密码错误', 'WRONG_PASSWORD')
       }
-      const items = this.decryptStoredItems(vaultKey)
-      this.failedAttempts = 0
-      this.lockedUntil = 0
+      const { items, auditLog } = this.decryptStoredVaultData(vaultKey)
+      this.clearPersistedLockout(config)
+      this.auditLog = auditLog
+      this.appendAuditEntry('vault_unlocked', '使用主密码解锁密码箱')
       this.activateUnlockedSession(vaultKey, items)
       return this.getStatus()
     } catch (error) {
@@ -335,10 +378,11 @@ export class PasswordVaultService {
 
   /**
    * 通过 Windows Hello 或当前 Windows 账户凭据验证后解锁密码箱。
+   * @param options 可选 Windows 认证参数（如宿主窗口原生句柄）。
    * @returns 解锁成功后的状态与实际认证方式。
    * @throws 当未开启 Windows 解锁、用户取消、系统验证未通过或 DPAPI 密钥槽不可用时抛错。
    */
-  public async unlockWithWindowsAuth(): Promise<{
+  public async unlockWithWindowsAuth(options?: WindowsAuthVerificationOptions): Promise<{
     status: VaultStatus
     method: 'windows-hello' | 'windows-credential'
   }> {
@@ -369,7 +413,8 @@ export class PasswordVaultService {
 
     // 关键安全边界：必须先完成操作系统身份确认，未验证通过绝不调用 DPAPI 解密密钥槽。
     const verification = await this.windowsAuth.requestVerification(
-      '验证你的 Windows 身份以解锁 CAI 密码箱'
+      '验证你的 Windows 身份以解锁 CAI 密码箱',
+      options
     )
     this.requireCurrentState(revision)
     if (verification.status === 'canceled') {
@@ -401,9 +446,10 @@ export class PasswordVaultService {
     }
 
     try {
-      const items = this.decryptStoredItems(vaultKey)
-      this.failedAttempts = 0
-      this.lockedUntil = 0
+      const { items, auditLog } = this.decryptStoredVaultData(vaultKey)
+      this.clearPersistedLockout(config)
+      this.auditLog = auditLog
+      this.appendAuditEntry('vault_unlocked', `使用 ${verification.method} 解锁密码箱`)
       this.activateUnlockedSession(vaultKey, items)
     } catch (error) {
       vaultKey.fill(0)
@@ -437,6 +483,7 @@ export class PasswordVaultService {
       this.itemsCache.clear()
       this.itemsCache = null
     }
+    this.auditLog = []
     for (const listener of this.lockedListeners) {
       try {
         listener()
@@ -444,6 +491,17 @@ export class PasswordVaultService {
         // 忽略单个视图通知失败，保证锁定流程完整执行。
       }
     }
+  }
+
+  /**
+   * 获取已解锁密码箱的安全审计日志（按时间倒序，不含任何密码或密钥明文）。
+   * @returns 审计日志条目数组副本。
+   * @throws 当密码箱处于锁定状态时抛错。
+   */
+  public getAuditLog(): VaultAuditEntry[] {
+    this.requireUnlockedCache()
+    this.touchActivity()
+    return this.auditLog.map((entry) => ({ ...entry }))
   }
 
   /**
@@ -486,8 +544,8 @@ export class PasswordVaultService {
           return false
         if (!keyword) return true
 
-        // 仅检索业务元数据，避免在搜索匹配过程中暴露或间接探测明文密码。
-        const haystack = [item.title, item.username, item.url, item.notes, ...item.tags]
+        // 仅检索非敏感元数据，避免在搜索匹配过程中接触或探测明文密码、备注与密钥。
+        const haystack = [item.title, item.username, item.url, ...item.tags]
           .join('\n')
           .toLowerCase()
         return haystack.includes(keyword)
@@ -512,17 +570,21 @@ export class PasswordVaultService {
    * @throws 当密码箱已锁定、ID 非法或条目不存在时抛错。
    */
   public getItemSecret(id: string): VaultItemSecret {
+    const vaultKey = this.requireUnlockedKey()
     const cache = this.requireUnlockedCache()
-    const item = this.requireItem(cache, id)
+    const entry = this.requireItem(cache, id)
     this.touchActivity()
 
-    return {
-      id: item.id,
-      password: item.password,
-      notes: item.notes,
-      totpSecret: item.totpSecret,
-      totp: generateTotpCode(item.totpSecret, this.now())
-    }
+    return this.withDecryptedItemSecrets(vaultKey, entry, (secrets) => {
+      this.appendAuditEntry('secret_revealed', `查看条目明文：${entry.title}`)
+      return {
+        id: entry.id,
+        password: secrets.password,
+        notes: secrets.notes,
+        totpSecret: secrets.totpSecret,
+        totp: generateTotpCode(secrets.totpSecret, this.now())
+      }
+    })
   }
 
   /**
@@ -532,8 +594,11 @@ export class PasswordVaultService {
    * @throws 密码箱已锁定或条目不存在时抛错。
    */
   public getItemTotp(id: string): VaultItemSecret['totp'] {
-    const item = this.requireItem(this.requireUnlockedCache(), id)
-    return generateTotpCode(item.totpSecret, this.now())
+    const vaultKey = this.requireUnlockedKey()
+    const entry = this.requireItem(this.requireUnlockedCache(), id)
+    return this.withDecryptedItemSecrets(vaultKey, entry, (secrets) =>
+      generateTotpCode(secrets.totpSecret, this.now())
+    )
   }
 
   /**
@@ -547,23 +612,27 @@ export class PasswordVaultService {
     const cache = this.requireUnlockedCache()
     const payload = this.validateItemInput(input)
     const nowMs = this.now()
-    const item: VaultItem = {
-      id: crypto.randomUUID(),
+    const id = crypto.randomUUID()
+    const entry = this.sealItemEntry(vaultKey, {
+      id,
       createdAt: nowMs,
       updatedAt: nowMs,
       ...payload
-    }
+    })
 
-    cache.set(item.id, item)
+    const auditSnapshot = [...this.auditLog]
+    this.appendAuditEntry('item_created', `新建条目：${entry.title}`)
+    cache.set(entry.id, entry)
     try {
       this.persistItemsCache(vaultKey, cache)
     } catch (error) {
-      cache.delete(item.id)
+      cache.delete(entry.id)
+      this.auditLog = auditSnapshot
       throw error
     }
 
     this.touchActivity()
-    return this.toItemSummary(item)
+    return this.toItemSummary(entry)
   }
 
   /**
@@ -578,17 +647,21 @@ export class PasswordVaultService {
     const cache = this.requireUnlockedCache()
     const existing = this.requireItem(cache, id)
     const payload = this.validateItemInput(input)
-    const updated: VaultItem = {
-      ...existing,
-      ...payload,
-      updatedAt: this.now()
-    }
+    const updated = this.sealItemEntry(vaultKey, {
+      id: existing.id,
+      createdAt: existing.createdAt,
+      updatedAt: this.now(),
+      ...payload
+    })
 
+    const auditSnapshot = [...this.auditLog]
+    this.appendAuditEntry('item_updated', `更新条目：${updated.title}`)
     cache.set(id, updated)
     try {
       this.persistItemsCache(vaultKey, cache)
     } catch (error) {
       cache.set(id, existing)
+      this.auditLog = auditSnapshot
       throw error
     }
 
@@ -607,11 +680,14 @@ export class PasswordVaultService {
     const cache = this.requireUnlockedCache()
     const existing = this.requireItem(cache, id)
 
+    const auditSnapshot = [...this.auditLog]
+    this.appendAuditEntry('item_deleted', `删除条目：${existing.title}`)
     cache.delete(id)
     try {
       this.persistItemsCache(vaultKey, cache)
     } catch (error) {
       cache.set(id, existing)
+      this.auditLog = auditSnapshot
       throw error
     }
 
@@ -631,7 +707,7 @@ export class PasswordVaultService {
     const cache = this.requireUnlockedCache()
     const existing = this.requireItem(cache, id)
     const nextFavorite = typeof favorite === 'boolean' ? favorite : !existing.favorite
-    const updated: VaultItem = {
+    const updated: SealedVaultItemEntry = {
       ...existing,
       favorite: nextFavorite,
       updatedAt: this.now()
@@ -660,8 +736,9 @@ export class PasswordVaultService {
     id: string,
     field: 'username' | 'password' | 'url' | 'totp'
   ): { copied: true; autoClearSeconds: number } {
+    const vaultKey = this.requireUnlockedKey()
     const cache = this.requireUnlockedCache()
-    const item = this.requireItem(cache, id)
+    const entry = this.requireItem(cache, id)
     const config = this.requireConfig()
     const settings = this.normalizeSettings(config.settings)
     this.touchActivity()
@@ -671,17 +748,19 @@ export class PasswordVaultService {
 
     switch (field) {
       case 'username':
-        value = item.username
+        value = entry.username
         break
       case 'url':
-        value = item.url
+        value = entry.url
         break
       case 'password':
-        value = item.password
+        value = this.withDecryptedItemSecrets(vaultKey, entry, (secrets) => secrets.password)
         sensitive = true
         break
       case 'totp': {
-        const totp = generateTotpCode(item.totpSecret, this.now())
+        const totp = this.withDecryptedItemSecrets(vaultKey, entry, (secrets) =>
+          generateTotpCode(secrets.totpSecret, this.now())
+        )
         if (!totp) {
           throw new PasswordVaultError('当前条目未配置有效的双重验证密钥')
         }
@@ -697,6 +776,7 @@ export class PasswordVaultService {
       throw new PasswordVaultError('该字段为空，无需复制')
     }
 
+    this.appendAuditEntry('field_copied', `复制字段 (${field})：${entry.title}`)
     return this.writeCopiedText(value, sensitive, settings.clipboardClearSeconds)
   }
 
@@ -764,10 +844,10 @@ export class PasswordVaultService {
   }
 
   /**
-   * 在已解锁状态下修改主密码，仅重包主密码密钥槽而不重加密条目或破坏 Windows 密钥槽。
+   * 在已解锁状态下修改主密码并执行完整 DEK 轮换，确保旧 DEK 无法继续解密新密文。
    * @param input 原密码、新密码及确认新密码。
    * @returns 更新后的密码箱状态快照。
-   * @throws 当密码箱已锁定、原密码错误或新密码不符合规范时抛错。
+   * @throws 当密码箱已锁定、原密码错误、新密码不符合规范或持久化失败时抛错。
    */
   public async changeMasterPassword(input: {
     currentPassword: string
@@ -775,6 +855,7 @@ export class PasswordVaultService {
     confirmPassword: string
   }): Promise<VaultStatus> {
     const vaultKey = this.requireUnlockedKey()
+    const cache = this.requireUnlockedCache()
     const config = this.requireConfig()
     const revision = this.stateRevision
 
@@ -782,9 +863,10 @@ export class PasswordVaultService {
       throw new PasswordVaultError('请输入当前主密码')
     }
 
-    // 验证原主密码与当前会话密钥一致，防止会话在未离开时被静默篡改。
+    // 使用常数时间比较验证原主密码与当前会话密钥一致。
     const verifiedKey = await unwrapVaultKeyWithPassword(config.passwordSlot, input.currentPassword)
-    const keysMatch = verifiedKey.equals(vaultKey)
+    const keysMatch =
+      verifiedKey.length === vaultKey.length && crypto.timingSafeEqual(verifiedKey, vaultKey)
     verifiedKey.fill(0)
     this.requireCurrentState(revision)
     if (!keysMatch) {
@@ -796,22 +878,103 @@ export class PasswordVaultService {
       throw new PasswordVaultError('两次输入的新主密码不一致')
     }
 
-    const nextSlot = await wrapVaultKeyWithPassword(vaultKey, newPassword)
-    // 锁定会擦除原密钥。派生完成后校验状态，确保不会把空密钥槽写回设备库。
-    this.requireCurrentState(revision)
-    const nextConfig: PersistedVaultConfig = {
-      ...config,
-      updatedAt: this.now(),
-      passwordSlot: nextSlot
-    }
+    // 生成全新 256 位 DEK，异步派生期间保持现有数据库与缓存不变。
+    const nextVaultKey = generateVaultKey()
+    let keptInMemory = false
+    try {
+      const nextSlot = this.scryptParams
+        ? await wrapVaultKeyWithPassword(nextVaultKey, newPassword, this.scryptParams)
+        : await wrapVaultKeyWithPassword(nextVaultKey, newPassword)
+      // 锁定会擦除原密钥；派生完成后立即校验会话版本，防止迟到结果发布。
+      this.requireCurrentState(revision)
 
-    if (!this.getStore().putConfig(nextConfig)) {
-      throw new PasswordVaultError('保存新主密码失败，请重试')
-    }
+      const nextKeyCheck = createKeyCheck(nextVaultKey)
+      let nextWindowsSlot = config.windowsSlot
+      if (config.windowsUnlockEnabled && config.windowsSlot) {
+        if (!isSafeStorageSecure(this.safeStorage)) {
+          throw new PasswordVaultError('当前系统安全密钥存储不可用，无法同步轮换 Windows 密钥槽')
+        }
+        nextWindowsSlot = this.safeStorage
+          .encryptString(nextVaultKey.toString('base64'))
+          .toString('base64')
+      }
 
-    this.stateRevision++
-    this.touchActivity()
-    return this.getStatus()
+      const nextAuditLog = [
+        this.createAuditEntry('password_changed', '修改主密码并轮换密码箱主密钥 (DEK)'),
+        ...this.auditLog
+      ].slice(0, MAX_AUDIT_LOG_ENTRIES)
+
+      // 用全新 DEK 重封所有条目密文与内存缓存项，并在发生写配置失败时回滚旧条目密文。
+      const store = this.getStore()
+      const previousItemsDoc = store.getItems()
+      const nextCache = new Map<string, SealedVaultItemEntry>()
+      const nextPersistedItems: PersistedVaultItemRecord[] = Array.from(cache.values()).map(
+        (entry) =>
+          this.withDecryptedItemSecrets(vaultKey, entry, (secrets) => {
+            const fullPayload: VaultItemPayload = {
+              title: entry.title,
+              username: entry.username,
+              password: secrets.password,
+              url: entry.url,
+              category: entry.category,
+              tags: [...entry.tags],
+              notes: secrets.notes,
+              totpSecret: secrets.totpSecret,
+              favorite: entry.favorite
+            }
+            nextCache.set(
+              entry.id,
+              this.sealItemEntry(nextVaultKey, {
+                id: entry.id,
+                createdAt: entry.createdAt,
+                updatedAt: entry.updatedAt,
+                ...fullPayload
+              })
+            )
+            return {
+              id: entry.id,
+              createdAt: entry.createdAt,
+              updatedAt: entry.updatedAt,
+              encrypted: encryptVaultItem(nextVaultKey, entry.id, fullPayload)
+            }
+          })
+      )
+
+      const nextItemsDoc: PersistedVaultItemsDoc = {
+        version: 1,
+        items: nextPersistedItems,
+        encryptedAuditLog: encryptAuditLog(nextVaultKey, nextAuditLog)
+      }
+      const nextConfig: PersistedVaultConfig = {
+        version: 1,
+        createdAt: config.createdAt,
+        updatedAt: this.now(),
+        keyCheck: nextKeyCheck,
+        passwordSlot: nextSlot,
+        ...(nextWindowsSlot ? { windowsSlot: nextWindowsSlot } : {}),
+        windowsUnlockEnabled: config.windowsUnlockEnabled,
+        settings: config.settings
+      }
+
+      if (!store.putItems(nextItemsDoc)) {
+        throw new PasswordVaultError('保存新密钥重加密条目失败，请重试')
+      }
+      if (!store.putConfig(nextConfig)) {
+        if (previousItemsDoc) {
+          store.putItems(previousItemsDoc)
+        }
+        throw new PasswordVaultError('保存新主密码失败，请重试')
+      }
+
+      this.auditLog = nextAuditLog
+      this.activateUnlockedSession(nextVaultKey, nextCache)
+      keptInMemory = true
+      return this.getStatus()
+    } finally {
+      if (!keptInMemory) {
+        nextVaultKey.fill(0)
+      }
+    }
   }
 
   /**
@@ -904,6 +1067,7 @@ export class PasswordVaultService {
       throw new PasswordVaultError('保存密码箱设置失败，请重试')
     }
 
+    this.appendAuditEntry('settings_updated', '更新密码箱安全策略')
     this.stateRevision++
     this.resetAutoLockTimer(nextSettings.autoLockMinutes)
     return this.getStatus()
@@ -1025,7 +1189,7 @@ export class PasswordVaultService {
    * @returns 条目 Map 缓存。
    * @throws 密码箱处于锁定状态时抛错。
    */
-  private requireUnlockedCache(): Map<string, VaultItem> {
+  private requireUnlockedCache(): Map<string, SealedVaultItemEntry> {
     if (!this.itemsCache) {
       throw new PasswordVaultError('密码箱已锁定，请先解锁', 'VAULT_LOCKED')
     }
@@ -1039,7 +1203,7 @@ export class PasswordVaultService {
    * @returns 匹配的完整条目。
    * @throws ID 格式非法或条目不存在时抛错。
    */
-  private requireItem(cache: Map<string, VaultItem>, id: string): VaultItem {
+  private requireItem(cache: Map<string, SealedVaultItemEntry>, id: string): SealedVaultItemEntry {
     if (typeof id !== 'string' || !VALID_ITEM_ID_PATTERN.test(id)) {
       throw new PasswordVaultError('密码条目编号无效')
     }
@@ -1148,56 +1312,150 @@ export class PasswordVaultService {
   }
 
   /**
-   * 使用当前主密钥解密数据库中的全部加密条目到内存缓存。
+   * 使用当前主密钥解密数据库中的全部加密条目与加密审计日志，条目敏感字段按条重新密封入内存。
    * @param vaultKey 已通过校验的 32 字节主密钥。
-   * @returns 按条目 ID 索引的明文条目 Map。
+   * @returns 按条密封后的内存 Map 与审计日志数组。
    */
-  private decryptStoredItems(vaultKey: Buffer): Map<string, VaultItem> {
+  private decryptStoredVaultData(vaultKey: Buffer): {
+    items: Map<string, SealedVaultItemEntry>
+    auditLog: VaultAuditEntry[]
+  } {
     const doc = this.getStore().getItems()
-    const cache = new Map<string, VaultItem>()
+    const cache = new Map<string, SealedVaultItemEntry>()
     const records = Array.isArray(doc?.items) ? doc.items : []
 
     for (const record of records) {
       const payload = decryptVaultItem(vaultKey, record.id, record.encrypted)
-      cache.set(record.id, {
-        id: record.id,
-        createdAt: record.createdAt,
-        updatedAt: record.updatedAt,
-        ...payload
-      })
+      cache.set(
+        record.id,
+        this.sealItemEntry(vaultKey, {
+          id: record.id,
+          createdAt: record.createdAt,
+          updatedAt: record.updatedAt,
+          ...payload
+        })
+      )
     }
-    return cache
+
+    const auditLog = doc?.encryptedAuditLog
+      ? decryptAuditLog(vaultKey, doc.encryptedAuditLog).slice(0, MAX_AUDIT_LOG_ENTRIES)
+      : []
+
+    return { items: cache, auditLog }
   }
 
   /**
-   * 将内存中的条目全量加密并写入设备数据库。
+   * 将内存中的条目与审计日志全量加密并写入设备数据库。
    * @param vaultKey 32 字节密码箱主密钥。
-   * @param cache 当前条目缓存。
+   * @param cache 当前按条密封的条目缓存。
    * @returns 无返回值。
    * @throws 数据库写入失败时抛错。
    */
-  private persistItemsCache(vaultKey: Buffer, cache: Map<string, VaultItem>): void {
-    const items: PersistedVaultItemRecord[] = Array.from(cache.values()).map((item) => {
-      const { id, createdAt, updatedAt, ...payload } = item
-      return {
-        id,
-        createdAt,
-        updatedAt,
-        encrypted: encryptVaultItem(vaultKey, id, payload)
-      }
-    })
+  private persistItemsCache(vaultKey: Buffer, cache: Map<string, SealedVaultItemEntry>): void {
+    const items: PersistedVaultItemRecord[] = Array.from(cache.values()).map((entry) =>
+      this.withDecryptedItemSecrets(vaultKey, entry, (secrets) => ({
+        id: entry.id,
+        createdAt: entry.createdAt,
+        updatedAt: entry.updatedAt,
+        encrypted: encryptVaultItem(vaultKey, entry.id, {
+          title: entry.title,
+          username: entry.username,
+          password: secrets.password,
+          url: entry.url,
+          category: entry.category,
+          tags: [...entry.tags],
+          notes: secrets.notes,
+          totpSecret: secrets.totpSecret,
+          favorite: entry.favorite
+        })
+      }))
+    )
 
-    if (!this.getStore().putItems({ version: 1, items })) {
+    if (
+      !this.getStore().putItems({
+        version: 1,
+        items,
+        encryptedAuditLog: encryptAuditLog(vaultKey, this.auditLog)
+      })
+    ) {
       throw new PasswordVaultError('保存密码条目失败，请重试')
     }
   }
 
   /**
-   * 将完整条目映射为不含明文密码和密钥的安全摘要。
-   * @param item 内存中的完整条目。
+   * 将明文条目敏感字段（password/notes/totpSecret）用当前 DEK 加密密封为内存条目。
+   * @param vaultKey 32 字节密码箱主密钥。
+   * @param item 完整明文条目数据。
+   * @returns 不含明文敏感字段的按条密封条目。
+   */
+  private sealItemEntry(
+    vaultKey: Buffer,
+    item: VaultItemPayload & { id: string; createdAt: number; updatedAt: number }
+  ): SealedVaultItemEntry {
+    const secretJson = Buffer.from(
+      JSON.stringify({
+        password: item.password,
+        notes: item.notes,
+        totpSecret: item.totpSecret
+      }),
+      'utf8'
+    )
+    try {
+      return {
+        id: item.id,
+        title: item.title,
+        username: item.username,
+        url: item.url,
+        category: item.category,
+        tags: [...item.tags],
+        favorite: item.favorite,
+        hasPassword: item.password.length > 0,
+        hasTotp: item.totpSecret.length > 0,
+        hasNotes: item.notes.length > 0,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+        encryptedSecrets: encryptAesGcm(vaultKey, secretJson, `${MEM_ITEM_AAD_PREFIX}${item.id}`)
+      }
+    } finally {
+      secretJson.fill(0)
+    }
+  }
+
+  /**
+   * 在单次操作期间瞬时解封指定条目的敏感字段，并在执行完毕后立即擦除明文缓冲区。
+   * @param vaultKey 32 字节密码箱主密钥。
+   * @param entry 内存中密封的条目。
+   * @param fn 接收敏感字段的回调函数。
+   * @returns 回调返回值。
+   */
+  private withDecryptedItemSecrets<T>(
+    vaultKey: Buffer,
+    entry: SealedVaultItemEntry,
+    fn: (secrets: ItemSecretsPayload) => T
+  ): T {
+    const plainBuf = decryptAesGcm(
+      vaultKey,
+      entry.encryptedSecrets,
+      `${MEM_ITEM_AAD_PREFIX}${entry.id}`
+    )
+    try {
+      const parsed = JSON.parse(plainBuf.toString('utf8')) as Partial<ItemSecretsPayload>
+      return fn({
+        password: typeof parsed.password === 'string' ? parsed.password : '',
+        notes: typeof parsed.notes === 'string' ? parsed.notes : '',
+        totpSecret: typeof parsed.totpSecret === 'string' ? parsed.totpSecret : ''
+      })
+    } finally {
+      plainBuf.fill(0)
+    }
+  }
+
+  /**
+   * 将密封条目映射为不含明文密码和密钥的安全摘要。
+   * @param item 内存中的密封条目。
    * @returns 条目摘要对象。
    */
-  private toItemSummary(item: VaultItem): VaultItemSummary {
+  private toItemSummary(item: SealedVaultItemEntry): VaultItemSummary {
     return {
       id: item.id,
       title: item.title,
@@ -1206,9 +1464,9 @@ export class PasswordVaultService {
       category: item.category,
       tags: [...item.tags],
       favorite: item.favorite,
-      hasPassword: item.password.length > 0,
-      hasTotp: item.totpSecret.length > 0,
-      hasNotes: item.notes.length > 0,
+      hasPassword: item.hasPassword,
+      hasTotp: item.hasTotp,
+      hasNotes: item.hasNotes,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt
     }
@@ -1217,10 +1475,13 @@ export class PasswordVaultService {
   /**
    * 激活已解锁会话，接管主密钥与缓存并启动空闲自动锁定定时器。
    * @param vaultKey 已验证的 32 字节主密钥。
-   * @param items 解密后的条目缓存。
+   * @param items 按条密封后的条目缓存。
    * @returns 无返回值。
    */
-  private activateUnlockedSession(vaultKey: Buffer, items: Map<string, VaultItem>): void {
+  private activateUnlockedSession(
+    vaultKey: Buffer,
+    items: Map<string, SealedVaultItemEntry>
+  ): void {
     this.stateRevision++
     if (this.vaultKey && this.vaultKey !== vaultKey) {
       this.vaultKey.fill(0)
@@ -1228,6 +1489,71 @@ export class PasswordVaultService {
     this.vaultKey = vaultKey
     this.itemsCache = items
     this.touchActivity()
+  }
+
+  /**
+   * 构造一条无敏感字段的安全审计日志对象。
+   * @param action 审计动作标识。
+   * @param summary 非敏感摘要说明。
+   * @returns 审计日志条目。
+   */
+  private createAuditEntry(action: string, summary: string): VaultAuditEntry {
+    return {
+      id: crypto.randomUUID(),
+      at: this.now(),
+      action,
+      summary
+    }
+  }
+
+  /**
+   * 在当前内存审计日志头部追加一条记录（保留最新 200 条）。
+   * @param action 审计动作标识。
+   * @param summary 非敏感摘要说明。
+   * @returns 无返回值。
+   */
+  private appendAuditEntry(action: string, summary: string): void {
+    this.auditLog = [this.createAuditEntry(action, summary), ...this.auditLog].slice(
+      0,
+      MAX_AUDIT_LOG_ENTRIES
+    )
+  }
+
+  /**
+   * 读取当前有效的连续失败锁定状态（优先使用已持久化的配置文档记录）。
+   * @param config 已初始化的配置文档（未初始化时为 null）。
+   * @returns 失败次数与锁定截止时间戳。
+   */
+  private getActiveLockout(config: PersistedVaultConfig | null): PersistedVaultLockout {
+    if (config?.lockout) {
+      return {
+        failedAttempts: Number.isInteger(config.lockout.failedAttempts)
+          ? config.lockout.failedAttempts
+          : 0,
+        lockedUntil: Number.isFinite(config.lockout.lockedUntil) ? config.lockout.lockedUntil : 0
+      }
+    }
+    return {
+      failedAttempts: this.failedAttempts,
+      lockedUntil: this.lockedUntil
+    }
+  }
+
+  /**
+   * 清除内存与持久化配置中的防暴破退避计数。
+   * @param config 当前配置文档。
+   * @returns 无返回值。
+   */
+  private clearPersistedLockout(config: PersistedVaultConfig): void {
+    this.failedAttempts = 0
+    this.lockedUntil = 0
+    if (config.lockout) {
+      const { lockout: _removed, ...rest } = config
+      this.getStore().putConfig({
+        ...rest,
+        updatedAt: this.now()
+      })
+    }
   }
 
   /**
@@ -1243,18 +1569,33 @@ export class PasswordVaultService {
   }
 
   /**
-   * 记录主密码连续失败次数并在达到阈值后施加退避锁定。
+   * 记录主密码连续失败次数并在达到阈值后将退避锁定状态持久化到设备配置。
+   * @param config 当前密码箱配置文档。
    * @returns 无返回值。
    */
-  private recordFailedPasswordAttempt(): void {
-    this.failedAttempts += 1
-    if (this.failedAttempts >= MAX_PASSWORD_ATTEMPTS_BEFORE_LOCKOUT) {
+  private recordFailedPasswordAttempt(config: PersistedVaultConfig): void {
+    const current = this.getActiveLockout(config)
+    const nextAttempts = current.failedAttempts + 1
+    let nextLockedUntil = current.lockedUntil
+    if (nextAttempts >= MAX_PASSWORD_ATTEMPTS_BEFORE_LOCKOUT) {
       const idx = Math.min(
-        this.failedAttempts - MAX_PASSWORD_ATTEMPTS_BEFORE_LOCKOUT,
+        nextAttempts - MAX_PASSWORD_ATTEMPTS_BEFORE_LOCKOUT,
         LOCKOUT_DURATIONS_MS.length - 1
       )
-      this.lockedUntil = this.now() + LOCKOUT_DURATIONS_MS[idx]
+      nextLockedUntil = this.now() + LOCKOUT_DURATIONS_MS[idx]
     }
+    this.failedAttempts = nextAttempts
+    this.lockedUntil = nextLockedUntil
+
+    const latestConfig = this.getStore().getConfig() ?? config
+    this.getStore().putConfig({
+      ...latestConfig,
+      updatedAt: this.now(),
+      lockout: {
+        failedAttempts: nextAttempts,
+        lockedUntil: nextLockedUntil
+      }
+    })
   }
 
   /**

@@ -7,21 +7,29 @@ import {
   type PasswordStrengthResult,
   type ScryptParams,
   type TotpResult,
+  type VaultAuditEntry,
   type VaultItemPayload
 } from './types'
 
 export const DEFAULT_SCRYPT_PARAMS: ScryptParams = {
-  N: 16384,
+  N: 131072,
   r: 8,
   p: 1,
   keyLen: 32,
-  maxmem: 64 * 1024 * 1024
+  maxmem: 256 * 1024 * 1024
 }
 
 export const KEY_CHECK_PLAINTEXT = 'cai-password-vault:key-check:v1'
 export const PASSWORD_SLOT_AAD = 'cai-password-vault:key-slot:password:v1'
 export const KEY_CHECK_AAD = 'cai-password-vault:key-check:v1'
 export const ITEM_AAD_PREFIX = 'cai-password-vault:item:v1:'
+export const AUDIT_LOG_AAD = 'cai-password-vault:audit-log:v1'
+
+const MIN_SCRYPT_N = 1024
+const MAX_SCRYPT_N = 1048576
+const MAX_SCRYPT_R = 16
+const MAX_SCRYPT_P = 8
+const MAX_SCRYPT_MEM = 512 * 1024 * 1024
 
 const UPPERCASE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const LOWERCASE_CHARS = 'abcdefghijklmnopqrstuvwxyz'
@@ -40,6 +48,38 @@ export function generateVaultKey(): Buffer {
 }
 
 /**
+ * 校验 scrypt 密钥派生参数上下界，防范畸形参数导致内存溢出或算法降级。
+ * @param params 待校验的 scrypt 参数。
+ * @returns 无返回值。
+ * @throws 当参数非整数、N 非 2 的幂或内存需求超出允许范围时抛出异常。
+ */
+export function validateScryptParams(params: ScryptParams): void {
+  if (!params || typeof params !== 'object') {
+    throw new PasswordVaultError('密码派生参数缺失或无效', 'CORRUPTED_VAULT')
+  }
+  const { N, r, p, keyLen, maxmem } = params
+  const isPowerOfTwo = Number.isInteger(N) && N > 0 && (N & (N - 1)) === 0
+  if (
+    !isPowerOfTwo ||
+    N < MIN_SCRYPT_N ||
+    N > MAX_SCRYPT_N ||
+    !Number.isInteger(r) ||
+    r < 1 ||
+    r > MAX_SCRYPT_R ||
+    !Number.isInteger(p) ||
+    p < 1 ||
+    p > MAX_SCRYPT_P ||
+    keyLen !== 32 ||
+    !Number.isInteger(maxmem) ||
+    maxmem <= 0 ||
+    maxmem > MAX_SCRYPT_MEM ||
+    128 * N * r > maxmem
+  ) {
+    throw new PasswordVaultError('密码派生参数超出安全范围', 'CORRUPTED_VAULT')
+  }
+}
+
+/**
  * 使用 scrypt 从主密码和盐值派生 256 位密钥加密密钥（KEK）。
  * @param password 用户输入的主密码。
  * @param salt 随机盐值缓冲区。
@@ -55,6 +95,7 @@ export async function derivePasswordKey(
   if (!password || !Buffer.isBuffer(salt) || salt.length < 8) {
     throw new PasswordVaultError('主密码或盐值无效', 'INVALID_KEY_DERIVATION')
   }
+  validateScryptParams(params)
   return new Promise((resolve, reject) => {
     crypto.scrypt(
       password,
@@ -148,20 +189,23 @@ export function decryptAesGcm(key: Buffer, blob: EncryptedBlob, aad: string): Bu
  * 用主密码派生密钥封装密码箱主密钥（DEK），生成主密码密钥槽。
  * @param vaultKey 待封装的 32 字节主密钥。
  * @param password 用户设置的主密码。
+ * @param scryptParams 可选 scrypt 派生参数，默认使用强安全参数 DEFAULT_SCRYPT_PARAMS。
  * @returns 可持久化的主密码密钥槽。
- * @throws 当主密钥或主密码无效时抛出异常。
+ * @throws 当主密钥、主密码或派生参数无效时抛出异常。
  */
 export async function wrapVaultKeyWithPassword(
   vaultKey: Buffer,
-  password: string
+  password: string,
+  scryptParams: ScryptParams = DEFAULT_SCRYPT_PARAMS
 ): Promise<PasswordKeySlot> {
+  validateScryptParams(scryptParams)
   const salt = crypto.randomBytes(16)
-  const kek = await derivePasswordKey(password, salt, DEFAULT_SCRYPT_PARAMS)
+  const kek = await derivePasswordKey(password, salt, scryptParams)
   try {
     const wrapped = encryptAesGcm(kek, vaultKey, PASSWORD_SLOT_AAD)
     return {
       salt: salt.toString('base64'),
-      scrypt: { ...DEFAULT_SCRYPT_PARAMS },
+      scrypt: { ...scryptParams },
       wrapped
     }
   } finally {
@@ -186,6 +230,7 @@ export async function unwrapVaultKeyWithPassword(
   }
 
   const salt = Buffer.from(slot.salt, 'base64')
+  validateScryptParams(slot.scrypt)
   const kek = await derivePasswordKey(password, salt, slot.scrypt)
   try {
     const vaultKey = decryptAesGcm(kek, slot.wrapped, PASSWORD_SLOT_AAD)
@@ -214,17 +259,72 @@ export function createKeyCheck(vaultKey: Buffer): EncryptedBlob {
 }
 
 /**
- * 验证解封得到的主密钥是否与密码箱校验凭证匹配。
+ * 验证解封得到的主密钥是否与密码箱校验凭证匹配（使用常数时间比较并清零临时明文）。
  * @param vaultKey 解封得到的主密钥。
  * @param keyCheck 持久化保存的校验密文。
  * @returns 主密钥校验通过返回 true，否则返回 false。
  */
 export function verifyKeyCheck(vaultKey: Buffer, keyCheck: EncryptedBlob): boolean {
+  let plainBuf: Buffer | null = null
   try {
-    const plain = decryptAesGcm(vaultKey, keyCheck, KEY_CHECK_AAD).toString('utf8')
-    return plain === KEY_CHECK_PLAINTEXT
+    plainBuf = decryptAesGcm(vaultKey, keyCheck, KEY_CHECK_AAD)
+    const expectedBuf = Buffer.from(KEY_CHECK_PLAINTEXT, 'utf8')
+    if (plainBuf.length !== expectedBuf.length) {
+      return false
+    }
+    return crypto.timingSafeEqual(plainBuf, expectedBuf)
   } catch {
     return false
+  } finally {
+    plainBuf?.fill(0)
+  }
+}
+
+/**
+ * 使用密码箱主密钥加密安全审计日志条目列表。
+ * @param vaultKey 32 字节密码箱主密钥。
+ * @param entries 待加密的审计日志数组。
+ * @returns AES-256-GCM 密文对象。
+ */
+export function encryptAuditLog(vaultKey: Buffer, entries: VaultAuditEntry[]): EncryptedBlob {
+  const encoded = Buffer.from(JSON.stringify(entries), 'utf8')
+  try {
+    return encryptAesGcm(vaultKey, encoded, AUDIT_LOG_AAD)
+  } finally {
+    encoded.fill(0)
+  }
+}
+
+/**
+ * 解密密码箱安全审计日志并校验结构有效性。
+ * @param vaultKey 32 字节密码箱主密钥。
+ * @param blob 加密的审计日志载荷。
+ * @returns 解析出的合法审计日志数组。
+ * @throws 当密文损坏或日志结构异常时抛出异常。
+ */
+export function decryptAuditLog(vaultKey: Buffer, blob: EncryptedBlob): VaultAuditEntry[] {
+  const plainBuf = decryptAesGcm(vaultKey, blob, AUDIT_LOG_AAD)
+  try {
+    const parsed = JSON.parse(plainBuf.toString('utf8')) as unknown
+    if (!Array.isArray(parsed)) {
+      throw new PasswordVaultError('密码箱审计日志格式损坏', 'CORRUPTED_VAULT')
+    }
+    return parsed.filter(
+      (item): item is VaultAuditEntry =>
+        !!item &&
+        typeof item === 'object' &&
+        typeof (item as VaultAuditEntry).id === 'string' &&
+        typeof (item as VaultAuditEntry).at === 'number' &&
+        typeof (item as VaultAuditEntry).action === 'string' &&
+        typeof (item as VaultAuditEntry).summary === 'string'
+    )
+  } catch (error) {
+    if (error instanceof PasswordVaultError) {
+      throw error
+    }
+    throw new PasswordVaultError('密码箱审计日志解析失败', 'CORRUPTED_VAULT')
+  } finally {
+    plainBuf.fill(0)
   }
 }
 

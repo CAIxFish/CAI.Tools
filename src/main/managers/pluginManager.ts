@@ -25,6 +25,7 @@ import { registerIconProtocolForSession } from '../core/iconProtocol'
 import lmdbInstance from '../core/lmdb/lmdbInstance'
 import databaseAPI from '../api/shared/database'
 import proxyManager from './proxyManager'
+import { keyVaultService } from '../core/keyVault/service'
 import { passwordVaultService } from '../core/passwordVault/service'
 import {
   EnterPayload,
@@ -509,11 +510,13 @@ export class PluginManager {
    */
   private lockVaultForCurrentView(): void {
     const current = this.pluginViews.find((entry) => entry.path === this.currentPluginPath)
-    if (
-      current?.name === 'password-vault' &&
-      this.mainWindow?.contentView.children.includes(current.view)
-    ) {
+    if (!current || !this.mainWindow?.contentView.children.includes(current.view)) {
+      return
+    }
+    if (current.name === 'password-vault') {
       passwordVaultService.handlePluginHidden(current.view.webContents.id)
+    } else if (current.name === 'key-vault') {
+      keyVaultService.handlePluginHidden()
     }
   }
 

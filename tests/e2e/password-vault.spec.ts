@@ -223,14 +223,28 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
       .poll(() => inVault(app, 'document.body.innerText'))
       .toContain('vault-tester@example.com')
 
-    // 验证密码默认遮罩，点击显示后才展露明文。
+    // 验证密码默认遮罩，点击显示后才展露明文，并启动自动隐藏倒计时，再次点击重新遮罩。
     expect(
       await inVault(app, 'document.querySelector("#detail-password")?.textContent')
     ).not.toContain('GitHubSecret!888')
     await clickVault(app, '#detail-reveal-btn')
-    expect(await inVault(app, 'document.querySelector("#detail-password")?.textContent')).toBe(
-      'GitHubSecret!888'
-    )
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-password")?.textContent'))
+      .toBe('GitHubSecret!888')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-reveal-hint")?.textContent'))
+      .toContain('后自动隐藏')
+    await clickVault(app, '#detail-reveal-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-password")?.textContent'))
+      .toBe('••••••••••••')
+
+    // 打开设置弹窗确认安全审计日志正常渲染。
+    await clickVault(app, '#open-settings-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#audit-log-list")?.innerText'))
+      .toContain('查看条目明文')
+    await clickVault(app, '#settings-dialog [data-close-dialog="settings-dialog"]')
 
     // 截取已解锁工作台视图（等待正文稳定后只截插件视图）。
     await captureVaultView(

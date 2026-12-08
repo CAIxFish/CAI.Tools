@@ -45,6 +45,14 @@ import {
   type WindowsAuthProvider
 } from '../../src/main/core/passwordVault/windowsAuth'
 
+const FAST_TEST_SCRYPT = {
+  N: 1024,
+  r: 8,
+  p: 1,
+  keyLen: 32,
+  maxmem: 16 * 1024 * 1024
+}
+
 /**
  * 创建内存存储替身，验证持久化密文不包含明文信息。
  * @returns 内存存储适配器及原始读写引用。
@@ -142,7 +150,8 @@ describe('PasswordVaultService', () => {
     const service = new PasswordVaultService({
       store,
       safeStorage: createSafeStorageSpy(),
-      windowsAuth: createWindowsAuthStub()
+      windowsAuth: createWindowsAuthStub(),
+      scryptParams: FAST_TEST_SCRYPT
     })
     const masterPassword = 'FixtureMaster#2026'
     try {
@@ -197,7 +206,8 @@ describe('PasswordVaultService', () => {
     const service = new PasswordVaultService({
       store,
       safeStorage,
-      windowsAuth: createWindowsAuthStub()
+      windowsAuth: createWindowsAuthStub(),
+      scryptParams: FAST_TEST_SCRYPT
     })
     await service.initialize({ masterPassword: 'OldPassword#1', confirmPassword: 'OldPassword#1' })
     const item = service.createItem({ title: 'Mail', password: 'fixture-secret' })
@@ -234,7 +244,8 @@ describe('PasswordVaultService', () => {
     const service = new PasswordVaultService({
       store: createMemoryStore(),
       safeStorage,
-      windowsAuth
+      windowsAuth,
+      scryptParams: FAST_TEST_SCRYPT
     })
     await service.initialize({
       masterPassword: 'VaultMaster#2026',
@@ -267,7 +278,8 @@ describe('PasswordVaultService', () => {
     vi.useFakeTimers()
     const service = new PasswordVaultService({
       store: createMemoryStore(),
-      windowsAuth: createWindowsAuthStub('unavailable')
+      windowsAuth: createWindowsAuthStub('unavailable'),
+      scryptParams: FAST_TEST_SCRYPT
     })
     await service.initialize({
       masterPassword: 'VaultMaster#2026',
@@ -289,7 +301,13 @@ describe('PasswordVaultService', () => {
       clearTextIfSha256Matches: vi.fn(() => true)
     }
 
-    const service = new PasswordVaultService({ store, safeStorage, windowsAuth, clipboard })
+    const service = new PasswordVaultService({
+      store,
+      safeStorage,
+      windowsAuth,
+      clipboard,
+      scryptParams: FAST_TEST_SCRYPT
+    })
     const initialStatus = await service.initialize({
       masterPassword: 'VaultMaster#2026',
       confirmPassword: 'VaultMaster#2026',
@@ -333,9 +351,15 @@ describe('PasswordVaultService', () => {
     // 锁定后直接通过 Windows 认证解锁，仅在验证通过后解封 DPAPI 密钥槽。
     await service.lock()
     safeStorage.decryptString.mockClear()
-    const winResult = await service.unlockWithWindowsAuth()
+    const parentHandle = Buffer.alloc(8)
+    parentHandle.writeBigInt64LE(4242n, 0)
+    const winResult = await service.unlockWithWindowsAuth({ parentWindowHandle: parentHandle })
     expect(winResult.method).toBe('windows-hello')
     expect(winResult.status.unlocked).toBe(true)
+    expect(windowsAuth.requestVerification).toHaveBeenLastCalledWith(
+      '验证你的 Windows 身份以解锁 CAI 密码箱',
+      { parentWindowHandle: parentHandle }
+    )
     expect(safeStorage.decryptString).toHaveBeenCalledTimes(1)
     expect(service.getItemSecret(created.id).password).toBe('SuperSecretPassword!99')
   })
@@ -344,7 +368,12 @@ describe('PasswordVaultService', () => {
     const store = createMemoryStore()
     const safeStorage = createSafeStorageSpy()
     const windowsAuth = createWindowsAuthStub('verified')
-    const service = new PasswordVaultService({ store, safeStorage, windowsAuth })
+    const service = new PasswordVaultService({
+      store,
+      safeStorage,
+      windowsAuth,
+      scryptParams: FAST_TEST_SCRYPT
+    })
 
     await service.initialize({
       masterPassword: 'VaultMaster#2026',
@@ -377,7 +406,8 @@ describe('PasswordVaultService', () => {
       store,
       safeStorage: createSafeStorageSpy(),
       windowsAuth: createWindowsAuthStub('unavailable'),
-      now: () => currentTime
+      now: () => currentTime,
+      scryptParams: FAST_TEST_SCRYPT
     })
 
     await service.initialize({
@@ -418,7 +448,13 @@ describe('PasswordVaultService', () => {
       })
     }
 
-    const service = new PasswordVaultService({ store, safeStorage, windowsAuth, clipboard })
+    const service = new PasswordVaultService({
+      store,
+      safeStorage,
+      windowsAuth,
+      clipboard,
+      scryptParams: FAST_TEST_SCRYPT
+    })
     await service.initialize({
       masterPassword: 'VaultMaster#2026',
       confirmPassword: 'VaultMaster#2026',
@@ -474,7 +510,12 @@ describe('PasswordVaultService', () => {
     const windowsAuth = createWindowsAuthStub('verified')
     const lockedSpy = vi.fn()
 
-    const service = new PasswordVaultService({ store, safeStorage, windowsAuth })
+    const service = new PasswordVaultService({
+      store,
+      safeStorage,
+      windowsAuth,
+      scryptParams: FAST_TEST_SCRYPT
+    })
     service.onLocked(lockedSpy)
 
     await service.initialize({
@@ -519,5 +560,98 @@ describe('PasswordVaultService', () => {
     expect(resetStatus.initialized).toBe(false)
     expect(store.config).toBeNull()
     expect(store.itemsDoc).toBeNull()
+  })
+
+  it('seals item secrets in memory, persists brute-force lockout across instances, rotates DEK on password change, and encrypts audit logs', async () => {
+    let currentTime = 1_700_000_000_000
+    const store = createMemoryStore()
+    const safeStorage = createSafeStorageSpy()
+    const windowsAuth = createWindowsAuthStub('verified')
+
+    const serviceA = new PasswordVaultService({
+      store,
+      safeStorage,
+      windowsAuth,
+      now: () => currentTime,
+      scryptParams: FAST_TEST_SCRYPT
+    })
+    await serviceA.initialize({
+      masterPassword: 'InitialMaster#2026',
+      confirmPassword: 'InitialMaster#2026',
+      enableWindowsAuth: true
+    })
+
+    const created = serviceA.createItem({
+      title: 'Prod Root',
+      username: 'root',
+      password: 'UltraSecretValue!99',
+      notes: 'private-recovery-note',
+      totpSecret: 'JBSWY3DPEHPK3PXP'
+    })
+
+    // 1. 内存缓存中只存密文密封项，不包含明文密码、备注或 TOTP 种子。
+    const rawCacheDump = JSON.stringify(
+      Array.from((serviceA as unknown as { itemsCache: Map<string, unknown> }).itemsCache.values())
+    )
+    expect(rawCacheDump).not.toContain('UltraSecretValue!99')
+    expect(rawCacheDump).not.toContain('private-recovery-note')
+    expect(rawCacheDump).not.toContain('JBSWY3DPEHPK3PXP')
+
+    // 2. 加密审计日志不包含明文秘密，且记录操作摘要。
+    expect(store.itemsDoc?.encryptedAuditLog).toBeDefined()
+    expect(JSON.stringify(store.itemsDoc)).not.toContain('UltraSecretValue!99')
+    expect(serviceA.getItemSecret(created.id).password).toBe('UltraSecretValue!99')
+    expect(serviceA.getAuditLog().some((e) => e.action === 'secret_revealed')).toBe(true)
+
+    // 3. 改密时必须执行完整 DEK 轮换：旧 DEK 无法再解新库，新密码与 Windows 解锁均可打开。
+    const oldVaultKey = await unwrapVaultKeyWithPassword(
+      store.config!.passwordSlot,
+      'InitialMaster#2026'
+    )
+    await serviceA.changeMasterPassword({
+      currentPassword: 'InitialMaster#2026',
+      newPassword: 'RotatedMaster#2026',
+      confirmPassword: 'RotatedMaster#2026'
+    })
+    expect(() =>
+      decryptAesGcm(
+        oldVaultKey,
+        store.itemsDoc!.items[0].encrypted,
+        `${ITEM_AAD_PREFIX}${created.id}`
+      )
+    ).toThrow()
+    oldVaultKey.fill(0)
+
+    await serviceA.lock()
+    const winUnlocked = await serviceA.unlockWithWindowsAuth()
+    expect(winUnlocked.status.unlocked).toBe(true)
+    expect(serviceA.getItemSecret(created.id).password).toBe('UltraSecretValue!99')
+
+    // 4. 连续错误主密码持久化退避状态，重建服务实例仍不可绕过。
+    await serviceA.lock()
+    for (let i = 0; i < 5; i++) {
+      await expect(serviceA.unlockWithPassword('WrongPass!111')).rejects.toThrow('主密码错误')
+    }
+    serviceA.cleanup()
+
+    const serviceB = new PasswordVaultService({
+      store,
+      safeStorage,
+      windowsAuth,
+      now: () => currentTime,
+      scryptParams: FAST_TEST_SCRYPT
+    })
+    const statusB = await serviceB.getStatus()
+    expect(statusB.lockout?.remainingSeconds).toBeGreaterThan(0)
+    await expect(serviceB.unlockWithPassword('RotatedMaster#2026')).rejects.toThrow(
+      '密码尝试次数过多'
+    )
+
+    currentTime += 6000
+    const unlockedB = await serviceB.unlockWithPassword('RotatedMaster#2026')
+    expect(unlockedB.unlocked).toBe(true)
+    expect(unlockedB.lockout).toBeUndefined()
+    expect(store.config?.lockout).toBeUndefined()
+    serviceB.cleanup()
   })
 })

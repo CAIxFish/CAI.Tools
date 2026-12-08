@@ -221,10 +221,23 @@ class WindowManager {
     }, durationMs)
   }
 
+  /**
+   * 进入原生模态对话框或系统认证抑制期，防止失焦隐藏与延迟补聚焦定时器抢占弹窗层级。
+   * @returns 无返回值。
+   */
   private beginModalDialogBlurHideSuppression(): void {
     if (this.modalDialogBlurHideReleaseTimer) {
       clearTimeout(this.modalDialogBlurHideReleaseTimer)
       this.modalDialogBlurHideReleaseTimer = null
+    }
+    // 取消尚未触发的热键延迟补聚焦，避免其在系统认证对话框弹出后将主窗口重新置前。
+    if (this.doubleTapFocusTimer) {
+      clearTimeout(this.doubleTapFocusTimer)
+      this.doubleTapFocusTimer = null
+    }
+    if (this.windowsHotkeyFocusTimer) {
+      clearTimeout(this.windowsHotkeyFocusTimer)
+      this.windowsHotkeyFocusTimer = null
     }
 
     this.modalDialogBlurHideSuppressionDepth += 1
@@ -1054,8 +1067,14 @@ class WindowManager {
     }, 80)
   }
 
+  /**
+   * 在 Windows 呼出主窗口后延后补齐前台焦点与内部视图激活状态。
+   * @returns 无返回值。
+   */
   private refocusActiveContentOnWindows(): void {
     if (!platform.isWindows) return
+    // 系统模态弹窗或 Windows 认证进行期间禁止补聚焦抢占前台，避免遮挡系统对话框。
+    if (this.modalDialogBlurHideSuppressed) return
     if (!this.mainWindow?.isVisible()) return
 
     app.focus({ steal: true })
@@ -1631,7 +1650,7 @@ class WindowManager {
    * @returns 页面打开处理完成的 Promise。
    */
   public async showSettings(
-    route: 'GeneralSetting' | 'AgentUpdates' = 'GeneralSetting'
+    route: 'GeneralSetting' | 'DshPlugins' | 'AgentUpdates' = 'GeneralSetting'
   ): Promise<void> {
     if (!this.mainWindow) return
 

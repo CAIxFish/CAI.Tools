@@ -1698,6 +1698,73 @@ window.ztools = {
      * @returns {Promise<object>} 去除凭据后的额度状态。
      */
     agentQuota: (id, action) => electron.ipcRenderer.invoke('internal:agent-quota', id, action),
+
+    // ==================== DeepSeek 插件兼容宿主 API ====================
+    /**
+     * 获取宿主支持的 DeepSeek Harness 协议与服务能力摘要。
+     * @returns {Promise<object>} 宿主能力清单。
+     */
+    dshPluginCapabilities: () => electron.ipcRenderer.invoke('internal:dsh-plugin-capabilities'),
+    /**
+     * 列出已登记的外部 DeepSeek 插件及其运行状态。
+     * @returns {Promise<Array<object>>} 插件快照数组。
+     */
+    dshPluginList: () => electron.ipcRenderer.invoke('internal:dsh-plugin-list'),
+    /**
+     * 弹出目录选择框并导入外部 DeepSeek 插件。
+     * @returns {Promise<{cancelled: boolean, plugin?: object}>} 导入结果。
+     */
+    dshPluginPickAndImport: () =>
+      electron.ipcRenderer.invoke('internal:dsh-plugin-pick-and-import'),
+    /**
+     * 按路径导入外部 DeepSeek 插件。
+     * @param {string} dirPath 插件根目录路径。
+     * @returns {Promise<object>} 导入后的插件快照。
+     */
+    dshPluginImport: (dirPath) =>
+      electron.ipcRenderer.invoke('internal:dsh-plugin-import', dirPath),
+    /**
+     * 启动指定 DeepSeek 插件。
+     * @param {string} id 插件标识。
+     * @returns {Promise<object>} 启动后的插件快照。
+     */
+    dshPluginStart: (id) => electron.ipcRenderer.invoke('internal:dsh-plugin-start', id),
+    /**
+     * 停止指定 DeepSeek 插件。
+     * @param {string} id 插件标识。
+     * @returns {Promise<object>} 停止后的插件快照。
+     */
+    dshPluginStop: (id) => electron.ipcRenderer.invoke('internal:dsh-plugin-stop', id),
+    /**
+     * 更新 DeepSeek 插件自启开关。
+     * @param {string} id 插件标识。
+     * @param {boolean} enabled 是否启用。
+     * @returns {Promise<object>} 更新后的插件快照。
+     */
+    dshPluginSetEnabled: (id, enabled) =>
+      electron.ipcRenderer.invoke('internal:dsh-plugin-set-enabled', id, enabled),
+    /**
+     * 卸载 DeepSeek 插件记录并清理专属凭据。
+     * @param {string} id 插件标识。
+     * @returns {Promise<void>} 卸载完成后的 Promise。
+     */
+    dshPluginRemove: (id) => electron.ipcRenderer.invoke('internal:dsh-plugin-remove', id),
+    /**
+     * 调用运行中 DeepSeek 插件注册的斜杠命令。
+     * @param {string} id 插件标识。
+     * @param {string} commandName 命令名称。
+     * @param {unknown} [args] 可选参数。
+     * @returns {Promise<unknown>} 命令返回值。
+     */
+    dshPluginInvokeCommand: (id, commandName, args) =>
+      electron.ipcRenderer.invoke('internal:dsh-plugin-invoke-command', id, commandName, args),
+    /**
+     * 打开运行中 DeepSeek 插件的前端界面窗口。
+     * @param {string} id 插件标识。
+     * @returns {Promise<void>} 窗口打开后的 Promise。
+     */
+    dshPluginOpenClient: (id) => electron.ipcRenderer.invoke('internal:dsh-plugin-open-client', id),
+
     // ==================== HTTP 服务 API ====================
     httpServerGetConfig: async () =>
       await electron.ipcRenderer.invoke('internal:http-server-get-config'),
@@ -1708,32 +1775,6 @@ window.ztools = {
     httpServerStatus: async () => await electron.ipcRenderer.invoke('internal:http-server-status'),
 
     // ==================== MCP 服务 API ====================
-    mcpDb: Object.fromEntries(
-      Object.entries({
-        list: 'list',
-        save: 'save',
-        testConnection: 'test-connection',
-        rotatePassword: 'rotate-password',
-        deleteSource: 'delete-source',
-        refresh: 'refresh',
-        parseDdl: 'parse-ddl',
-        saveRules: 'save-rules',
-        setGrant: 'set-grant',
-        trial: 'trial',
-        recentBlocks: 'recent-blocks',
-        aiModels: 'ai-models',
-        aiPreview: 'ai-preview',
-        aiSuggest: 'ai-suggest'
-      }).map(([method, channel]) => [
-        method,
-        /**
-         * 调用固定映射的数据库设置 IPC 通道。
-         * @param {unknown} input 可选的设置表单。
-         * @returns {Promise<unknown>} 主进程返回的受控结果。
-         */
-        (input) => electron.ipcRenderer.invoke(`internal:mcp-db-${channel}`, input)
-      ])
-    ),
     // 获取 MCP 服务配置（端口、密钥、启用状态）
     mcpServerGetConfig: async () =>
       await electron.ipcRenderer.invoke('internal:mcp-server-get-config'),

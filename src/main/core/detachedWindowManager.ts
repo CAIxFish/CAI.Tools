@@ -13,6 +13,7 @@ import { getDetachedWindowSizeKey } from '../../shared/pluginRuntimeNamespace'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import type { AiRequestStatus } from '../../shared/aiRequestStatus'
 import { LOCAL_APP_ID } from '../../shared/localEdition'
+import { keyVaultService } from './keyVault/service'
 import { passwordVaultService } from './passwordVault/service'
 import {
   STANDARD_DETACHED_WINDOW_TITLEBAR_HEIGHT,
@@ -440,6 +441,15 @@ class DetachedWindowManager {
         win.on('hide', onVaultWindowHidden)
         win.on('minimize', onVaultWindowHidden)
         win.on('closed', onVaultWindowHidden)
+      } else if (pluginName === 'key-vault') {
+        /**
+         * 分离密钥保险箱离开前台时，执行与主窗口相同的锁定策略。
+         * @returns 无返回值。
+         */
+        const onKeyVaultWindowHidden = (): void => keyVaultService.handlePluginHidden()
+        win.on('hide', onKeyVaultWindowHidden)
+        win.on('minimize', onKeyVaultWindowHidden)
+        win.on('closed', onKeyVaultWindowHidden)
       }
 
       // 监听窗口关闭
@@ -511,7 +521,7 @@ class DetachedWindowManager {
       // （此时 webContents focus 事件已经把 lastFocusTarget 覆盖成 titlebar 了）
       win.on('focus', () => {
         if (windowInfo.savedFocusTarget === 'plugin') {
-          if (!pluginView.webContents.isDestroyed()) {
+          if (!win.isDestroyed() && !pluginView.webContents.isDestroyed()) {
             pluginView.webContents.focus()
           }
         }

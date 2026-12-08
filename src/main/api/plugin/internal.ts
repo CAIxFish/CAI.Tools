@@ -6,9 +6,9 @@ import logCollector from '../../core/logCollector.js'
 import { NativeLogger } from '../../core/native/index.js'
 import clipboardManager from '../../managers/clipboardManager.js'
 import detachedWindowManager from '../../core/detachedWindowManager.js'
+import { dshPluginManager } from '../../core/dshPlugin/manager'
 import httpServer from '../../core/httpServer.js'
-import mcpServer, { mcpDatabaseSettings, mcpOnboarding } from '../../core/mcpServer.js'
-import { registerMcpDatabaseSettings } from './mcpDatabaseSettings'
+import mcpServer, { mcpOnboarding } from '../../core/mcpServer.js'
 import superPanelManager from '../../core/superPanelManager.js'
 import translationManager from '../../core/translationManager.js'
 import { localNeuralVoiceManager } from '../../core/voice/voiceProviderRegistry'
@@ -107,7 +107,7 @@ export class InternalPluginAPI {
    * @returns 无返回值。
    * @throws 身份或 frame 不符合时抛错。
    */
-  private requireSettingsPage(event: IpcMainInvokeEvent, capability: string): void {
+  private requireSettingsPage(event: IpcMainInvokeEvent, capability = 'settings-page'): void {
     const plugin = this.pluginManager?.getPluginInfoByWebContents(event.sender)
     const allowed =
       event.sender === this.mainWindow?.webContents ||
@@ -199,6 +199,145 @@ export class InternalPluginAPI {
       }
     )
     ipcMain.handle(
+      'internal:dsh-plugin-capabilities',
+      /**
+       * 返回宿主支持的 DeepSeek Harness 协议与服务能力摘要。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 兼容能力清单。
+       */
+      (event) => {
+        this.requireSettingsPage(event, 'dsh-plugins')
+        return dshPluginManager.getHostCapabilities()
+      }
+    )
+    ipcMain.handle(
+      'internal:dsh-plugin-list',
+      /**
+       * 列出所有已登记的外部 DeepSeek 插件及其最新运行状态。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 运行时状态快照列表。
+       */
+      (event) => {
+        this.requireSettingsPage(event, 'dsh-plugins')
+        return dshPluginManager.listPlugins()
+      }
+    )
+    ipcMain.handle(
+      'internal:dsh-plugin-pick-and-import',
+      /**
+       * 弹出目录选择框并导入选中的标准 DeepSeek 插件。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 导入结果（取消时 cancelled=true）。
+       */
+      async (event) => {
+        this.requireSettingsPage(event, 'dsh-plugins')
+        const picked = await dialog.showOpenDialog({
+          title: '选择 DeepSeek Harness 插件目录',
+          properties: ['openDirectory']
+        })
+        if (picked.canceled || picked.filePaths.length === 0) {
+          return { cancelled: true }
+        }
+        const plugin = await dshPluginManager.importFromDirectory(picked.filePaths[0])
+        return { cancelled: false, plugin }
+      }
+    )
+    ipcMain.handle(
+      'internal:dsh-plugin-import',
+      /**
+       * 按传入目录路径导入外部 DeepSeek 插件。
+       * @param event 当前顶层 IPC 事件。
+       * @param dirPath 插件根目录路径。
+       * @returns 导入后的插件状态快照。
+       */
+      (event, dirPath: string) => {
+        this.requireSettingsPage(event, 'dsh-plugins')
+        return dshPluginManager.importFromDirectory(dirPath)
+      }
+    )
+    ipcMain.handle(
+      'internal:dsh-plugin-start',
+      /**
+       * 启动指定外部 DeepSeek 插件。
+       * @param event 当前顶层 IPC 事件。
+       * @param id 插件内部 ID。
+       * @returns 启动后的插件状态快照。
+       */
+      (event, id: string) => {
+        this.requireSettingsPage(event, 'dsh-plugins')
+        return dshPluginManager.startPlugin(id)
+      }
+    )
+    ipcMain.handle(
+      'internal:dsh-plugin-stop',
+      /**
+       * 停止运行中的外部 DeepSeek 插件。
+       * @param event 当前顶层 IPC 事件。
+       * @param id 插件内部 ID。
+       * @returns 停止后的插件状态快照。
+       */
+      (event, id: string) => {
+        this.requireSettingsPage(event, 'dsh-plugins')
+        return dshPluginManager.stopPlugin(id)
+      }
+    )
+    ipcMain.handle(
+      'internal:dsh-plugin-set-enabled',
+      /**
+       * 修改外部 DeepSeek 插件的自启状态并同步启停。
+       * @param event 当前顶层 IPC 事件。
+       * @param id 插件内部 ID。
+       * @param enabled 是否随宿主自启。
+       * @returns 更新后的插件状态快照。
+       */
+      (event, id: string, enabled: boolean) => {
+        this.requireSettingsPage(event, 'dsh-plugins')
+        return dshPluginManager.setEnabled(id, enabled)
+      }
+    )
+    ipcMain.handle(
+      'internal:dsh-plugin-remove',
+      /**
+       * 卸载外部 DeepSeek 插件记录并清理专属加密凭据。
+       * @param event 当前顶层 IPC 事件。
+       * @param id 插件内部 ID。
+       * @returns 卸载完成后结束的 Promise。
+       */
+      (event, id: string) => {
+        this.requireSettingsPage(event, 'dsh-plugins')
+        return dshPluginManager.removePlugin(id)
+      }
+    )
+    ipcMain.handle(
+      'internal:dsh-plugin-invoke-command',
+      /**
+       * 测试调用运行中 DeepSeek 插件注册的斜杠命令。
+       * @param event 当前顶层 IPC 事件。
+       * @param id 插件内部 ID。
+       * @param commandName 命令名称。
+       * @param args 可选参数。
+       * @returns 命令返回值。
+       */
+      (event, id: string, commandName: string, args?: unknown) => {
+        this.requireSettingsPage(event, 'dsh-plugins')
+        return dshPluginManager.invokeCommand(id, commandName, args)
+      }
+    )
+    ipcMain.handle(
+      'internal:dsh-plugin-open-client',
+      /**
+       * 在独立沙箱窗口打开运行中 DeepSeek 插件的前端界面入口。
+       * @param event 当前顶层 IPC 事件。
+       * @param id 插件内部 ID。
+       * @returns 窗口打开后的 Promise。
+       */
+      (event, id: string) => {
+        this.requireSettingsPage(event, 'dsh-plugins')
+        return dshPluginManager.openClientWindow(id)
+      }
+    )
+    // ==================== 数据库 API (ZTOOLS/ 命名空间) ====================
+    ipcMain.handle(
       'internal:db-put',
       /**
        * 保存宿主设置，保护由专用接口更新的剪贴板配置。
@@ -215,6 +354,7 @@ export class InternalPluginAPI {
         // 在同一主进程调用内保留专用设置，避免过期表单覆盖新值。
         if (key === 'settings-general' && value && typeof value === 'object') {
           const current = databaseAPI.dbGet(key)
+          // 剪贴板暂停状态和保留天数由专用接口保存，旧的通用设置草稿不能覆盖它们。
           value = { ...value }
           for (const field of ['clipboardHistoryPaused', 'clipboardRetentionDays'] as const) {
             if (current?.[field] !== undefined) value[field] = current[field]
@@ -1789,27 +1929,6 @@ export class InternalPluginAPI {
       }
       return { success: true, running: httpServer.isRunning() }
     })
-
-    // 数据库凭据和权限配置固定在设置插件顶层。
-    registerMcpDatabaseSettings(
-      mcpDatabaseSettings,
-      /**
-       * 核验数据库设置来可信 setting 顶层页面。
-       * @param event 当前 IPC 调用。
-       * @returns 无返回值。
-       * @throws 未通过身份或 frame 检查时拒绝。
-       */
-      (event) => {
-        const plugin = this.pluginManager?.getPluginInfoByWebContents(event.sender)
-        if (
-          plugin?.name !== 'setting' ||
-          !plugin.canUseInternalApi ||
-          event.senderFrame !== event.sender.mainFrame
-        ) {
-          throw new PermissionDeniedError('internal:mcp-db')
-        }
-      }
-    )
 
     // ==================== MCP 服务 API ====================
     ipcMain.handle('internal:mcp-server-get-config', async (event) => {
