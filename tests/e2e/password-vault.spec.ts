@@ -135,7 +135,7 @@ async function captureVaultView(app: ElectronApplication, filePath: string): Pro
   await expect.poll(() => inVault(app, 'document.visibilityState')).toBe('visible')
   await inVault(
     app,
-    'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
+    'Promise.allSettled(document.getAnimations({ subtree: true }).map((a) => a.finished)).then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))'
   )
   const base64 = await app.evaluate(async ({ webContents }, entry) => {
     const view = webContents.getAllWebContents().find((item) => item.getURL().includes(entry))
@@ -548,6 +548,150 @@ test('粘贴并填充可选择连接、核对明文并只保存确认后的条�
         .poll(() => inVault(app, 'document.querySelector("#item-password").value'))
         .toBe('')
     }
+  } finally {
+    await closeVaultTestApp(app)
+  }
+})
+
+test('支持批量导入数据库与中间件配置，并生成脱敏预览与完整 .NET / Java YAML 连接复制', async () => {
+  const root = test.info().outputPath('isolated-db-workflow')
+  const legacy = path.join(root, 'legacy')
+  await fs.mkdir(legacy, { recursive: true })
+  const app = await electron.launch({
+    args: [projectRoot],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      ZTOOLS_DATA_ROOT: root,
+      ZTOOLS_LEGACY_USER_DATA_PATH: legacy,
+      ZTOOLS_E2E: '1',
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+    }
+  })
+
+  try {
+    const host = await app.firstWindow()
+    const search = host.locator('.search-input')
+    await expect(search).toBeVisible()
+    await search.fill('密码箱')
+    await host.locator('.app-item, .list-item').filter({ hasText: '密码箱' }).first().click()
+
+    await fillVaultInput(app, '#setup-password', 'DbWorkflowMaster#1')
+    await fillVaultInput(app, '#setup-confirm', 'DbWorkflowMaster#1')
+    await clickVault(app, '#setup-submit')
+    await expect
+      .poll(() => inVault(app, 'document.body.innerText'))
+      .toContain('AES-256-GCM 本机加密')
+
+    // 打开批量导入弹窗，填入 Spring Boot YAML（含 MySQL 生产库 + Redis + RabbitMQ）。
+    await clickVault(app, '#import-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#import-dialog").open'))
+      .toBe(true)
+
+    const yamlFixture = [
+      'spring:',
+      '  config:',
+      '    activate:',
+      '      on-profile: prod',
+      '  datasource:',
+      '    url: jdbc:mysql://10.0.1.12:3306/orders_prod?useSSL=true',
+      '    username: order_rw',
+      '    password: "Db#Pass;2026"',
+      '  data:',
+      '    redis:',
+      '      host: 10.0.1.20',
+      '      port: 6379',
+      '      database: 2',
+      '      password: Redis#Secret2026',
+      '  rabbitmq:',
+      '    host: 10.0.1.30',
+      '    port: 5672',
+      '    username: mq_app',
+      '    password: Mq#Secret2026',
+      '    virtual-host: /orders'
+    ].join('\n')
+
+    await fillVaultInput(app, '#import-text-input', yamlFixture)
+    await clickVault(app, '#import-parse-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#import-selected-count")?.textContent'))
+      .toBe('3')
+
+    // 候选清单绝不暴露明文密码。
+    const candidateText = await inVault<string>(
+      app,
+      'document.querySelector("#import-candidate-list")?.innerText'
+    )
+    expect(candidateText).toContain('MySQL')
+    expect(candidateText).toContain('Redis')
+    expect(candidateText).toContain('RabbitMQ')
+    expect(candidateText).not.toMatch(/Db#Pass;2026|Redis#Secret2026|Mq#Secret2026/)
+
+    // 批量加密导入 3 条连接。
+    await clickVault(app, '#import-commit-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#import-dialog").open'))
+      .toBe(false)
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#vault-count-badge")?.textContent'))
+      .toBe('3')
+
+    // 筛选数据库分类并选中 MySQL 条目。
+    await clickVault(app, '.cat-btn[data-category="database"]')
+    await expect.poll(() => inVault(app, 'document.querySelectorAll(".vault-row").length')).toBe(1)
+
+    // 详情区展示结构化端点及脱敏连接配置卡片。
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-host")?.textContent'))
+      .toBe('10.0.1.12')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-database")?.textContent'))
+      .toBe('orders_prod')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-connect-preview")?.textContent'))
+      .toContain('Pwd=••••••••')
+    expect(
+      await inVault(app, 'document.querySelector("#detail-connect-preview")?.textContent')
+    ).not.toContain('Db#Pass;2026')
+
+    // 切换 Java YAML 页签验证结构与脱敏，并截取数据库详情界面供视觉验收。
+    await clickVault(app, '.connect-tab[data-conn-format="java-yaml"]')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-connect-preview")?.textContent'))
+      .toContain('jdbc:mysql://10.0.1.12:3306/orders_prod')
+
+    await captureVaultView(
+      app,
+      path.join(projectRoot, 'test-results/playwright/password-vault-db-detail.png')
+    )
+
+    // 切回 .NET JSON 并验证 JSON 结构与脱敏预览。
+    await clickVault(app, '.connect-tab[data-conn-format="dotnet-json"]')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-connect-preview")?.textContent'))
+      .toContain('"ConnectionStrings"')
+    expect(
+      await inVault(app, 'document.querySelector("#detail-connect-preview")?.textContent')
+    ).not.toContain('Db#Pass;2026')
+
+    // 点击“显示”后，连接预览同步展露完整明文密码；再次隐藏后恢复遮罩。
+    await clickVault(app, '#detail-reveal-btn')
+    await clickVault(app, '.connect-tab[data-conn-format="java-yaml"]')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-connect-preview")?.textContent'))
+      .toContain("password: 'Db#Pass;2026'")
+    await clickVault(app, '.connect-tab[data-conn-format="dotnet"]')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-connect-preview")?.textContent'))
+      .toContain('Pwd="Db#Pass;2026"')
+    await clickVault(app, '#detail-reveal-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-connect-preview")?.textContent'))
+      .toContain('Pwd=••••••••')
+    expect(
+      await inVault(app, 'document.querySelector("#detail-connect-preview")?.textContent')
+    ).not.toContain('Db#Pass;2026')
   } finally {
     await closeVaultTestApp(app)
   }

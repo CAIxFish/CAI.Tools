@@ -230,8 +230,91 @@ describe('password vault database connection text', () => {
       username: 'app',
       password: ''
     })
-    expect(parseDatabaseCredential('amqp://user:pass@example')).toBeNull()
+    expect(parseDatabaseCredential('ldap://user:pass@example')).toBeNull()
     expect(parseDatabaseCredential('What happened today?')).toBeNull()
+  })
+
+  it('parses RabbitMQ AMQP(S), domestic DB JDBC URIs, StackExchange.Redis, and CLI commands', () => {
+    expect(
+      parseDatabaseCredential('amqps://mq_user:p%40ss@mq.example:5671/%2Forders')
+    ).toMatchObject({
+      kind: 'RabbitMQ',
+      suggestedCategory: 'middleware',
+      url: 'mq.example:5671',
+      username: 'mq_user',
+      password: 'p@ss',
+      connectionHint: {
+        engine: 'rabbitmq',
+        host: 'mq.example',
+        port: '5671',
+        database: '/orders',
+        tls: true
+      }
+    })
+    expect(
+      parseDatabaseCredential('jdbc:dm://10.0.1.50:5236/SYSDBA?user=SYSDBA&password=Dm%23123')
+    ).toMatchObject({
+      kind: '达梦 DM',
+      suggestedCategory: 'database',
+      url: '10.0.1.50:5236/SYSDBA',
+      username: 'SYSDBA',
+      password: 'Dm#123'
+    })
+    expect(parseDatabaseCredential('jdbc:kingbase8://10.0.1.51:54321/appdb')).toMatchObject({
+      kind: '人大金仓',
+      suggestedCategory: 'database',
+      url: '10.0.1.51:54321/appdb'
+    })
+    expect(parseDatabaseCredential('jdbc:clickhouse://10.0.1.52:8123/analytics')).toMatchObject({
+      kind: 'ClickHouse',
+      suggestedCategory: 'database',
+      url: '10.0.1.52:8123/analytics'
+    })
+    expect(
+      parseDatabaseCredential(
+        '10.0.1.20:6379,10.0.1.21:6379,user=default,password=R@dis123,defaultDatabase=2,ssl=true,abortConnect=false'
+      )
+    ).toMatchObject({
+      kind: 'Redis',
+      suggestedCategory: 'middleware',
+      url: '10.0.1.20:6379,10.0.1.21:6379/2',
+      username: 'default',
+      password: 'R@dis123',
+      connectionHint: { engine: 'redis', tls: true, database: '2' }
+    })
+    expect(
+      parseDatabaseCredential("mysql -h 10.0.1.12 -P 3306 -u root -p'P@ss 123' orders")
+    ).toMatchObject({
+      kind: 'MySQL',
+      url: '10.0.1.12:3306/orders',
+      username: 'root',
+      password: 'P@ss 123'
+    })
+    expect(
+      parseDatabaseCredential('redis-cli -h 10.0.1.20 -p 6380 --user ops -a secret --tls -n 3')
+    ).toMatchObject({
+      kind: 'Redis',
+      url: '10.0.1.20:6380/3',
+      username: 'ops',
+      password: 'secret',
+      connectionHint: { tls: true }
+    })
+    expect(
+      parseDatabaseCredential("PGPASSWORD='pg secret' psql -h pg.internal -p 5432 -U app -d orders")
+    ).toMatchObject({
+      kind: 'PostgreSQL',
+      url: 'pg.internal:5432/orders',
+      username: 'app',
+      password: 'pg secret'
+    })
+    expect(
+      parseDatabaseCredential('mongosh "mongodb://root:m%40ngo@mongo.internal:27017/admin"')
+    ).toMatchObject({
+      kind: 'MongoDB',
+      url: 'mongo.internal:27017/admin',
+      username: 'root',
+      password: 'm@ngo'
+    })
   })
 
   it('formats only validated addresses, never user info or a query', () => {

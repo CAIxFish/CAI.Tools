@@ -16,7 +16,13 @@ import { getInternalPluginPath } from '../internalPlugins'
 import { isDevelopmentRuntime } from '../runtimeMode'
 import { parseCredentialText, type CredentialDraft } from './parseCredentialText'
 import { passwordVaultService, type PasswordVaultService } from './service'
-import { PasswordVaultError } from './types'
+import {
+  PasswordVaultError,
+  type ConnectionCopyFormat,
+  type VaultCategory,
+  type VaultEnvironment,
+  type VaultServiceEngine
+} from './types'
 
 const PLUGIN_NAME = 'password-vault'
 const CANDIDATE_TTL_MS = 60_000
@@ -197,6 +203,21 @@ export function registerPasswordVaultIPC(
   }
 
   /**
+   * 候选草稿摘要（不含任何明文账号、密码或连接串）。
+   */
+  interface StagedCandidateSummary {
+    name: string
+    kind: string
+    url: string
+    suggestedCategory: VaultCategory
+    engine: VaultServiceEngine
+    environment: VaultEnvironment
+    hasUsername: boolean
+    hasPassword: boolean
+    warnings: string[]
+  }
+
+  /**
    * 将多条草稿暂存在主进程，仅向发起方返回候选摘要。
    * @param sender 发起粘贴的视图。
    * @param ownerId 初次发起读取时承载视图的窗口 ID。
@@ -210,7 +231,7 @@ export function registerPasswordVaultIPC(
   ): {
     success: true
     requestId: string
-    candidates: Pick<CredentialDraft, 'name' | 'kind' | 'url'>[]
+    candidates: StagedCandidateSummary[]
   } {
     const requestId = randomUUID()
     const expiresAt = Date.now() + CANDIDATE_TTL_MS
@@ -239,11 +260,21 @@ export function registerPasswordVaultIPC(
       }
     })
 
-    // 只发布显式允许显示的字段，未选择的凭据留在主进程。
+    // 只发布显式允许显示的非敏感元数据，未选择的凭据留在主进程。
     return {
       success: true,
       requestId,
-      candidates: drafts.map(({ name, kind, url }) => ({ name, kind, url }))
+      candidates: drafts.map((draft) => ({
+        name: draft.name,
+        kind: draft.kind,
+        url: draft.url,
+        suggestedCategory: draft.suggestedCategory ?? 'other',
+        engine: draft.connectionHint?.engine ?? 'other',
+        environment: draft.connectionHint?.environment ?? '',
+        hasUsername: Boolean(draft.username),
+        hasPassword: Boolean(draft.password),
+        warnings: draft.warnings
+      }))
     }
   }
 
@@ -461,6 +492,67 @@ export function registerPasswordVaultIPC(
               ? { success: true, draft: drafts[0] }
               : stagePaste(sender, owner.id, drafts)
           }
+          case 'parseText': {
+            const sender = event.sender
+            clearPendingPaste(sender)
+            const owner = requireVisibleOwner(sender)
+            if (!service.isUnlocked()) {
+              throw new PasswordVaultError('密码箱已锁定，请先解锁', 'VAULT_LOCKED')
+            }
+            const rawText = typeof input.text === 'string' ? input.text : ''
+            const { drafts, reason } = parseCredentialText(rawText)
+            if (!drafts.length) {
+              return { success: false, reason: reason || '未识别到可导入的连接或账号信息' }
+            }
+            return stagePaste(sender, owner.id, drafts)
+          }
+          case 'importClipboardCandidates': {
+            const sender = event.sender
+            const owner = requireVisibleOwner(sender)
+            if (!service.isUnlocked()) {
+              throw new PasswordVaultError('密码箱已锁定，请先解锁', 'VAULT_LOCKED')
+            }
+            const pending = pendingPastes.get(sender)
+            if (!pending || pending.requestId !== input.requestId) {
+              return { success: false, reason: CANDIDATE_EXPIRED }
+            }
+            clearPendingPaste(sender)
+            if (pending.ownerId !== owner.id || Date.now() >= pending.expiresAt) {
+              return { success: false, reason: CANDIDATE_EXPIRED }
+            }
+
+            const rawIndices = Array.isArray(input.indices)
+              ? input.indices
+              : pending.drafts.map((_d, i) => i)
+            const uniqueIndices = Array.from(
+              new Set(
+                rawIndices.filter(
+                  (idx): idx is number =>
+                    typeof idx === 'number' &&
+                    Number.isInteger(idx) &&
+                    idx >= 0 &&
+                    idx < pending.drafts.length
+                )
+              )
+            )
+            if (uniqueIndices.length === 0) {
+              return { success: false, reason: '请至少选择一条要导入的连接' }
+            }
+
+            const selectedPayloads = uniqueIndices.map((idx) => {
+              const draft = pending.drafts[idx]
+              return {
+                title: draft.name,
+                username: draft.username,
+                password: draft.password,
+                url: draft.url,
+                category: draft.suggestedCategory ?? 'other',
+                ...(draft.connectionHint ? { connection: draft.connectionHint } : {})
+              }
+            })
+            const imported = service.batchCreateItems(selectedPayloads)
+            return { success: true, items: imported, count: imported.length }
+          }
           case 'selectClipboardCandidate': {
             const sender = event.sender
             const owner = requireVisibleOwner(sender)
@@ -500,8 +592,28 @@ export function registerPasswordVaultIPC(
                   ? Q extends { category?: infer C }
                     ? C
                     : never
+                  : never,
+                environment: (typeof input.environment === 'string'
+                  ? input.environment
+                  : 'all') as Parameters<PasswordVaultService['listItems']>[0] extends infer Q
+                  ? Q extends { environment?: infer E }
+                    ? E
+                    : never
                   : never
               })
+            }
+          case 'getConnectionPreviews':
+            return {
+              success: true,
+              previews: service.getConnectionPreviews(String(input.id ?? ''))
+            }
+          case 'copyConnection':
+            return {
+              success: true,
+              ...service.copyConnection(
+                String(input.id ?? ''),
+                String(input.format ?? '') as ConnectionCopyFormat
+              )
             }
           case 'getSecret':
             return {
@@ -589,9 +701,9 @@ export function registerPasswordVaultIPC(
         if (error instanceof PasswordVaultError) {
           return { success: false, reason: error.message, code: error.code }
         }
-        // 解析库的异常可能包含输入片段，剪贴板路径只返回固定提示。
-        if (operation === 'parseClipboard') {
-          return { success: false, reason: '读取或识别剪贴板失败，请检查内容后重试' }
+        // 解析库的异常可能包含输入片段，剪贴板或文本解析路径只返回固定提示。
+        if (operation === 'parseClipboard' || operation === 'parseText') {
+          return { success: false, reason: '读取或识别连接配置失败，请检查内容后重试' }
         }
         console.error('[PasswordVault] 操作失败:', error instanceof Error ? error.message : error)
         return { success: false, reason: '密码箱操作失败，请重试' }
