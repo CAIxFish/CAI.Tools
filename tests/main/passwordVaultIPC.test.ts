@@ -488,4 +488,101 @@ describe('passwordVault IPC authorization and lifecycle', () => {
     expect(setContentProtection).toHaveBeenLastCalledWith(false)
     vi.unstubAllEnvs()
   })
+
+  it('parses text into masked candidates, batch imports once, and delegates connection preview/copy', async () => {
+    const batchCreateItems = vi.fn((items: unknown[]) =>
+      items.map((item, idx) => ({ id: `imp-${idx}`, ...(item as object) }))
+    )
+    const getConnectionPreviews = vi.fn(() => [
+      { format: 'dotnet', label: '.NET 连接串', code: 'Server=db;Pwd=••••••••;' }
+    ])
+    const copyConnection = vi.fn(() => ({
+      copied: true,
+      autoClearSeconds: 30,
+      formatLabel: 'Java YAML'
+    }))
+    const service = {
+      onLocked: vi.fn(() => () => {}),
+      onViewHidden: vi.fn(() => () => {}),
+      isUnlocked: vi.fn(() => true),
+      batchCreateItems,
+      getConnectionPreviews,
+      copyConnection,
+      cleanup: vi.fn()
+    } as unknown as PasswordVaultService
+
+    registerPasswordVaultIPC({ getPluginInfoByWebContents: mocks.pluginInfo }, service)
+    const handler = mocks.handlers.get('password-vault:invoke')!
+    mocks.pluginInfo.mockReturnValue({
+      isBundledInternal: true,
+      name: 'password-vault',
+      path: pluginPath
+    })
+    const vaultEvent = createAuthorizedEvent()
+    const otherEvent = createAuthorizedEvent(true, 99)
+    const owner = {
+      id: 1,
+      isVisible: () => true,
+      isMinimized: () => false,
+      isDestroyed: () => false,
+      contentView: { children: [{ webContents: vaultEvent.sender, getVisible: () => true }] }
+    }
+    mocks.getAllWindows.mockReturnValue([owner])
+
+    const parsed = await handler(vaultEvent, 'parseText', {
+      text: [
+        'spring:',
+        '  datasource:',
+        '    url: jdbc:mysql://db.internal:3306/orders',
+        '    username: app_user',
+        '    password: super-secret-password'
+      ].join('\n')
+    })
+    expect(parsed).toMatchObject({
+      success: true,
+      candidates: [
+        {
+          kind: 'MySQL',
+          url: 'db.internal:3306/orders',
+          hasUsername: true,
+          hasPassword: true
+        }
+      ]
+    })
+    expect(JSON.stringify(parsed)).not.toMatch(/app_user|super-secret-password/)
+
+    // 其他视图不得消费已暂存的导入候选。
+    expect(
+      await handler(otherEvent, 'importClipboardCandidates', { requestId: parsed.requestId })
+    ).toMatchObject({ success: false })
+
+    // 目标视图一次性消费并批量导入，不可重复消费。
+    const imported = await handler(vaultEvent, 'importClipboardCandidates', {
+      requestId: parsed.requestId,
+      indices: [0]
+    })
+    expect(imported).toMatchObject({ success: true, count: 1 })
+    expect(batchCreateItems).toHaveBeenCalledWith([
+      expect.objectContaining({
+        category: 'database',
+        username: 'app_user',
+        password: 'super-secret-password',
+        connection: expect.objectContaining({ engine: 'mysql', host: 'db.internal', port: '3306' })
+      })
+    ])
+    expect(
+      await handler(vaultEvent, 'importClipboardCandidates', { requestId: parsed.requestId })
+    ).toMatchObject({ success: false })
+
+    const previewsRes = await handler(vaultEvent, 'getConnectionPreviews', { id: 'imp-0' })
+    expect(previewsRes.success).toBe(true)
+    expect(getConnectionPreviews).toHaveBeenCalledWith('imp-0')
+
+    const copyRes = await handler(vaultEvent, 'copyConnection', {
+      id: 'imp-0',
+      format: 'java-yaml'
+    })
+    expect(copyRes).toMatchObject({ success: true, formatLabel: 'Java YAML' })
+    expect(copyConnection).toHaveBeenCalledWith('imp-0', 'java-yaml')
+  })
 })

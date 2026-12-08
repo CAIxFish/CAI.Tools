@@ -1,5 +1,13 @@
 import crypto from 'node:crypto'
 import {
+  buildConnectionPreviews,
+  CONNECTION_COPY_FORMAT_LABELS,
+  ENVIRONMENT_LABELS,
+  formatConnectionConfig,
+  formatConnectionDisplayUrl,
+  SERVICE_ENGINE_META
+} from './connectionFormat'
+import {
   createKeyCheck,
   decryptAesGcm,
   decryptAuditLog,
@@ -24,6 +32,8 @@ import {
 } from './store'
 import {
   PasswordVaultError,
+  type ConnectionCopyFormat,
+  type ConnectionSnippetPreview,
   type EncryptedBlob,
   type PasswordGeneratorOptions,
   type PersistedVaultConfig,
@@ -33,9 +43,12 @@ import {
   type ScryptParams,
   type VaultAuditEntry,
   type VaultCategory,
+  type VaultConnectionInfo,
+  type VaultEnvironment,
   type VaultItemPayload,
   type VaultItemSecret,
   type VaultItemSummary,
+  type VaultServiceEngine,
   type VaultSettings,
   type VaultStatus
 } from './types'
@@ -51,7 +64,34 @@ const MAX_AUDIT_LOG_ENTRIES = 200
 const MEM_ITEM_AAD_PREFIX = 'cai-password-vault:mem-item:v1:'
 const ALLOWED_AUTO_LOCK_MINUTES = new Set([0, 1, 5, 15, 30])
 const ALLOWED_CLIPBOARD_CLEAR_SECONDS = new Set([0, 15, 30, 60])
-const VALID_CATEGORIES = new Set<VaultCategory>(['login', 'api-key', 'card', 'note', 'other'])
+const VALID_CATEGORIES = new Set<VaultCategory>([
+  'database',
+  'middleware',
+  'login',
+  'api-key',
+  'card',
+  'note',
+  'other'
+])
+const VALID_ENVIRONMENTS = new Set<VaultEnvironment>([
+  '',
+  'prod',
+  'staging',
+  'test',
+  'dev',
+  'local'
+])
+const VALID_ENGINES = new Set<VaultServiceEngine>(
+  Object.keys(SERVICE_ENGINE_META) as VaultServiceEngine[]
+)
+const VALID_COPY_FORMATS = new Set<ConnectionCopyFormat>([
+  'dotnet',
+  'dotnet-json',
+  'java-yaml',
+  'jdbc-uri',
+  'cli'
+])
+const MAX_BATCH_IMPORT_ITEMS = 32
 const VALID_ITEM_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
 const RESET_CONFIRMATION_TEXT = '重置密码箱'
 
@@ -120,6 +160,7 @@ export interface UpsertVaultItemInput {
   notes?: string
   totpSecret?: string
   favorite?: boolean
+  connection?: Partial<VaultConnectionInfo>
 }
 
 /**
@@ -128,6 +169,7 @@ export interface UpsertVaultItemInput {
 export interface VaultListQuery {
   query?: string
   category?: 'all' | 'favorites' | VaultCategory
+  environment?: 'all' | VaultEnvironment
 }
 
 /**
@@ -506,7 +548,7 @@ export class PasswordVaultService {
 
   /**
    * 查询已解锁密码箱中的条目摘要列表（搜索不匹配密码原文）。
-   * @param query 关键词与分类筛选参数。
+   * @param query 关键词、分类与环境筛选参数。
    * @returns 排序后的摘要列表、各分类计数及总数。
    * @throws 当密码箱处于锁定状态时抛错。
    */
@@ -522,6 +564,8 @@ export class PasswordVaultService {
     const counts: Record<'all' | 'favorites' | VaultCategory, number> = {
       all: allItems.length,
       favorites: 0,
+      database: 0,
+      middleware: 0,
       login: 0,
       'api-key': 0,
       card: 0,
@@ -536,16 +580,35 @@ export class PasswordVaultService {
 
     const keyword = typeof query.query === 'string' ? query.query.trim().toLowerCase() : ''
     const category = query.category ?? 'all'
+    const environment = query.environment ?? 'all'
 
     const filtered = allItems
       .filter((item) => {
         if (category === 'favorites' && !item.favorite) return false
         if (category !== 'all' && category !== 'favorites' && item.category !== category)
           return false
+        if (environment !== 'all' && (item.connection?.environment ?? '') !== environment) {
+          return false
+        }
         if (!keyword) return true
 
         // 仅检索非敏感元数据，避免在搜索匹配过程中接触或探测明文密码、备注与密钥。
-        const haystack = [item.title, item.username, item.url, ...item.tags]
+        const conn = item.connection
+        const engineLabel = conn ? (SERVICE_ENGINE_META[conn.engine]?.label ?? '') : ''
+        const envLabel = conn?.environment ? (ENVIRONMENT_LABELS[conn.environment] ?? '') : ''
+        const haystack = [
+          item.title,
+          item.username,
+          item.url,
+          ...item.tags,
+          conn?.engine ?? '',
+          engineLabel,
+          conn?.host ?? '',
+          conn?.port ?? '',
+          conn?.database ?? '',
+          conn?.environment ?? '',
+          envLabel
+        ]
           .join('\n')
           .toLowerCase()
         return haystack.includes(keyword)
@@ -564,7 +627,20 @@ export class PasswordVaultService {
   }
 
   /**
-   * 按条目 ID 读取单个条目的敏感详情（密码、备注及实时 TOTP 验证码）。
+   * 获取指定条目的脱敏连接配置预览（不解密敏感字段，密码以占位符展示）。
+   * @param id 条目唯一标识。
+   * @returns 各格式连接配置预览列表。
+   * @throws 当密码箱已锁定、ID 非法或条目不存在时抛错。
+   */
+  public getConnectionPreviews(id: string): ConnectionSnippetPreview[] {
+    const cache = this.requireUnlockedCache()
+    const entry = this.requireItem(cache, id)
+    this.touchActivity()
+    return buildConnectionPreviews(entry, '', { maskSecret: true })
+  }
+
+  /**
+   * 按条目 ID 读取单个条目的敏感详情（密码、备注、实时 TOTP 验证码及完整连接配置）。
    * @param id 条目唯一标识。
    * @returns 敏感详情对象。
    * @throws 当密码箱已锁定、ID 非法或条目不存在时抛错。
@@ -577,12 +653,16 @@ export class PasswordVaultService {
 
     return this.withDecryptedItemSecrets(vaultKey, entry, (secrets) => {
       this.appendAuditEntry('secret_revealed', `查看条目明文：${entry.title}`)
+      const connectionSnippets = buildConnectionPreviews(entry, secrets.password, {
+        maskSecret: false
+      })
       return {
         id: entry.id,
         password: secrets.password,
         notes: secrets.notes,
         totpSecret: secrets.totpSecret,
-        totp: generateTotpCode(secrets.totpSecret, this.now())
+        totp: generateTotpCode(secrets.totpSecret, this.now()),
+        ...(connectionSnippets.length ? { connectionSnippets } : {})
       }
     })
   }
@@ -633,6 +713,55 @@ export class PasswordVaultService {
 
     this.touchActivity()
     return this.toItemSummary(entry)
+  }
+
+  /**
+   * 批量校验并原子加密导入多条凭据条目，任一环节失败时全量回滚。
+   * @param inputs 待导入的条目列表（最多 32 条）。
+   * @returns 已加密保存的条目摘要数组。
+   * @throws 当密码箱已锁定、列表为空或超限、任一条目字段非法或持久化失败时抛错。
+   */
+  public batchCreateItems(inputs: UpsertVaultItemInput[]): VaultItemSummary[] {
+    const vaultKey = this.requireUnlockedKey()
+    const cache = this.requireUnlockedCache()
+    if (!Array.isArray(inputs) || inputs.length === 0) {
+      throw new PasswordVaultError('请至少选择一条待导入的凭据')
+    }
+    if (inputs.length > MAX_BATCH_IMPORT_ITEMS) {
+      throw new PasswordVaultError(`单次最多批量导入 ${MAX_BATCH_IMPORT_ITEMS} 条凭据`)
+    }
+
+    const baseTime = this.now()
+    // 先全量校验与密封，确保全部合法后再整体写入缓存与存储。
+    const entries = inputs.map((input, index) => {
+      const payload = this.validateItemInput(input)
+      const timestamp = baseTime + index
+      return this.sealItemEntry(vaultKey, {
+        id: crypto.randomUUID(),
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        ...payload
+      })
+    })
+
+    const auditSnapshot = [...this.auditLog]
+    for (const entry of entries) {
+      cache.set(entry.id, entry)
+    }
+    this.appendAuditEntry('items_imported', `批量导入 ${entries.length} 条凭据`)
+
+    try {
+      this.persistItemsCache(vaultKey, cache)
+    } catch (error) {
+      for (const entry of entries) {
+        cache.delete(entry.id)
+      }
+      this.auditLog = auditSnapshot
+      throw error
+    }
+
+    this.touchActivity()
+    return entries.map((entry) => this.toItemSummary(entry))
   }
 
   /**
@@ -781,6 +910,40 @@ export class PasswordVaultService {
   }
 
   /**
+   * 生成指定格式（如 .NET 连接串、Java Spring YAML 等）的完整可用连接配置并安全写入剪贴板。
+   * @param id 条目唯一标识。
+   * @param format 目标连接配置格式。
+   * @returns 复制结果、自动清理延时及格式名称。
+   * @throws 当密码箱已锁定、格式不支持、条目无法生成连接或写入剪贴板失败时抛错。
+   */
+  public copyConnection(
+    id: string,
+    format: ConnectionCopyFormat
+  ): { copied: true; autoClearSeconds: number; formatLabel: string } {
+    if (!VALID_COPY_FORMATS.has(format)) {
+      throw new PasswordVaultError('不支持的连接配置格式')
+    }
+    const vaultKey = this.requireUnlockedKey()
+    const cache = this.requireUnlockedCache()
+    const entry = this.requireItem(cache, id)
+    const config = this.requireConfig()
+    const settings = this.normalizeSettings(config.settings)
+    this.touchActivity()
+
+    const formatted = this.withDecryptedItemSecrets(vaultKey, entry, (secrets) =>
+      formatConnectionConfig(entry, secrets.password, format, { maskSecret: false })
+    )
+    if (!formatted) {
+      throw new PasswordVaultError('当前条目尚未配置可用的连接信息')
+    }
+
+    const formatLabel = CONNECTION_COPY_FORMAT_LABELS[format]
+    this.appendAuditEntry('field_copied', `复制连接配置 (${formatLabel})：${entry.title}`)
+    const copied = this.writeCopiedText(formatted, true, settings.clipboardClearSeconds)
+    return { ...copied, formatLabel }
+  }
+
+  /**
    * 保护从详情或编辑表单中直接选中的文本。
    * @param value 用户选中的文本。
    * @returns 复制结果与自动清理延时。
@@ -920,7 +1083,8 @@ export class PasswordVaultService {
               tags: [...entry.tags],
               notes: secrets.notes,
               totpSecret: secrets.totpSecret,
-              favorite: entry.favorite
+              favorite: entry.favorite,
+              ...(entry.connection ? { connection: { ...entry.connection } } : {})
             }
             nextCache.set(
               entry.id,
@@ -1231,6 +1395,61 @@ export class PasswordVaultService {
   }
 
   /**
+   * 校验并归一化结构化连接元数据，移除控制字符并约束字段边界。
+   * @param raw 调用方传入的连接元数据。
+   * @returns 归一化后的连接信息；未传入时返回 undefined。
+   * @throws 当端口超出范围或连接字段格式非法时抛错。
+   */
+  private validateConnectionInput(
+    raw: Partial<VaultConnectionInfo> | undefined
+  ): VaultConnectionInfo | undefined {
+    if (raw === undefined) return undefined
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new PasswordVaultError('连接配置参数无效')
+    }
+
+    const hasControl = (str: string): boolean => {
+      for (const ch of str) {
+        const code = ch.charCodeAt(0)
+        if (code < 32 || code === 127) return true
+      }
+      return false
+    }
+
+    const engine: VaultServiceEngine =
+      typeof raw.engine === 'string' && VALID_ENGINES.has(raw.engine as VaultServiceEngine)
+        ? (raw.engine as VaultServiceEngine)
+        : 'other'
+    const host = typeof raw.host === 'string' ? raw.host.trim().slice(0, 512) : ''
+    const port = typeof raw.port === 'string' ? raw.port.trim() : ''
+    const database = typeof raw.database === 'string' ? raw.database.trim().slice(0, 256) : ''
+    const extraParams =
+      typeof raw.extraParams === 'string' ? raw.extraParams.trim().slice(0, 512) : ''
+
+    if (hasControl(host) || hasControl(database) || hasControl(extraParams)) {
+      throw new PasswordVaultError('连接参数包含无效控制字符')
+    }
+    if (port && (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535)) {
+      throw new PasswordVaultError('端口号必须在 1 到 65535 之间')
+    }
+    const environment: VaultEnvironment =
+      typeof raw.environment === 'string' &&
+      VALID_ENVIRONMENTS.has(raw.environment as VaultEnvironment)
+        ? (raw.environment as VaultEnvironment)
+        : ''
+
+    return {
+      engine,
+      host,
+      port,
+      database,
+      environment,
+      tls: raw.tls === true,
+      extraParams
+    }
+  }
+
+  /**
    * 校验并归一化新建/编辑密码条目输入。
    * @param input 调用方传入的条目字段。
    * @returns 规范化后的条目载荷。
@@ -1250,7 +1469,9 @@ export class PasswordVaultService {
       input.category && VALID_CATEGORIES.has(input.category) ? input.category : 'login'
     const username = typeof input.username === 'string' ? input.username.trim().slice(0, 320) : ''
     const password = typeof input.password === 'string' ? input.password.slice(0, 2048) : ''
-    const url = typeof input.url === 'string' ? input.url.trim().slice(0, 1024) : ''
+    const connection = this.validateConnectionInput(input.connection)
+    const rawUrl = typeof input.url === 'string' ? input.url.trim().slice(0, 1024) : ''
+    const url = rawUrl || (connection ? formatConnectionDisplayUrl(connection).slice(0, 1024) : '')
     const notes = typeof input.notes === 'string' ? input.notes.slice(0, 8192) : ''
     const totpSecret =
       typeof input.totpSecret === 'string' ? input.totpSecret.trim().slice(0, 256) : ''
@@ -1279,7 +1500,8 @@ export class PasswordVaultService {
       tags,
       notes,
       totpSecret,
-      favorite: input.favorite === true
+      favorite: input.favorite === true,
+      ...(connection ? { connection } : {})
     }
   }
 
@@ -1366,7 +1588,8 @@ export class PasswordVaultService {
           tags: [...entry.tags],
           notes: secrets.notes,
           totpSecret: secrets.totpSecret,
-          favorite: entry.favorite
+          favorite: entry.favorite,
+          ...(entry.connection ? { connection: { ...entry.connection } } : {})
         })
       }))
     )
@@ -1414,6 +1637,7 @@ export class PasswordVaultService {
         hasNotes: item.notes.length > 0,
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
+        ...(item.connection ? { connection: { ...item.connection } } : {}),
         encryptedSecrets: encryptAesGcm(vaultKey, secretJson, `${MEM_ITEM_AAD_PREFIX}${item.id}`)
       }
     } finally {
@@ -1468,7 +1692,8 @@ export class PasswordVaultService {
       hasTotp: item.hasTotp,
       hasNotes: item.hasNotes,
       createdAt: item.createdAt,
-      updatedAt: item.updatedAt
+      updatedAt: item.updatedAt,
+      ...(item.connection ? { connection: { ...item.connection } } : {})
     }
   }
 

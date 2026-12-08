@@ -1,7 +1,72 @@
 /**
  * 密码箱条目分类。
  */
-export type VaultCategory = 'login' | 'api-key' | 'card' | 'note' | 'other'
+export type VaultCategory =
+  | 'database'
+  | 'middleware'
+  | 'login'
+  | 'api-key'
+  | 'card'
+  | 'note'
+  | 'other'
+
+/**
+ * 密码条目所属环境标识。
+ */
+export type VaultEnvironment = 'prod' | 'staging' | 'test' | 'dev' | 'local' | ''
+
+/**
+ * 数据库与中间件服务引擎标识。
+ */
+export type VaultServiceEngine =
+  | 'postgresql'
+  | 'mysql'
+  | 'mariadb'
+  | 'sqlserver'
+  | 'oracle'
+  | 'mongodb'
+  | 'clickhouse'
+  | 'dm'
+  | 'kingbase'
+  | 'redis'
+  | 'rabbitmq'
+  | 'kafka'
+  | 'elasticsearch'
+  | 'nacos'
+  | 'minio'
+  | 'oss'
+  | 'rocketmq'
+  | 'zookeeper'
+  | 'harbor'
+  | 'ssh'
+  | 'other'
+
+/**
+ * 结构化连接元数据（仅存放定位与引擎属性，绝不存放密码明文）。
+ */
+export interface VaultConnectionInfo {
+  engine: VaultServiceEngine
+  host: string
+  port: string
+  database: string
+  environment: VaultEnvironment
+  tls: boolean
+  extraParams: string
+}
+
+/**
+ * 支持一键生成并复制的连接配置格式。
+ */
+export type ConnectionCopyFormat = 'dotnet' | 'dotnet-json' | 'java-yaml' | 'jdbc-uri' | 'cli'
+
+/**
+ * 单个连接配置格式的预览内容。
+ */
+export interface ConnectionSnippetPreview {
+  format: ConnectionCopyFormat
+  label: string
+  code: string
+}
 
 /**
  * AES-256-GCM 密文载荷。
@@ -107,6 +172,7 @@ export interface VaultItemPayload {
   notes: string
   totpSecret: string
   favorite: boolean
+  connection?: VaultConnectionInfo
 }
 
 /**
@@ -134,6 +200,7 @@ export interface VaultItemSummary {
   hasNotes: boolean
   createdAt: number
   updatedAt: number
+  connection?: VaultConnectionInfo
 }
 
 /**
@@ -154,6 +221,7 @@ export interface VaultItemSecret {
   notes: string
   totpSecret: string
   totp: TotpResult | null
+  connectionSnippets?: ConnectionSnippetPreview[]
 }
 
 /**

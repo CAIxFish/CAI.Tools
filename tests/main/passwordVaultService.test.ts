@@ -654,4 +654,137 @@ describe('PasswordVaultService', () => {
     expect(store.config?.lockout).toBeUndefined()
     serviceB.cleanup()
   })
+
+  it('supports database/middleware connections, masked previews, copyConnection, and atomic batchCreateItems', async () => {
+    const store = createMemoryStore()
+    let writtenText = ''
+    const clipboard = {
+      writeSensitiveText: vi.fn((text: string) => {
+        writtenText = text
+        return true
+      }),
+      clearTextIfSha256Matches: vi.fn(() => true)
+    }
+    const service = new PasswordVaultService({
+      store,
+      safeStorage: createSafeStorageSpy(),
+      windowsAuth: createWindowsAuthStub(),
+      clipboard,
+      scryptParams: FAST_TEST_SCRYPT
+    })
+
+    await service.initialize({
+      masterPassword: 'DbVaultMaster#2026',
+      confirmPassword: 'DbVaultMaster#2026'
+    })
+
+    // 1. 批量导入原子写入 + 失败回滚验证。
+    const putItemsSpy = vi.spyOn(store, 'putItems').mockReturnValueOnce(false)
+    expect(() =>
+      service.batchCreateItems([
+        {
+          title: 'Failed Batch Item',
+          category: 'database',
+          username: 'u1',
+          password: 'p1',
+          connection: {
+            engine: 'mysql',
+            host: '10.0.1.1',
+            port: '3306',
+            database: 'd1',
+            environment: 'prod',
+            tls: false,
+            extraParams: ''
+          }
+        }
+      ])
+    ).toThrow('保存密码条目失败')
+    expect(service.listItems().total).toBe(0)
+    putItemsSpy.mockRestore()
+
+    const imported = service.batchCreateItems([
+      {
+        title: '订单主库',
+        category: 'database',
+        username: 'order_rw',
+        password: 'DbSecret;2026',
+        connection: {
+          engine: 'mysql',
+          host: '10.0.1.10',
+          port: '3306',
+          database: 'orders',
+          environment: 'prod',
+          tls: true,
+          extraParams: ''
+        }
+      },
+      {
+        title: '会话缓存',
+        category: 'middleware',
+        username: '',
+        password: 'Redis#Secret',
+        connection: {
+          engine: 'redis',
+          host: '10.0.1.20',
+          port: '6379',
+          database: '2',
+          environment: 'test',
+          tls: true,
+          extraParams: ''
+        }
+      }
+    ])
+    expect(imported).toHaveLength(2)
+
+    // 2. 环境筛选与引擎/中文环境检索，绝不触碰密码原文。
+    expect(service.listItems({ environment: 'prod' }).items.map((i) => i.title)).toEqual([
+      '订单主库'
+    ])
+    expect(service.listItems({ query: '生产' }).items.map((i) => i.title)).toEqual(['订单主库'])
+    expect(service.listItems({ query: 'redis' }).items.map((i) => i.title)).toEqual(['会话缓存'])
+    expect(service.listItems({ query: 'DbSecret' }).items).toEqual([])
+
+    // 3. 脱敏预览绝不含真实密码，copyConnection 复制真实完整配置并写审计日志。
+    const dbItem = imported[0]
+    const previews = service.getConnectionPreviews(dbItem.id)
+    expect(previews.length).toBe(5)
+    expect(JSON.stringify(previews)).not.toContain('DbSecret;2026')
+    expect(previews.find((p) => p.format === 'java-yaml')?.code).toContain('••••••••')
+
+    const copiedYaml = service.copyConnection(dbItem.id, 'java-yaml')
+    expect(copiedYaml).toMatchObject({
+      copied: true,
+      autoClearSeconds: 30,
+      formatLabel: 'Java YAML'
+    })
+    expect(writtenText).toContain('jdbc:mysql://10.0.1.10:3306/orders')
+    expect(writtenText).toContain('DbSecret;2026')
+
+    const copiedDotnet = service.copyConnection(dbItem.id, 'dotnet')
+    expect(copiedDotnet.formatLabel).toBe('.NET 连接串')
+    expect(writtenText).toContain('Pwd="DbSecret;2026"')
+
+    const revealed = service.getItemSecret(dbItem.id)
+    expect(revealed.connectionSnippets?.find((s) => s.format === 'java-yaml')?.code).toContain(
+      'DbSecret;2026'
+    )
+
+    // 4. 更换主密码后重新解锁，connection 元数据完整保留。
+    await service.changeMasterPassword({
+      currentPassword: 'DbVaultMaster#2026',
+      newPassword: 'DbVaultMaster#2027',
+      confirmPassword: 'DbVaultMaster#2027'
+    })
+    await service.lock()
+    await service.unlockWithPassword('DbVaultMaster#2027')
+    expect(service.listItems({ category: 'database' }).items[0].connection).toMatchObject({
+      engine: 'mysql',
+      host: '10.0.1.10',
+      database: 'orders',
+      environment: 'prod',
+      tls: true
+    })
+
+    service.cleanup()
+  })
 })

@@ -364,6 +364,12 @@ export function decryptVaultItem(
   const plainBuf = decryptAesGcm(vaultKey, encrypted, `${ITEM_AAD_PREFIX}${id}`)
   try {
     const parsed = JSON.parse(plainBuf.toString('utf8')) as Partial<VaultItemPayload>
+    const rawConn =
+      parsed.connection &&
+      typeof parsed.connection === 'object' &&
+      !Array.isArray(parsed.connection)
+        ? parsed.connection
+        : undefined
     return {
       title: typeof parsed.title === 'string' ? parsed.title : '',
       username: typeof parsed.username === 'string' ? parsed.username : '',
@@ -375,7 +381,20 @@ export function decryptVaultItem(
         : [],
       notes: typeof parsed.notes === 'string' ? parsed.notes : '',
       totpSecret: typeof parsed.totpSecret === 'string' ? parsed.totpSecret : '',
-      favorite: parsed.favorite === true
+      favorite: parsed.favorite === true,
+      ...(rawConn
+        ? {
+            connection: {
+              engine: typeof rawConn.engine === 'string' ? rawConn.engine : 'other',
+              host: typeof rawConn.host === 'string' ? rawConn.host : '',
+              port: typeof rawConn.port === 'string' ? rawConn.port : '',
+              database: typeof rawConn.database === 'string' ? rawConn.database : '',
+              environment: typeof rawConn.environment === 'string' ? rawConn.environment : '',
+              tls: rawConn.tls === true,
+              extraParams: typeof rawConn.extraParams === 'string' ? rawConn.extraParams : ''
+            }
+          }
+        : {})
     }
   } catch {
     throw new PasswordVaultError('密码条目数据已损坏', 'CORRUPTED_ITEM')

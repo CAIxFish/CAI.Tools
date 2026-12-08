@@ -1,4 +1,6 @@
 import { isIP } from 'node:net'
+import { categoryForEngine, inferEnvironment, mapKindToEngine } from './connectionFormat'
+import type { VaultCategory, VaultConnectionInfo } from './types'
 
 export interface CredentialDraft {
   name: string
@@ -7,6 +9,8 @@ export interface CredentialDraft {
   username: string
   password: string
   warnings: string[]
+  suggestedCategory?: VaultCategory
+  connectionHint?: VaultConnectionInfo
 }
 
 type Properties = Map<string, string | null>
@@ -206,6 +210,52 @@ function parseQuery(query: string, warnings: string[], formEncoding = false): Pr
 }
 
 /**
+ * 从已校验的主机/端口/目标字段组装结构化连接提示，不包含任何原始查询参数或密码。
+ * @param kind 服务类型显示名。
+ * @param hosts 已校验的主机或主机列表。
+ * @param port 独立端口。
+ * @param target 库名、DB 编号或 Virtual Host。
+ * @param tls 是否启用 TLS/SSL。
+ * @param environment 环境提示。
+ * @returns 结构化连接信息。
+ */
+function buildConnectionHint(
+  kind: string,
+  hosts: string,
+  port: string,
+  target: string,
+  tls = false,
+  environment: VaultConnectionInfo['environment'] = ''
+): VaultConnectionInfo {
+  const engine = mapKindToEngine(kind)
+  let cleanHost = hosts.trim()
+  let cleanPort = parsePort(port)
+
+  // 单节点且包含内联端口时拆分为独立的 host 和 port，便于表单回填与多格式生成。
+  if (cleanHost && !cleanHost.includes(',') && !cleanHost.startsWith('/')) {
+    const ipv6 = /^(\[[\da-fA-F:.]+\]):(\d+)$/.exec(cleanHost)
+    const ipv4OrDomain = /^([^:]+):(\d+)$/.exec(cleanHost)
+    if (ipv6) {
+      cleanHost = ipv6[1]
+      if (!cleanPort) cleanPort = parsePort(ipv6[2])
+    } else if (ipv4OrDomain) {
+      cleanHost = ipv4OrDomain[1]
+      if (!cleanPort) cleanPort = parsePort(ipv4OrDomain[2])
+    }
+  }
+
+  return {
+    engine,
+    host: cleanHost,
+    port: cleanPort,
+    database: target,
+    environment,
+    tls,
+    extraParams: ''
+  }
+}
+
+/**
  * 规范化草稿，只返回能够映射到单行表单的内容。
  * @param kind 识别出的服务名。
  * @param url 安全定位地址。
@@ -213,6 +263,7 @@ function parseQuery(query: string, warnings: string[], formEncoding = false): Pr
  * @param password 已解析密码。
  * @param target 安全目标名称。
  * @param warnings 当前草稿提示。
+ * @param meta 可选结构化连接线索（主机、端口、TLS）。
  * @returns 待用户核对的字段。
  */
 function draft(
@@ -221,7 +272,8 @@ function draft(
   username: string,
   password: string,
   target: string,
-  warnings: string[]
+  warnings: string[],
+  meta?: { hosts?: string; port?: string; tls?: boolean }
 ): CredentialDraft {
   const label = safeTarget(target) || url
   const name = label ? `${kind} · ${label}` : kind
@@ -233,7 +285,29 @@ function draft(
     warnings.push(MALFORMED)
     password = ''
   }
-  return { name, kind, url, username, password, warnings: [...new Set(warnings)] }
+  const engine = mapKindToEngine(kind)
+  const suggestedCategory = categoryForEngine(engine)
+  const connectionHint =
+    engine !== 'other'
+      ? buildConnectionHint(
+          kind,
+          meta?.hosts ?? url.split('/')[0] ?? '',
+          meta?.port ?? '',
+          target,
+          Boolean(meta?.tls),
+          inferEnvironment(name)
+        )
+      : undefined
+  return {
+    name,
+    kind,
+    url,
+    username,
+    password,
+    warnings: [...new Set(warnings)],
+    suggestedCategory,
+    ...(connectionHint ? { connectionHint } : {})
+  }
 }
 
 /**
@@ -260,7 +334,7 @@ function resolveUriField(
 }
 
 /**
- * 识别数据库 URI 的协议族和驱动包装。
+ * 识别数据库与中间件 URI 的协议族和驱动包装。
  * @param scheme URI 的协议名称。
  * @returns 应展示的服务类型，未支持时为空字符串。
  */
@@ -285,8 +359,18 @@ function uriKind(scheme: string): string {
     case 'redis':
     case 'rediss':
       return 'Redis'
+    case 'amqp':
+    case 'amqps':
+      return 'RabbitMQ'
     case 'oracle':
       return 'Oracle'
+    case 'dm':
+      return '达梦 DM'
+    case 'kingbase':
+    case 'kingbase8':
+      return '人大金仓'
+    case 'clickhouse':
+      return 'ClickHouse'
     default:
       return ''
   }
@@ -377,13 +461,24 @@ function parseDatabaseUri(scheme: string, input: string): CredentialDraft | null
   if (kind === 'SQL Server' && properties.has('odbc_connect')) {
     warnings.push('检测到嵌套 ODBC 参数，请核对未填字段。')
   }
+  const tls =
+    scheme === 'rediss' ||
+    scheme === 'amqps' ||
+    properties.get('sslmode') === 'require' ||
+    properties.get('ssl') === 'true' ||
+    properties.get('tls') === 'true' ||
+    properties.get('encrypt') === 'true' ||
+    properties.get('usessl') === 'true'
+  // RabbitMQ 的默认虚拟主机 "/" 保留在结构化连接信息中，地址展示不重复校验 "/" 字符。
+  const addressTarget = kind === 'RabbitMQ' && target === '/' ? '' : target
   return draft(
     kind,
-    formatCheckedAddress(hosts, port, target, warnings),
+    formatCheckedAddress(hosts, port, addressTarget, warnings),
     username,
     secret,
     target,
-    warnings
+    warnings,
+    { hosts, port, tls }
   )
 }
 
@@ -556,7 +651,11 @@ function sqlServerDraft(
     ? ''
     : readProperty(properties, ['user', 'userid', 'user id', 'uid', 'username'], warnings)
   const password = integrated ? '' : readProperty(properties, ['password', 'pwd'], warnings)
-  return draft('SQL Server', url, username, password, target || dsn, warnings)
+  return draft('SQL Server', url, username, password, target || dsn, warnings, {
+    hosts: host,
+    port,
+    tls: /^(?:true|yes)$/i.test(readProperty(properties, ['encrypt'], []))
+  })
 }
 
 /**
@@ -640,7 +739,11 @@ function parseKeyValueDatabase(text: string): CredentialDraft | null {
     : safeTarget(alias)
       ? `DSN ${alias}`
       : ''
-  return draft(kind, address, username, password, target || alias, warnings)
+  return draft(kind, address, username, password, target || alias, warnings, {
+    hosts,
+    port: ports,
+    tls: properties.has('ssl mode') || properties.get('sslmode') === 'require'
+  })
 }
 
 /**
@@ -741,6 +844,252 @@ function parseOracle(input: string): CredentialDraft {
 }
 
 /**
+ * 解析 .NET StackExchange.Redis 逗号分隔连接串（例如 host:6379,password=...,defaultDatabase=0,ssl=true）。
+ * @param text 单行候选文本。
+ * @returns Redis 草稿，格式不匹配时返回 null。
+ */
+function parseStackExchangeRedis(text: string): CredentialDraft | null {
+  if (/[\r\n;]/.test(text) || !text.includes(',')) return null
+  const segments = text.split(',')
+  const endpoints: string[] = []
+  const options: Properties = new Map()
+  const warnings: string[] = []
+  let inOptions = false
+
+  for (const rawSeg of segments) {
+    const seg = rawSeg.trim()
+    if (!seg) continue
+    const eqIdx = seg.indexOf('=')
+    if (eqIdx > 0 && !inOptions && /^[a-z][a-z\d_]*$/i.test(seg.slice(0, eqIdx).trim())) {
+      inOptions = true
+    } else if (eqIdx > 0 && !inOptions) {
+      return null
+    }
+
+    if (!inOptions) {
+      if (!parseNode(seg)) return null
+      endpoints.push(seg)
+    } else {
+      if (eqIdx <= 0) return null
+      const key = seg.slice(0, eqIdx).trim().toLowerCase()
+      const val = seg.slice(eqIdx + 1)
+      recordProperty(options, key, val)
+    }
+  }
+
+  // 必须至少包含一个节点及显式 Redis 特征选项，避免误识别普通逗号列表。
+  const redisKeys = [
+    'password',
+    'defaultdatabase',
+    'abortconnect',
+    'ssl',
+    'user',
+    'connecttimeout',
+    'synctimeout',
+    'channelprefix'
+  ]
+  if (!endpoints.length || !redisKeys.some((key) => options.has(key))) return null
+
+  const hosts = endpoints.join(',')
+  const username = readProperty(options, ['user'], warnings)
+  const password = readProperty(options, ['password'], warnings)
+  const rawDb = readProperty(options, ['defaultdatabase'], warnings)
+  const target = rawDb && /^\d+$/.test(rawDb) ? rawDb : ''
+  if (rawDb && !target) warnings.push(MALFORMED)
+  const tls = /^(?:true|1)$/i.test(readProperty(options, ['ssl'], []))
+  if (tls) warnings.push('识别到 Redis TLS 连接。')
+
+  return draft(
+    'Redis',
+    formatCheckedAddress(hosts, '', target, warnings),
+    username,
+    password,
+    target,
+    warnings,
+    { hosts, port: '', tls }
+  )
+}
+
+/**
+ * 拆分单行数据库 CLI 命令中的字面参数，不展开环境变量或处理管道组合。
+ * @param line 命令行文本。
+ * @returns 字面参数数组，包含不安全 shell 元字符或未闭合引号时返回 null。
+ */
+function tokenizeCliArgs(line: string): string[] | null {
+  const tokens: string[] = []
+  let current = ''
+  let quote = ''
+  let active = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (quote) {
+      if (quote === "'" && ch === "'" && line.slice(i, i + 4) === "'\\''") {
+        current += "'"
+        i += 3
+      } else if (ch === quote) {
+        quote = ''
+      } else {
+        current += ch
+      }
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      active = true
+      continue
+    }
+    if (/\s/.test(ch)) {
+      if (active) tokens.push(current)
+      current = ''
+      active = false
+      continue
+    }
+    if (/[;|&<>`\\]/.test(ch)) return null
+    current += ch
+    active = true
+  }
+  if (quote) return null
+  if (active) tokens.push(current)
+  return tokens
+}
+
+/**
+ * 解析常见数据库和中间件 CLI 连接命令（mysql / redis-cli / psql / mongosh）。
+ * @param text 单行命令行文本。
+ * @returns 已识别的连接草稿；非支持的 CLI 命令时返回 null。
+ */
+function parseDatabaseCli(text: string): CredentialDraft | null {
+  if (/[\r\n]/.test(text)) return null
+  const tokens = tokenizeCliArgs(text.trim())
+  if (!tokens || tokens.length < 2) return null
+
+  let envPassword = ''
+  let idx = 0
+  while (idx < tokens.length && /^[A-Z_][A-Z0-9_]*=/.test(tokens[idx])) {
+    const eq = tokens[idx].indexOf('=')
+    if (tokens[idx].slice(0, eq) === 'PGPASSWORD') {
+      envPassword = tokens[idx].slice(eq + 1)
+    }
+    idx++
+  }
+
+  const cmd = tokens[idx]?.toLowerCase()
+  if (!cmd) return null
+  const args = tokens.slice(idx + 1)
+  if (!args.length) return null
+
+  if (cmd === 'mongosh' || cmd === 'mongo') {
+    const uriArg = args.find((arg) => /^mongodb(?:\+srv)?:\/\//i.test(arg))
+    return uriArg ? parseDatabaseCredential(uriArg) : null
+  }
+
+  if (cmd === 'psql') {
+    const uriArg = args.find((arg) => /^postgres(?:ql)?:\/\//i.test(arg))
+    if (uriArg) return parseDatabaseCredential(uriArg)
+    let host = ''
+    let port = ''
+    let username = ''
+    let target = ''
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i]
+      if (a === '-h' || a === '--host') host = args[++i] ?? host
+      else if (a.startsWith('--host=')) host = a.slice(7)
+      else if (a === '-p' || a === '--port') port = args[++i] ?? port
+      else if (a.startsWith('--port=')) port = a.slice(7)
+      else if (a === '-U' || a === '--username') username = args[++i] ?? username
+      else if (a.startsWith('--username=')) username = a.slice(11)
+      else if (a === '-d' || a === '--dbname') target = args[++i] ?? target
+      else if (a.startsWith('--dbname=')) target = a.slice(9)
+      else if (!a.startsWith('-') && !target) target = a
+    }
+    if (!host && !username && !target) return null
+    const warnings: string[] = []
+    return draft(
+      'PostgreSQL',
+      formatCheckedAddress(host || 'localhost', port, target, warnings),
+      username,
+      envPassword,
+      target,
+      warnings,
+      { hosts: host || 'localhost', port }
+    )
+  }
+
+  if (cmd === 'mysql' || cmd === 'mariadb') {
+    const kind = cmd === 'mariadb' ? 'MariaDB' : 'MySQL'
+    let host = ''
+    let port = ''
+    let username = ''
+    let password = ''
+    let target = ''
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i]
+      if (a === '-h' || a === '--host') host = args[++i] ?? host
+      else if (a.startsWith('-h') && a.length > 2) host = a.slice(2)
+      else if (a.startsWith('--host=')) host = a.slice(7)
+      else if (a === '-P' || a === '--port') port = args[++i] ?? port
+      else if (a.startsWith('-P') && a.length > 2) port = a.slice(2)
+      else if (a.startsWith('--port=')) port = a.slice(7)
+      else if (a === '-u' || a === '--user') username = args[++i] ?? username
+      else if (a.startsWith('-u') && a.length > 2) username = a.slice(2)
+      else if (a.startsWith('--user=')) username = a.slice(7)
+      else if (a.startsWith('-p') && a.length > 2) password = a.slice(2)
+      else if (a.startsWith('--password=')) password = a.slice(11)
+      else if (a === '-D' || a === '--database') target = args[++i] ?? target
+      else if (a.startsWith('--database=')) target = a.slice(11)
+      else if (!a.startsWith('-') && !target) target = a
+    }
+    if (!host && !username && !target) return null
+    const warnings: string[] = []
+    return draft(
+      kind,
+      formatCheckedAddress(host || 'localhost', port, target, warnings),
+      username,
+      password,
+      target,
+      warnings,
+      { hosts: host || 'localhost', port }
+    )
+  }
+
+  if (cmd === 'redis-cli') {
+    const uriIdx = args.findIndex((arg) => arg === '-u')
+    if (uriIdx >= 0 && args[uriIdx + 1]) {
+      return parseDatabaseCredential(args[uriIdx + 1])
+    }
+    let host = ''
+    let port = ''
+    let username = ''
+    let password = ''
+    let target = ''
+    let tls = false
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i]
+      if (a === '-h') host = args[++i] ?? host
+      else if (a === '-p') port = args[++i] ?? port
+      else if (a === '-a' || a === '--pass') password = args[++i] ?? password
+      else if (a === '--user') username = args[++i] ?? username
+      else if (a === '-n') target = args[++i] ?? target
+      else if (a === '--tls') tls = true
+    }
+    if (!host && !password && !target) return null
+    const warnings: string[] = []
+    if (tls) warnings.push('识别到 Redis TLS 连接。')
+    return draft(
+      'Redis',
+      formatCheckedAddress(host || 'localhost', port, target, warnings),
+      username,
+      password,
+      target,
+      warnings,
+      { hosts: host || 'localhost', port, tls }
+    )
+  }
+
+  return null
+}
+
+/**
  * 解析独立数据库连接值，不读取文件、不连接服务、不返回原始连接串。
  * @param text 已从剪贴板提取的一条数据库连接值。
  * @returns 已识别字段、定位地址与提示；格式不属于数据库时为 null。
@@ -765,5 +1114,10 @@ export function parseDatabaseCredential(text: string): CredentialDraft | null {
   if (shortPgJdbc)
     return parseDatabaseUri('jdbc:postgresql', `/${shortPgJdbc[1]}?${shortPgJdbc[2] ?? ''}`)
 
-  return parseGoMysql(value) ?? parseKeyValueDatabase(raw)
+  return (
+    parseGoMysql(value) ??
+    parseStackExchangeRedis(value) ??
+    parseDatabaseCli(value) ??
+    parseKeyValueDatabase(raw)
+  )
 }

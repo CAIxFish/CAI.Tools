@@ -1,5 +1,12 @@
 import { parseAllDocuments } from 'yaml'
 import {
+  categoryForEngine,
+  inferEnvironment,
+  mapKindToEngine,
+  parseUrlToConnectionParts,
+  SERVICE_ENGINE_META
+} from './connectionFormat'
+import {
   formatCredentialAddress,
   parseDatabaseCredential,
   type CredentialDraft
@@ -7,7 +14,7 @@ import {
 
 export type { CredentialDraft } from './parseDatabaseCredential'
 
-type Field = 'address' | 'host' | 'port' | 'target' | 'username' | 'password' | 'token'
+type Field = 'address' | 'host' | 'port' | 'target' | 'username' | 'password' | 'token' | 'env'
 type Fields = Map<Field, Set<string>>
 type RecordValue = Record<string, unknown>
 
@@ -18,6 +25,7 @@ interface CredentialGroup {
   warnings?: string[]
   context?: string
   configuration?: boolean
+  tls?: boolean
 }
 
 interface ParsedGroups {
@@ -38,11 +46,17 @@ const CONFIG_VARIABLE = /\$\{[\w.-]+\}/
 const COMMON_KEYS = new Map<string, Field>([
   ['url', 'address'],
   ['uri', 'address'],
+  ['uris', 'address'],
   ['address', 'address'],
+  ['addresses', 'address'],
   ['endpoint', 'address'],
   ['connectionstring', 'address'],
   ['jdbcurl', 'address'],
   ['registry', 'address'],
+  ['bootstrapservers', 'address'],
+  ['serveraddr', 'address'],
+  ['nameserver', 'address'],
+  ['connectstring', 'address'],
   ['host', 'host'],
   ['hostname', 'host'],
   ['ip', 'host'],
@@ -51,22 +65,36 @@ const COMMON_KEYS = new Map<string, Field>([
   ['database', 'target'],
   ['dbname', 'target'],
   ['db', 'target'],
+  ['defaultdatabase', 'target'],
+  ['vhost', 'target'],
+  ['virtualhost', 'target'],
+  ['namespace', 'target'],
+  ['servicename', 'target'],
   ['bucket', 'target'],
+  ['bucketname', 'target'],
   ['username', 'username'],
   ['user', 'username'],
   ['uid', 'username'],
+  ['accesskey', 'username'],
+  ['accesskeyid', 'username'],
+  ['ak', 'username'],
   ['password', 'password'],
   ['pwd', 'password'],
   ['pass', 'password'],
-  ['accesskeyid', 'username'],
-  ['ak', 'username'],
+  ['secretkey', 'password'],
   ['accesskeysecret', 'password'],
   ['secretaccesskey', 'password'],
   ['sk', 'password'],
   ['secret', 'password'],
   ['securitytoken', 'token'],
   ['ststoken', 'token'],
+  ['env', 'env'],
+  ['environment', 'env'],
+  ['环境', 'env'],
   ['地址', 'address'],
+  ['连接地址', 'address'],
+  ['内网地址', 'address'],
+  ['外网地址', 'address'],
   ['网址', 'address'],
   ['链接', 'address'],
   ['连接串', 'address'],
@@ -76,7 +104,12 @@ const COMMON_KEYS = new Map<string, Field>([
   ['主机名', 'host'],
   ['端口', 'port'],
   ['数据库', 'target'],
+  ['数据库名', 'target'],
   ['库名', 'target'],
+  ['虚拟主机', 'target'],
+  ['命名空间', 'target'],
+  ['服务名', 'target'],
+  ['实例', 'target'],
   ['桶', 'target'],
   ['存储桶', 'target'],
   ['账号', 'username'],
@@ -135,7 +168,7 @@ function configRecord(value: unknown): RecordValue | null {
 }
 
 /**
- * 从结构化配置节点读取支持的标量字段。
+ * 从结构化配置节点读取支持的标量与字符串列表字段。
  * @param node 单个配置节点。
  * @returns 候选字段集合。
  */
@@ -143,36 +176,93 @@ function recordFields(node: RecordValue): Fields {
   const fields: Fields = new Map()
   for (const [key, value] of Object.entries(node)) {
     const field = COMMON_KEYS.get(fieldKey(key))
-    if (field && (typeof value === 'string' || (field === 'port' && typeof value === 'number'))) {
+    if (!field) continue
+    if (typeof value === 'string') {
+      addField(fields, field, value)
+    } else if (typeof value === 'number' && (field === 'port' || field === 'target')) {
       addField(fields, field, String(value))
+    } else if (
+      field === 'address' &&
+      Array.isArray(value) &&
+      value.length > 0 &&
+      value.every((entry) => typeof entry === 'string')
+    ) {
+      addField(fields, field, value.join(','))
     }
   }
   return fields
 }
 
 /**
- * 从 JSON 对象读取 .NET、Harbor 与 OSS 的独立候选。
+ * 检查结构化配置节点是否显式启用了 SSL/TLS。
+ * @param node 配置对象节点。
+ * @returns 显式启用 TLS 时返回 true。
+ */
+function hasTlsFlag(node: RecordValue): boolean {
+  const ssl = configRecord(node.ssl)
+  if (ssl?.enabled === true) return true
+  return node.useSSL === true || node.UseSSL === true || node.withSSL === true || node.tls === true
+}
+
+const JSON_MIDDLEWARE_SECTIONS: Record<string, string> = {
+  redis: 'Redis',
+  rabbitmq: 'RabbitMQ',
+  amqp: 'RabbitMQ',
+  mongodb: 'MongoDB',
+  mongo: 'MongoDB',
+  kafka: 'Kafka',
+  elasticsearch: 'Elasticsearch',
+  es: 'Elasticsearch',
+  minio: 'MinIO',
+  nacos: 'Nacos',
+  aliyunoss: '阿里云 OSS',
+  oss: '阿里云 OSS',
+  rocketmq: 'RocketMQ',
+  zookeeper: 'ZooKeeper',
+  database: '数据库连接'
+}
+
+/**
+ * 从 JSON 对象读取 .NET、中间件、Harbor 与 OSS 的独立候选。
  * @param node JSON 顶层对象。
  * @returns 候选分组。
  */
 function jsonGroups(node: RecordValue): CredentialGroup[] {
+  const results: CredentialGroup[] = []
+
   const connections = Object.entries(node).find(([key]) => /^connectionstrings$/i.test(key))?.[1]
   const connectionMap = configRecord(connections)
   if (connectionMap) {
-    return Object.entries(connectionMap).flatMap(([label, connection]) => {
-      if (typeof connection !== 'string') return []
+    for (const [label, connection] of Object.entries(connectionMap)) {
+      if (typeof connection !== 'string') continue
       const fields: Fields = new Map()
       addField(fields, 'address', connection)
-      return [
-        {
-          kind: '数据库连接',
-          fields,
-          context: /^[\w.-]{1,40}$/.test(label) ? label : '',
-          configuration: true
-        }
-      ]
-    })
+      results.push({
+        kind: '数据库连接',
+        fields,
+        context: /^[\w.-]{1,40}$/.test(label) ? label : '',
+        configuration: true
+      })
+    }
   }
+
+  // 识别 .NET appsettings.json 中常见的强类型中间件配置节（Redis / RabbitMQ / MinIO / Kafka 等）。
+  for (const [key, value] of Object.entries(node)) {
+    const kind = JSON_MIDDLEWARE_SECTIONS[fieldKey(key)]
+    const section = configRecord(value)
+    if (!kind || !section) continue
+    const sectionFields = recordFields(section)
+    if (sectionFields.size > 0) {
+      results.push({
+        kind,
+        fields: sectionFields,
+        configuration: true,
+        tls: hasTlsFlag(section)
+      })
+    }
+  }
+
+  if (results.length > 0) return results
 
   const fields = recordFields(node)
   const keys = Object.keys(node).map(fieldKey)
@@ -195,7 +285,228 @@ function jsonGroups(node: RecordValue): CredentialGroup[] {
 }
 
 /**
- * 从 JSON 或 Spring YAML 文档读取独立的候选，限制 YAML 别名展开。
+ * 判断文本是否符合结构化 YAML 配置文件特征（避免将普通中文键值对误按 YAML 处理）。
+ * @param text 原始输入文本。
+ * @returns 具备 YAML 区块特征时返回 true。
+ */
+function isYamlCandidate(text: string): boolean {
+  return /(?:^|\n)[ \t]*(?:spring|redis|rabbitmq|minio|aliyun|oss|nacos|kafka|elasticsearch|rocketmq|zookeeper|mysql|postgresql|postgres|mongodb|sqlserver|oracle|datasource)\s*:[ \t]*(?:#[^\r\n]*)?\r?\n/i.test(
+    text
+  )
+}
+
+/**
+ * 从 Spring Kafka 的 sasl.jaas.config 字面配置中提取账号密码。
+ * @param jaas JAAS 配置文本。
+ * @param fields 目标字段集合。
+ * @returns 无返回值。
+ */
+function extractKafkaJaas(jaas: string, fields: Fields): void {
+  const user = /username\s*=\s*"([^"]*)"|username\s*=\s*'([^']*)'/i.exec(jaas)
+  const pass = /password\s*=\s*"([^"]*)"|password\s*=\s*'([^']*)'/i.exec(jaas)
+  const usernameVal = user?.[1] ?? user?.[2]
+  const passwordVal = pass?.[1] ?? pass?.[2]
+  if (usernameVal !== undefined) addField(fields, 'username', usernameVal)
+  if (passwordVal !== undefined) addField(fields, 'password', passwordVal)
+}
+
+/**
+ * 从单个 YAML 文档提取 Spring Boot 数据源及常见中间件配置组。
+ * @param node YAML 文档根节点。
+ * @returns 隔离后的候选分组列表。
+ */
+function extractYamlDocumentGroups(node: RecordValue): CredentialGroup[] {
+  const groups: CredentialGroup[] = []
+  const spring = configRecord(node.spring)
+  const activation = configRecord(configRecord(spring?.config)?.activate)
+  const profileRaw = activation?.['on-profile'] ?? configRecord(spring?.profiles)?.active
+  const profile =
+    typeof profileRaw === 'string' && /^[\w.-]{1,40}$/.test(profileRaw) ? profileRaw : ''
+
+  if (spring) {
+    const source = configRecord(spring.datasource)
+    if (source) {
+      const dynamic = configRecord(configRecord(source.dynamic)?.datasource)
+      if (dynamic) {
+        for (const [dsName, dsNode] of Object.entries(dynamic)) {
+          const rec = configRecord(dsNode)
+          if (!rec) continue
+          const dsFields = recordFields(rec)
+          if (dsFields.size === 0) continue
+          const ctx = [profile, /^[\w.-]{1,40}$/.test(dsName) ? dsName : '']
+            .filter(Boolean)
+            .join(' · ')
+          groups.push({
+            kind: '数据库连接',
+            fields: dsFields,
+            configuration: true,
+            context: ctx,
+            tls: hasTlsFlag(rec)
+          })
+        }
+      } else {
+        const directFields = recordFields(source)
+        if (directFields.size > 0) {
+          groups.push({
+            kind: '数据库连接',
+            fields: directFields,
+            configuration: true,
+            context: profile,
+            tls: hasTlsFlag(source)
+          })
+        } else {
+          // 兼容 spring.datasource.master / slave 等多数据源子对象。
+          for (const [dsName, dsNode] of Object.entries(source)) {
+            const rec = configRecord(dsNode)
+            if (!rec) continue
+            const dsFields = recordFields(rec)
+            if (dsFields.size === 0) continue
+            const ctx = [profile, /^[\w.-]{1,40}$/.test(dsName) ? dsName : '']
+              .filter(Boolean)
+              .join(' · ')
+            groups.push({
+              kind: '数据库连接',
+              fields: dsFields,
+              configuration: true,
+              context: ctx,
+              tls: hasTlsFlag(rec)
+            })
+          }
+        }
+      }
+    }
+
+    const redisNode = configRecord(configRecord(spring.data)?.redis) ?? configRecord(spring.redis)
+    if (redisNode) {
+      const fields = recordFields(redisNode)
+      if (fields.size > 0) {
+        groups.push({
+          kind: 'Redis',
+          fields,
+          configuration: true,
+          context: profile,
+          tls: hasTlsFlag(redisNode)
+        })
+      }
+    }
+
+    const rabbitNode = configRecord(spring.rabbitmq)
+    if (rabbitNode) {
+      const fields = recordFields(rabbitNode)
+      if (fields.size > 0) {
+        groups.push({
+          kind: 'RabbitMQ',
+          fields,
+          configuration: true,
+          context: profile,
+          tls: hasTlsFlag(rabbitNode)
+        })
+      }
+    }
+
+    const mongoNode = configRecord(configRecord(spring.data)?.mongodb)
+    if (mongoNode) {
+      const fields = recordFields(mongoNode)
+      if (fields.size > 0) {
+        groups.push({
+          kind: 'MongoDB',
+          fields,
+          configuration: true,
+          context: profile,
+          tls: hasTlsFlag(mongoNode)
+        })
+      }
+    }
+
+    const esNode = configRecord(spring.elasticsearch)
+    if (esNode) {
+      const fields = recordFields(esNode)
+      if (fields.size > 0) {
+        groups.push({
+          kind: 'Elasticsearch',
+          fields,
+          configuration: true,
+          context: profile,
+          tls: hasTlsFlag(esNode)
+        })
+      }
+    }
+
+    const kafkaNode = configRecord(spring.kafka)
+    if (kafkaNode) {
+      const fields = recordFields(kafkaNode)
+      const props = configRecord(kafkaNode.properties)
+      const jaas = props?.['sasl.jaas.config']
+      if (typeof jaas === 'string') extractKafkaJaas(jaas, fields)
+      const protocol = props?.['security.protocol']
+      const tls = typeof protocol === 'string' && /ssl/i.test(protocol)
+      if (fields.size > 0) {
+        groups.push({ kind: 'Kafka', fields, configuration: true, context: profile, tls })
+      }
+    }
+
+    const nacosNode = configRecord(configRecord(spring.cloud)?.nacos)
+    if (nacosNode) {
+      const fields = recordFields(nacosNode)
+      for (const subKey of ['config', 'discovery']) {
+        const sub = configRecord(nacosNode[subKey])
+        if (!sub) continue
+        for (const [k, vals] of recordFields(sub)) {
+          for (const v of vals) addField(fields, k, v)
+        }
+      }
+      if (fields.size > 0) {
+        groups.push({ kind: 'Nacos', fields, configuration: true, context: profile })
+      }
+    }
+  }
+
+  // 支持独立顶层数据库或中间件 YAML 片段（如单独复制的 minio / nacos / redis / mysql 配置块）。
+  const topLevelKinds: Array<[string, string]> = [
+    ['redis', 'Redis'],
+    ['rabbitmq', 'RabbitMQ'],
+    ['minio', 'MinIO'],
+    ['nacos', 'Nacos'],
+    ['kafka', 'Kafka'],
+    ['elasticsearch', 'Elasticsearch'],
+    ['rocketmq', 'RocketMQ'],
+    ['zookeeper', 'ZooKeeper'],
+    ['mysql', 'MySQL'],
+    ['postgresql', 'PostgreSQL'],
+    ['postgres', 'PostgreSQL'],
+    ['mongodb', 'MongoDB'],
+    ['sqlserver', 'SQL Server'],
+    ['oracle', 'Oracle'],
+    ['datasource', '数据库连接']
+  ]
+  for (const [key, kind] of topLevelKinds) {
+    const rec = configRecord(node[key])
+    if (!rec) continue
+    const fields = recordFields(rec)
+    if (fields.size > 0) {
+      groups.push({
+        kind,
+        fields,
+        configuration: true,
+        context: profile,
+        tls: hasTlsFlag(rec)
+      })
+    }
+  }
+
+  const ossNode = configRecord(configRecord(node.aliyun)?.oss) ?? configRecord(node.oss)
+  if (ossNode) {
+    const fields = recordFields(ossNode)
+    if (fields.size > 0) {
+      groups.push({ kind: '阿里云 OSS', fields, configuration: true, context: profile })
+    }
+  }
+
+  return groups
+}
+
+/**
+ * 从 JSON 或 Spring / 中间件 YAML 文档读取独立的候选，限制 YAML 别名展开。
  * @param text 剪贴板文本。
  * @returns 已匹配结构化输入时返回分组，否则返回 null。
  */
@@ -210,23 +521,16 @@ function structuredGroups(text: string): ParsedGroups | null {
       return { groups: [] }
     }
   }
-  if (!/^\s*spring\s*:/m.test(text)) return null
+  if (!isYamlCandidate(text)) return null
   try {
     const groups = parseAllDocuments(text).flatMap((document) => {
       if (document.errors.length) return []
       const node = configRecord(document.toJS({ maxAliasCount: 0 }))
-      const spring = configRecord(node?.spring)
-      const source = configRecord(spring?.datasource)
-      const activation = configRecord(configRecord(spring?.config)?.activate)
-      const profile = activation?.['on-profile']
-      const context = typeof profile === 'string' && /^[\w.-]{1,40}$/.test(profile) ? profile : ''
-      return source
-        ? [{ kind: '数据库连接', fields: recordFields(source), configuration: true, context }]
-        : []
+      return node ? extractYamlDocumentGroups(node) : []
     })
-    return { groups }
+    return groups.length > 0 ? { groups } : null
   } catch {
-    return { groups: [] }
+    return null
   }
 }
 
@@ -236,10 +540,45 @@ function structuredGroups(text: string): ParsedGroups | null {
  * @returns 字段、服务类型及分组键，未识别时返回 null。
  */
 function scopedKey(key: string): { group: string; kind: string; field: Field } | null {
+  const dynamicDs = /^spring\.datasource\.dynamic\.datasource\.([^.]+)\.(.+)$/i.exec(key)
+  if (dynamicDs) {
+    const field = COMMON_KEYS.get(fieldKey(dynamicDs[2]))
+    return field ? { group: `spring.datasource.${dynamicDs[1]}`, kind: '数据库连接', field } : null
+  }
   const spring = /^spring\.datasource\.(.+)$/i.exec(key)
   if (spring) {
     const field = COMMON_KEYS.get(fieldKey(spring[1]))
     return field ? { group: 'spring.datasource', kind: '数据库连接', field } : null
+  }
+  const springRedis = /^spring\.(?:data\.)?redis\.(.+)$/i.exec(key)
+  if (springRedis) {
+    const field = COMMON_KEYS.get(fieldKey(springRedis[1]))
+    return field ? { group: 'spring.redis', kind: 'Redis', field } : null
+  }
+  const springRabbit = /^spring\.rabbitmq\.(.+)$/i.exec(key)
+  if (springRabbit) {
+    const field = COMMON_KEYS.get(fieldKey(springRabbit[1]))
+    return field ? { group: 'spring.rabbitmq', kind: 'RabbitMQ', field } : null
+  }
+  const springMongo = /^spring\.data\.mongodb\.(.+)$/i.exec(key)
+  if (springMongo) {
+    const field = COMMON_KEYS.get(fieldKey(springMongo[1]))
+    return field ? { group: 'spring.mongodb', kind: 'MongoDB', field } : null
+  }
+  const springEs = /^spring\.elasticsearch\.(.+)$/i.exec(key)
+  if (springEs) {
+    const field = COMMON_KEYS.get(fieldKey(springEs[1]))
+    return field ? { group: 'spring.elasticsearch', kind: 'Elasticsearch', field } : null
+  }
+  const springKafka = /^spring\.kafka\.(.+)$/i.exec(key)
+  if (springKafka) {
+    const field = COMMON_KEYS.get(fieldKey(springKafka[1]))
+    return field ? { group: 'spring.kafka', kind: 'Kafka', field } : null
+  }
+  const springNacos = /^spring\.cloud\.nacos\.(?:(?:config|discovery)\.)?(.+)$/i.exec(key)
+  if (springNacos) {
+    const field = COMMON_KEYS.get(fieldKey(springNacos[1]))
+    return field ? { group: 'spring.nacos', kind: 'Nacos', field } : null
   }
   const pg = /^PG(HOST|PORT|DATABASE|USER|PASSWORD)$/i.exec(key)
   if (pg) {
@@ -247,13 +586,13 @@ function scopedKey(key: string): { group: string; kind: string; field: Field } |
     return { group: 'PG', kind: 'PostgreSQL', field }
   }
   const prefix =
-    /^(.+?)[_-](CONNECTION_STRING|ACCESS_KEY_SECRET|SECRET_ACCESS_KEY|ACCESS_KEY_ID|SECURITY_TOKEN|STS_TOKEN|HOSTNAME|USERNAME|PASSWORD|DATABASE|ENDPOINT|REGISTRY|DBNAME|ADDRESS|SECRET|TOKEN|BUCKET|PORT|HOST|USER|PASS|PWD|URI|URL|DB)$/i.exec(
+    /^(.+?)[_-](CONNECTION_STRING|BOOTSTRAP_SERVERS|SERVER_ADDR|NAME_SERVER|ACCESS_KEY_SECRET|SECRET_ACCESS_KEY|ACCESS_KEY_ID|SECURITY_TOKEN|STS_TOKEN|ACCESS_KEY|SECRET_KEY|VIRTUAL_HOST|DEFAULT_DATABASE|NAMESPACE|HOSTNAME|USERNAME|PASSWORD|DATABASE|ENDPOINT|REGISTRY|DBNAME|ADDRESS|SECRET|TOKEN|BUCKET|VHOST|PORT|HOST|USER|PASS|PWD|URI|URL|DB)$/i.exec(
       key
     )
   if (!prefix) return null
   const group = prefix[1].toUpperCase()
   const service =
-    /(?:^|[_-])(ALIBABA_CLOUD|OSS|HARBOR|SSH|REDIS|POSTGRESQL|POSTGRES|PG|MYSQL|MARIADB|DATABASE|DB)(?:[_-]|$)/.exec(
+    /(?:^|[_-])(ALIBABA_CLOUD|OSS|HARBOR|SSH|REDIS|POSTGRESQL|POSTGRES|PG|MYSQL|MARIADB|SQLSERVER|MSSQL|ORACLE|MONGODB|MONGO|RABBITMQ|AMQP|KAFKA|ELASTICSEARCH|ES|NACOS|MINIO|ROCKETMQ|ZOOKEEPER|ZK|CLICKHOUSE|KINGBASE|DM|DATABASE|DB)(?:[_-]|$)/.exec(
       group
     )?.[1]
   if (!service) return null
@@ -270,6 +609,24 @@ function scopedKey(key: string): { group: string; kind: string; field: Field } |
       PG: 'PostgreSQL',
       MYSQL: 'MySQL',
       MARIADB: 'MariaDB',
+      SQLSERVER: 'SQL Server',
+      MSSQL: 'SQL Server',
+      ORACLE: 'Oracle',
+      MONGODB: 'MongoDB',
+      MONGO: 'MongoDB',
+      RABBITMQ: 'RabbitMQ',
+      AMQP: 'RabbitMQ',
+      KAFKA: 'Kafka',
+      ELASTICSEARCH: 'Elasticsearch',
+      ES: 'Elasticsearch',
+      NACOS: 'Nacos',
+      MINIO: 'MinIO',
+      ROCKETMQ: 'RocketMQ',
+      ZOOKEEPER: 'ZooKeeper',
+      ZK: 'ZooKeeper',
+      CLICKHOUSE: 'ClickHouse',
+      KINGBASE: '人大金仓',
+      DM: '达梦 DM',
       DATABASE: '数据库连接',
       DB: '数据库连接'
     }[service] ?? '数据库连接'
@@ -531,6 +888,65 @@ function loginCommand(value: string): CredentialDraft | null {
 }
 
 /**
+ * 识别独立段落标题中的服务类型与环境标签（仅当整行由环境词与服务名组成时匹配）。
+ * @param line 单行文本。
+ * @returns 识别出的服务显示名与可选环境上下文，否则返回 null。
+ */
+function parseSectionHeading(line: string): { kind: string; context?: string } | null {
+  const match = /^\s*(?:#{1,6}\s*)?\[?([^\]\r\n:=]{1,48})\]?\s*[:：]?\s*$/u.exec(line)
+  if (!match) return null
+  const text = match[1].trim()
+  if (!text) return null
+
+  const serviceRules: Array<[RegExp, string]> = [
+    [/postgresql|postgres|\bpg\b/i, 'PostgreSQL'],
+    [/mariadb/i, 'MariaDB'],
+    [/mysql/i, 'MySQL'],
+    [/sql\s*server|mssql/i, 'SQL Server'],
+    [/oracle/i, 'Oracle'],
+    [/mongodb|mongo/i, 'MongoDB'],
+    [/clickhouse/i, 'ClickHouse'],
+    [/达梦|\bdm\b/i, '达梦 DM'],
+    [/人大金仓|kingbase/i, '人大金仓'],
+    [/redis/i, 'Redis'],
+    [/rabbitmq|amqp/i, 'RabbitMQ'],
+    [/kafka/i, 'Kafka'],
+    [/elasticsearch|\bes\b/i, 'Elasticsearch'],
+    [/nacos/i, 'Nacos'],
+    [/minio/i, 'MinIO'],
+    [/阿里云\s*oss|\boss\b/i, '阿里云 OSS'],
+    [/rocketmq/i, 'RocketMQ'],
+    [/zookeeper/i, 'ZooKeeper'],
+    [/harbor/i, 'Harbor'],
+    [/\bssh\b/i, 'SSH']
+  ]
+
+  let matchedKind = ''
+  let remainder = text
+  for (const [pattern, kind] of serviceRules) {
+    if (pattern.test(remainder)) {
+      matchedKind = kind
+      remainder = remainder.replace(pattern, ' ')
+      break
+    }
+  }
+  if (!matchedKind) return null
+
+  const envMatches = text.match(
+    /生产环境|生产|线上|正式|预发环境|预发|灰度|测试环境|测试|开发环境|开发|本地环境|本地|production|prod|staging|stage|preview|pre|testing|test|development|dev|local|uat|sit|qa/gi
+  )
+  remainder = remainder
+    .replace(
+      /生产环境|生产|线上|正式|预发环境|预发|灰度|测试环境|测试|开发环境|开发|本地环境|本地|production|prod|staging|stage|preview|pre|testing|test|development|dev|local|uat|sit|qa|环境|配置|账号密码|账号|密码|数据库|中间件/gi,
+      ' '
+    )
+    .replace(/[\s·\-_/()（）]+/g, '')
+
+  if (remainder) return null
+  return { kind: matchedKind, context: envMatches?.join(' ') }
+}
+
+/**
  * 识别裸连接串、登录命令或明确的三列账号文本。
  * @param line 独立的非空文本行或已限定边界的连接串。
  * @returns 已解析草稿或 null。
@@ -540,11 +956,57 @@ function directDraft(line: string): CredentialDraft | null {
   const parsed = parseDatabaseCredential(line) ?? loginCommand(line)
   if (parsed) return parsed
 
-  const match = /^(\[[\da-fA-F:.]+\]:\d+|[\w.-]+:\d+)[\t ]+(\S+)[\t ]+(\S+)$/.exec(line)
-  if (!match) return null
-  const url = formatCredentialAddress(match[1])
+  const prefixed =
+    /^(?:(PostgreSQL|Postgres|PG|MySQL|MariaDB|Redis|RabbitMQ|Kafka|MongoDB|Oracle|ClickHouse|Nacos|MinIO|SSH)[\t ]+)?(\[[\da-fA-F:.]+\]:\d+|[\w.-]+:\d+)[\t ]+(\S+)[\t ]+(\S+)$/i.exec(
+      line
+    )
+  if (!prefixed) return null
+  const url = formatCredentialAddress(prefixed[2])
   if (!url || !/:\d+$/.test(url)) return null
-  return { name: url, kind: '密码条目', url, username: match[2], password: match[3], warnings: [] }
+  const kind = prefixed[1] ? SERVICE_ENGINE_META[mapKindToEngine(prefixed[1])].label : '密码条目'
+  const engine = mapKindToEngine(kind)
+  const parsedParts = parseUrlToConnectionParts(url, engine)
+  return {
+    name: kind === '密码条目' ? url : `${kind} · ${url}`,
+    kind,
+    url,
+    username: prefixed[3],
+    password: prefixed[4],
+    warnings: [],
+    suggestedCategory: categoryForEngine(engine),
+    ...(engine !== 'other'
+      ? {
+          connectionHint: {
+            engine,
+            host: parsedParts.host ?? '',
+            port: parsedParts.port ?? '',
+            database: '',
+            environment: '',
+            tls: false,
+            extraParams: ''
+          }
+        }
+      : {})
+  }
+}
+
+/**
+ * 将带服务前缀的标签或显式属性名映射为标准服务显示名称。
+ * @param prefix 标签中的服务前缀。
+ * @param attribute 规范化后的属性名。
+ * @returns 识别到的服务显示名，未匹配时返回 undefined。
+ */
+function detectLabelServiceKind(prefix: string | undefined, attribute: string): string | undefined {
+  if (prefix) {
+    const engine = mapKindToEngine(prefix)
+    if (engine !== 'other') return SERVICE_ENGINE_META[engine].label
+  }
+  if (
+    /^(ak|sk|accesskeyid|accesskeysecret|secretaccesskey|securitytoken|ststoken)$/.test(attribute)
+  ) {
+    return '阿里云 OSS'
+  }
+  return undefined
 }
 
 /**
@@ -556,20 +1018,14 @@ function labelField(line: string): { field: Field; value: string; kind?: string 
   const match = /^\s*([\w\p{L} ._-]{1,80})\s*[:：=][\t ]?(.*)$/u.exec(line)
   if (!match) return null
   const key = match[1].trim()
-  const service = /^(SSH|Harbor|OSS)[\s_.-]+(.+)$/i.exec(key)
+  const service =
+    /^(SSH|Harbor|OSS|PostgreSQL|Postgres|PG|MySQL|MariaDB|SQL\s*Server|MSSQL|Oracle|MongoDB|Mongo|ClickHouse|Redis|RabbitMQ|AMQP|Kafka|Elasticsearch|ES|Nacos|MinIO|RocketMQ|ZooKeeper)[\s_.-]+(.+)$/iu.exec(
+      key
+    )
   const attribute = fieldKey(service?.[2] ?? key)
   const field = COMMON_KEYS.get(attribute)
   if (!field) return null
-  const kind = /^ssh$/i.test(service?.[1] ?? '')
-    ? 'SSH'
-    : /^harbor$/i.test(service?.[1] ?? '')
-      ? 'Harbor'
-      : /^oss$/i.test(service?.[1] ?? '') ||
-          /^(ak|sk|accesskeyid|accesskeysecret|secretaccesskey|securitytoken|ststoken)$/.test(
-            attribute
-          )
-        ? '阿里云 OSS'
-        : undefined
+  const kind = detectLabelServiceKind(service?.[1], attribute)
   return { field, kind, value: field === 'password' ? match[2] : match[2].trim() }
 }
 
@@ -591,13 +1047,13 @@ function plainGroups(text: string): ParsedGroups {
     }
     let group: CredentialGroup = { kind: '密码条目', fields: new Map() }
     for (const line of paragraph.split(/\r?\n/)) {
-      const title = /^\s*(?:#{1,6}\s*)?\[?(SSH|Harbor|OSS)\]?\s*[:：]?\s*$/i.exec(line)?.[1]
-      if (title) {
+      const heading = parseSectionHeading(line)
+      if (heading) {
         if (group.initial || group.fields.size) groups.push(group)
-        const service = title.toLowerCase()
         group = {
-          kind: service === 'oss' ? '阿里云 OSS' : service === 'ssh' ? 'SSH' : 'Harbor',
-          fields: new Map()
+          kind: heading.kind,
+          fields: new Map(),
+          ...(heading.context ? { context: heading.context } : {})
         }
         continue
       }
@@ -615,11 +1071,13 @@ function plainGroups(text: string): ParsedGroups {
         group.fields.has('username') ||
         group.fields.has('password')
 
-      // 同一段中的第二个明确地址开启新连接，避免将两个环境的字段拼成一组。
+      // 同一段中的第二个明确地址、新环境声明或新服务类型开启新连接，避免将两个环境的字段拼成一组。
       const changesService =
         fieldKind && !UNSPECIFIED_KINDS.has(group.kind) && group.kind !== fieldKind
+      const startsNewEnv = field?.field === 'env' && Boolean(hasAddress || hasLogin)
       if (
         (startsAddress && hasAddress && (direct || hasLogin)) ||
+        startsNewEnv ||
         (changesService && (group.initial || group.fields.size))
       ) {
         groups.push(group)
@@ -840,6 +1298,29 @@ function toDraft(group: CredentialGroup): { draft?: CredentialDraft; reason?: st
         : url
           ? `${kind} · ${url}`
           : kind
+  const engine = mapKindToEngine(kind)
+  const suggestedCategory = initial?.suggestedCategory ?? categoryForEngine(engine)
+  const envRaw = singleField(fields, 'env', '环境', warnings)
+  const environment = inferEnvironment(
+    [envRaw, group.context ?? '', name].filter(Boolean).join(' ')
+  )
+  const baseHint = initial?.connectionHint
+  const urlParts = url ? parseUrlToConnectionParts(url, engine) : {}
+  const resolvedHost = baseHint?.host || urlParts.host || ''
+  const resolvedPort = baseHint?.port || (validPort ? port : '') || urlParts.port || ''
+  const resolvedDb = baseHint?.database || target || urlParts.database || ''
+  const connectionHint =
+    engine !== 'other' || suggestedCategory === 'database' || suggestedCategory === 'middleware'
+      ? {
+          engine,
+          host: resolvedHost,
+          port: resolvedPort,
+          database: resolvedDb,
+          environment,
+          tls: Boolean(group.tls || baseHint?.tls || urlParts.tls),
+          extraParams: ''
+        }
+      : undefined
   return {
     draft: {
       name: name.length <= 120 ? name : kind,
@@ -847,7 +1328,9 @@ function toDraft(group: CredentialGroup): { draft?: CredentialDraft; reason?: st
       url,
       username,
       password,
-      warnings: [...new Set(warnings)]
+      warnings: [...new Set(warnings)],
+      suggestedCategory,
+      ...(connectionHint ? { connectionHint } : {})
     }
   }
 }

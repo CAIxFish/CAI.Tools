@@ -18,14 +18,14 @@
       <section id="setup-screen" class="gate-screen" aria-labelledby="setup-title" hidden>
         <div class="gate-card">
           <div class="gate-header">
-            <img src="logo.svg" alt="" class="gate-logo" width="44" height="44" />
+            <img src="logo.svg" alt="" class="gate-logo" width="42" height="42" />
             <div>
               <p class="eyebrow">CAI.Tools · 本机加密</p>
               <h1 id="setup-title">创建你的密码箱</h1>
             </div>
           </div>
           <p class="gate-desc">
-            所有账号与密码均在本地通过 AES-256-GCM 加密保存，仅支持主密码或本机 Windows
+            数据库、中间件与各类凭据均在本地通过 AES-256-GCM 加密保存，仅支持主密码或本机 Windows
             身份认证解锁。
           </p>
           <form id="setup-form" class="gate-form" novalidate>
@@ -117,7 +117,7 @@
       <section id="lock-screen" class="gate-screen" aria-labelledby="lock-title" hidden>
         <div class="gate-card">
           <div class="gate-header">
-            <img src="logo.svg" alt="" class="gate-logo" width="44" height="44" />
+            <img src="logo.svg" alt="" class="gate-logo" width="42" height="42" />
             <div>
               <p class="eyebrow">CAI.Tools · 密码箱已锁定</p>
               <h1 id="lock-title">验证身份以解锁</h1>
@@ -181,7 +181,7 @@
       <section id="vault-screen" class="vault-screen" aria-label="密码箱工作台" hidden>
         <header class="vault-header">
           <div class="brand">
-            <img src="logo.svg" alt="" width="24" height="24" />
+            <img src="logo.svg" alt="" width="22" height="22" />
             <span class="brand-title">密码箱</span>
             <span id="vault-count-badge" class="count-badge">0</span>
           </div>
@@ -189,8 +189,8 @@
             <input
               id="vault-search"
               type="search"
-              aria-label="搜索条目名称、账号、网址、标签或备注"
-              placeholder="搜索标题、账号、网址或标签… (Ctrl K)"
+              aria-label="搜索条目名称、主机、库名、引擎、环境、账号或标签"
+              placeholder="搜索主机、库名、MySQL、Redis、生产、账号… (Ctrl K)"
               autocomplete="off"
               autocorrect="off"
               autocapitalize="none"
@@ -208,36 +208,56 @@
           </search>
           <div class="header-actions">
             <button id="new-item-btn" type="button" class="primary-btn">+ 新建</button>
-            <button id="paste-fill-btn" type="button" class="subtle-btn">粘贴并填充</button>
+            <button id="paste-fill-btn" type="button" class="subtle-btn">粘贴识别</button>
+            <button id="import-btn" type="button" class="subtle-btn">批量导入</button>
             <button id="open-settings-btn" type="button" class="subtle-btn">设置</button>
             <button id="lock-now-btn" type="button" class="subtle-btn">锁定</button>
           </div>
         </header>
         <p id="paste-fill-feedback" class="form-error paste-fill-feedback" role="status" hidden></p>
 
-        <nav class="category-bar" aria-label="密码分类筛选">
-          <button type="button" class="cat-btn" data-category="all" aria-pressed="true">
-            全部 <span data-count="all">0</span>
-          </button>
-          <button type="button" class="cat-btn" data-category="favorites" aria-pressed="false">
-            收藏 <span data-count="favorites">0</span>
-          </button>
-          <button type="button" class="cat-btn" data-category="login" aria-pressed="false">
-            网站登录 <span data-count="login">0</span>
-          </button>
-          <button type="button" class="cat-btn" data-category="api-key" aria-pressed="false">
-            密钥/Token <span data-count="api-key">0</span>
-          </button>
-          <button type="button" class="cat-btn" data-category="card" aria-pressed="false">
-            银行卡 <span data-count="card">0</span>
-          </button>
-          <button type="button" class="cat-btn" data-category="note" aria-pressed="false">
-            安全笔记 <span data-count="note">0</span>
-          </button>
-          <button type="button" class="cat-btn" data-category="other" aria-pressed="false">
-            其他 <span data-count="other">0</span>
-          </button>
-        </nav>
+        <div class="filter-toolbar">
+          <nav class="category-bar" aria-label="密码分类筛选">
+            <button type="button" class="cat-btn" data-category="all" aria-pressed="true">
+              全部 <span data-count="all">0</span>
+            </button>
+            <button type="button" class="cat-btn" data-category="database" aria-pressed="false">
+              数据库 <span data-count="database">0</span>
+            </button>
+            <button type="button" class="cat-btn" data-category="middleware" aria-pressed="false">
+              中间件 <span data-count="middleware">0</span>
+            </button>
+            <button type="button" class="cat-btn" data-category="favorites" aria-pressed="false">
+              收藏 <span data-count="favorites">0</span>
+            </button>
+            <button type="button" class="cat-btn" data-category="login" aria-pressed="false">
+              网站登录 <span data-count="login">0</span>
+            </button>
+            <button type="button" class="cat-btn" data-category="api-key" aria-pressed="false">
+              密钥/Token <span data-count="api-key">0</span>
+            </button>
+            <button type="button" class="cat-btn" data-category="card" aria-pressed="false">
+              银行卡 <span data-count="card">0</span>
+            </button>
+            <button type="button" class="cat-btn" data-category="note" aria-pressed="false">
+              安全笔记 <span data-count="note">0</span>
+            </button>
+            <button type="button" class="cat-btn" data-category="other" aria-pressed="false">
+              其他 <span data-count="other">0</span>
+            </button>
+          </nav>
+          <div class="env-filter-wrap">
+            <label for="env-filter" class="visually-hidden">按环境筛选</label>
+            <select id="env-filter" class="env-filter-select" aria-label="按环境筛选">
+              <option value="all">全部环境</option>
+              <option value="prod">生产</option>
+              <option value="staging">预发</option>
+              <option value="test">测试</option>
+              <option value="dev">开发</option>
+              <option value="local">本地</option>
+            </select>
+          </div>
+        </div>
 
         <div class="workspace-body">
           <section class="list-pane" aria-label="密码条目列表">
@@ -253,13 +273,34 @@
 
           <section class="detail-pane" aria-label="条目详情">
             <div id="detail-empty" class="detail-empty">
-              <p>选择左侧条目查看详情，或点击右上角“+ 新建”添加第一条记录。</p>
+              <div class="detail-empty-inner">
+                <p class="detail-empty-title">统一管理你的数据库与中间件凭据</p>
+                <p class="detail-empty-sub">
+                  支持从 Spring YAML、.NET appsettings.json、.env
+                  或连接串智能识别导入，一键生成可直接复制的 .NET 与 Java YAML 连接配置。
+                </p>
+                <div class="detail-empty-actions">
+                  <button id="empty-new-btn" type="button" class="primary-btn">+ 新建凭据</button>
+                  <button id="empty-import-btn" type="button" class="subtle-btn">
+                    导入配置文件
+                  </button>
+                </div>
+              </div>
             </div>
+
             <div id="detail-content" class="detail-content" hidden>
               <div class="detail-head">
-                <div class="detail-title-wrap">
-                  <span id="detail-category-badge" class="pill"></span>
-                  <h2 id="detail-title"></h2>
+                <div class="detail-title-group">
+                  <span id="detail-engine-badge" class="engine-avatar" hidden>DB</span>
+                  <div class="detail-title-wrap">
+                    <div class="detail-badges">
+                      <span id="detail-category-badge" class="pill"></span>
+                      <span id="detail-engine-pill" class="pill subtle-pill" hidden></span>
+                      <span id="detail-env-pill" class="env-pill" hidden></span>
+                      <span id="detail-tls-pill" class="pill tls-pill" hidden>TLS</span>
+                    </div>
+                    <h2 id="detail-title"></h2>
+                  </div>
                 </div>
                 <div class="detail-head-actions">
                   <button
@@ -277,36 +318,123 @@
                 </div>
               </div>
 
-              <div class="detail-fields">
-                <div class="detail-card" id="detail-username-row">
-                  <span class="detail-label">账号 / 用户名</span>
-                  <div class="detail-value-row">
-                    <code id="detail-username" class="detail-value"></code>
-                    <button type="button" class="subtle-btn compact" data-copy-field="username">
-                      复制
-                    </button>
-                  </div>
+              <!-- 结构化端点概览条（数据库/中间件） -->
+              <div id="detail-endpoint-strip" class="endpoint-strip" hidden>
+                <div class="endpoint-cell" id="detail-host-cell">
+                  <span class="detail-label">主机 / 节点</span>
+                  <code id="detail-host" class="endpoint-value"></code>
                 </div>
+                <div class="endpoint-cell" id="detail-port-cell">
+                  <span class="detail-label">端口</span>
+                  <code id="detail-port" class="endpoint-value"></code>
+                </div>
+                <div class="endpoint-cell" id="detail-db-cell">
+                  <span id="detail-db-label" class="detail-label">数据库</span>
+                  <code id="detail-database" class="endpoint-value"></code>
+                </div>
+              </div>
 
-                <div class="detail-card" id="detail-password-row">
-                  <span class="detail-label">密码 / 密钥</span>
-                  <div class="detail-value-row">
-                    <code id="detail-password" class="detail-value secret-mask">••••••••••••</code>
-                    <div class="inline-actions">
-                      <span id="detail-reveal-hint" class="detail-reveal-hint" hidden></span>
-                      <button
-                        id="detail-reveal-btn"
-                        type="button"
-                        class="subtle-btn compact"
-                        aria-pressed="false"
-                      >
-                        显示
-                      </button>
-                      <button type="button" class="primary-btn compact" data-copy-field="password">
-                        复制密码
+              <div class="detail-fields">
+                <div class="detail-cred-grid">
+                  <div class="detail-card" id="detail-username-row">
+                    <span class="detail-label">账号 / 用户名</span>
+                    <div class="detail-value-row">
+                      <code id="detail-username" class="detail-value"></code>
+                      <button type="button" class="subtle-btn compact" data-copy-field="username">
+                        复制
                       </button>
                     </div>
                   </div>
+
+                  <div class="detail-card" id="detail-password-row">
+                    <span class="detail-label">密码 / 密钥</span>
+                    <div class="detail-value-row">
+                      <code id="detail-password" class="detail-value secret-mask"
+                        >••••••••••••</code
+                      >
+                      <div class="inline-actions">
+                        <span id="detail-reveal-hint" class="detail-reveal-hint" hidden></span>
+                        <button
+                          id="detail-reveal-btn"
+                          type="button"
+                          class="subtle-btn compact"
+                          aria-pressed="false"
+                        >
+                          显示
+                        </button>
+                        <button
+                          type="button"
+                          class="primary-btn compact"
+                          data-copy-field="password"
+                        >
+                          复制密码
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 完整可用连接配置快速复制卡片 -->
+                <div class="detail-card connect-card" id="detail-connect-card" hidden>
+                  <div class="connect-card-head">
+                    <div class="connect-title-area">
+                      <span class="detail-label">一键复制可用连接配置</span>
+                      <span id="detail-connect-mask-hint" class="connect-mask-hint" hidden>
+                        预览已遮罩密码，点击复制将自动写入完整连接
+                      </span>
+                    </div>
+                    <button id="detail-copy-conn-btn" type="button" class="primary-btn compact">
+                      复制配置
+                    </button>
+                  </div>
+                  <div class="connect-tabs" role="tablist" aria-label="连接配置格式">
+                    <button
+                      type="button"
+                      class="connect-tab"
+                      role="tab"
+                      data-conn-format="dotnet"
+                      aria-selected="true"
+                    >
+                      .NET 连接串
+                    </button>
+                    <button
+                      type="button"
+                      class="connect-tab"
+                      role="tab"
+                      data-conn-format="dotnet-json"
+                      aria-selected="false"
+                    >
+                      .NET JSON
+                    </button>
+                    <button
+                      type="button"
+                      class="connect-tab"
+                      role="tab"
+                      data-conn-format="java-yaml"
+                      aria-selected="false"
+                    >
+                      Java YAML
+                    </button>
+                    <button
+                      type="button"
+                      class="connect-tab"
+                      role="tab"
+                      data-conn-format="jdbc-uri"
+                      aria-selected="false"
+                    >
+                      JDBC / URI
+                    </button>
+                    <button
+                      type="button"
+                      class="connect-tab"
+                      role="tab"
+                      data-conn-format="cli"
+                      aria-selected="false"
+                    >
+                      CLI
+                    </button>
+                  </div>
+                  <pre id="detail-connect-preview" class="connect-preview"></pre>
                 </div>
 
                 <div class="detail-card" id="detail-totp-row" hidden>
@@ -323,7 +451,7 @@
                 </div>
 
                 <div class="detail-card" id="detail-url-row" hidden>
-                  <span class="detail-label">网址 / 入口</span>
+                  <span class="detail-label">连接地址 / 入口</span>
                   <div class="detail-value-row">
                     <code id="detail-url" class="detail-value wrap"></code>
                     <button type="button" class="subtle-btn compact" data-copy-field="url">
@@ -357,17 +485,19 @@
           <div class="footer-right">
             <span id="toast-status" class="toast-status" role="status" aria-live="polite"></span>
             <span class="key-help"
-              ><kbd>Ctrl K</kbd> 搜索 <kbd>Ctrl N</kbd> 新建 <kbd>Ctrl L</kbd> 锁定</span
+              ><kbd>Ctrl K</kbd> 搜索 <kbd>Ctrl N</kbd> 新建 <kbd>Ctrl I</kbd> 导入
+              <kbd>Ctrl L</kbd> 锁定</span
             >
           </div>
         </footer>
       </section>
     </main>
 
+    <!-- 多候选剪贴板识别选择对话框 -->
     <dialog id="paste-fill-dialog" aria-labelledby="paste-fill-dialog-title">
       <div class="modal-form">
         <header class="modal-header">
-          <h1 id="paste-fill-dialog-title">选择要填充的条目</h1>
+          <h1 id="paste-fill-dialog-title">识别到多条连接，请选择</h1>
           <button
             type="button"
             class="close-btn"
@@ -378,6 +508,7 @@
           </button>
         </header>
         <div class="modal-body">
+          <p class="hint">点击任意条目进入核对并单独保存，或直接一键全部加密导入。</p>
           <ul id="paste-fill-candidate-list" class="paste-fill-candidate-list"></ul>
           <p id="paste-fill-candidate-error" class="form-error" role="alert" hidden></p>
         </div>
@@ -385,12 +516,90 @@
           <button type="button" class="subtle-btn" data-close-dialog="paste-fill-dialog">
             取消
           </button>
+          <button id="paste-fill-import-all-btn" type="button" class="primary-btn">
+            全部批量导入
+          </button>
+        </footer>
+      </div>
+    </dialog>
+
+    <!-- 批量导入与配置文件识别对话框 -->
+    <dialog id="import-dialog" class="wide-dialog" aria-labelledby="import-dialog-title">
+      <div class="modal-form">
+        <header class="modal-header">
+          <h1 id="import-dialog-title">导入与智能识别连接</h1>
+          <button
+            type="button"
+            class="close-btn"
+            data-close-dialog="import-dialog"
+            aria-label="关闭窗口"
+          >
+            ×
+          </button>
+        </header>
+        <div class="modal-body">
+          <div class="import-toolbar">
+            <div class="import-toolbar-left">
+              <button id="import-read-clipboard-btn" type="button" class="subtle-btn compact">
+                从剪贴板填入
+              </button>
+              <label for="import-file-input" class="file-pick-btn">
+                选择配置文件
+                <input
+                  id="import-file-input"
+                  type="file"
+                  accept=".yml,.yaml,.json,.env,.properties,.txt,.ini,.conf"
+                  class="visually-hidden"
+                />
+              </label>
+            </div>
+            <span class="hint"
+              >支持 Spring YAML / .properties、.NET appsettings.json、.env、连接串</span
+            >
+          </div>
+
+          <div class="field-group">
+            <label for="import-text-input">配置或连接文本（仅在本地解析，不联网）</label>
+            <textarea
+              id="import-text-input"
+              rows="6"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              placeholder="粘贴 application.yml、appsettings.json、.env、JDBC/Redis/RabbitMQ 连接串或运维群账号文本…"
+            ></textarea>
+          </div>
+
+          <div class="import-parse-bar">
+            <span id="import-parse-status" class="hint" role="status"></span>
+            <button id="import-parse-btn" type="button" class="primary-btn compact">
+              智能识别
+            </button>
+          </div>
+
+          <div id="import-results-wrap" class="import-results-wrap" hidden>
+            <div class="import-results-head">
+              <label class="inline-check">
+                <input id="import-select-all" type="checkbox" checked />
+                <span>全选已识别连接 (<strong id="import-selected-count">0</strong>)</span>
+              </label>
+            </div>
+            <ul id="import-candidate-list" class="import-candidate-list"></ul>
+          </div>
+
+          <p id="import-dialog-error" class="form-error" role="alert" hidden></p>
+        </div>
+        <footer class="modal-footer">
+          <button type="button" class="subtle-btn" data-close-dialog="import-dialog">取消</button>
+          <button id="import-commit-btn" type="button" class="primary-btn" disabled>
+            批量加密导入
+          </button>
         </footer>
       </div>
     </dialog>
 
     <!-- 新建 / 编辑条目对话框 -->
-    <dialog id="item-dialog" aria-labelledby="item-dialog-title">
+    <dialog id="item-dialog" class="wide-dialog" aria-labelledby="item-dialog-title">
       <form id="item-form" class="modal-form" novalidate>
         <header class="modal-header">
           <h1 id="item-dialog-title">新建密码条目</h1>
@@ -405,6 +614,13 @@
         </header>
 
         <div class="modal-body">
+          <div id="item-quick-paste-bar" class="quick-paste-bar" hidden>
+            <span class="hint">已复制连接串或配置？可一键识别并填充到下方表单</span>
+            <button id="item-quick-paste-btn" type="button" class="subtle-btn compact">
+              粘贴并智能填充
+            </button>
+          </div>
+
           <p id="item-import-notice" class="hint" role="status" hidden></p>
           <div id="item-import-kind-field" class="field-group" hidden>
             <label for="item-import-kind">数据库类型</label>
@@ -418,6 +634,7 @@
               <option>Oracle</option>
             </select>
           </div>
+
           <div class="form-row-2">
             <div class="field-group">
               <label for="item-title"
@@ -430,12 +647,14 @@
                 maxlength="120"
                 required
                 autofocus
-                placeholder="例如：GitHub、公司内网"
+                placeholder="例如：生产订单库 MySQL、测试 Redis"
               />
             </div>
             <div class="field-group">
               <label for="item-category">分类</label>
               <select id="item-category" name="category">
+                <option value="database">数据库</option>
+                <option value="middleware">中间件</option>
                 <option value="login">网站登录</option>
                 <option value="api-key">密钥 / Token</option>
                 <option value="card">银行卡</option>
@@ -445,8 +664,124 @@
             </div>
           </div>
 
+          <!-- 数据库与中间件结构化连接配置区块 -->
+          <fieldset id="item-connection-fieldset" class="connection-fieldset">
+            <legend>连接参数（用于生成 .NET / Java YAML 连接配置）</legend>
+            <div class="form-row-2">
+              <div class="field-group">
+                <label for="item-engine">服务引擎</label>
+                <select id="item-engine" name="engine">
+                  <optgroup label="数据库">
+                    <option value="postgresql">PostgreSQL</option>
+                    <option value="mysql">MySQL</option>
+                    <option value="mariadb">MariaDB</option>
+                    <option value="sqlserver">SQL Server</option>
+                    <option value="oracle">Oracle</option>
+                    <option value="mongodb">MongoDB</option>
+                    <option value="clickhouse">ClickHouse</option>
+                    <option value="dm">达梦 DM</option>
+                    <option value="kingbase">人大金仓</option>
+                  </optgroup>
+                  <optgroup label="中间件与基础设施">
+                    <option value="redis">Redis</option>
+                    <option value="rabbitmq">RabbitMQ</option>
+                    <option value="kafka">Kafka</option>
+                    <option value="elasticsearch">Elasticsearch</option>
+                    <option value="nacos">Nacos</option>
+                    <option value="minio">MinIO</option>
+                    <option value="oss">阿里云 OSS</option>
+                    <option value="rocketmq">RocketMQ</option>
+                    <option value="zookeeper">ZooKeeper</option>
+                    <option value="harbor">Harbor</option>
+                    <option value="ssh">SSH</option>
+                  </optgroup>
+                  <option value="other">其他引擎</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="item-env">所属环境</label>
+                <select id="item-env" name="environment">
+                  <option value="">未指定</option>
+                  <option value="prod">生产</option>
+                  <option value="staging">预发</option>
+                  <option value="test">测试</option>
+                  <option value="dev">开发</option>
+                  <option value="local">本地</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row-host-port">
+              <div class="field-group">
+                <label for="item-host">主机 / 节点地址</label>
+                <input
+                  id="item-host"
+                  name="host"
+                  type="text"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  maxlength="512"
+                  placeholder="例如：10.0.1.12 或 db.internal"
+                />
+              </div>
+              <div class="field-group">
+                <label for="item-port">端口</label>
+                <input
+                  id="item-port"
+                  name="port"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  maxlength="5"
+                  placeholder="3306"
+                />
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="field-group">
+                <label id="item-database-label" for="item-database">数据库名</label>
+                <input
+                  id="item-database"
+                  name="database"
+                  type="text"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  maxlength="256"
+                  placeholder="例如：orders"
+                />
+              </div>
+              <div class="field-group">
+                <label for="item-extra-params">附加参数（可选）</label>
+                <input
+                  id="item-extra-params"
+                  name="extraParams"
+                  type="text"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  maxlength="512"
+                  placeholder="例如：charset=utf8mb4"
+                />
+              </div>
+            </div>
+
+            <div class="checkbox-row">
+              <input id="item-tls" name="tls" type="checkbox" />
+              <label for="item-tls">启用 TLS / SSL 加密传输</label>
+            </div>
+          </fieldset>
+
           <div class="field-group">
-            <label for="item-username">账号 / 用户名 / Key ID</label>
+            <label for="item-username">账号 / 用户名 / AccessKey</label>
             <input
               id="item-username"
               name="username"
@@ -456,7 +791,7 @@
               autocapitalize="none"
               spellcheck="false"
               maxlength="320"
-              placeholder="邮箱、用户名或标识"
+              placeholder="例如：root、postgres、app_user"
             />
           </div>
 
@@ -524,7 +859,7 @@
 
           <div class="form-row-2">
             <div class="field-group">
-              <label for="item-url">网址 / 地址</label>
+              <label for="item-url">连接地址 / 网址</label>
               <input
                 id="item-url"
                 name="url"
@@ -534,7 +869,7 @@
                 autocapitalize="none"
                 spellcheck="false"
                 maxlength="1024"
-                placeholder="https://example.com"
+                placeholder="10.0.1.12:3306/orders 或 https://..."
               />
             </div>
             <div class="field-group">
@@ -560,13 +895,13 @@
               name="tags"
               type="text"
               autocomplete="off"
-              placeholder="工作, 常用"
+              placeholder="例如：核心库, 订单系统"
             />
           </div>
 
           <div class="field-group">
             <label for="item-notes">备注</label>
-            <textarea id="item-notes" name="notes" rows="3" maxlength="8192"></textarea>
+            <textarea id="item-notes" name="notes" rows="2" maxlength="8192"></textarea>
           </div>
 
           <div class="checkbox-row">

@@ -1,22 +1,217 @@
 const CATEGORY_LABELS = {
+  database: '数据库',
+  middleware: '中间件',
   login: '网站登录',
   'api-key': '密钥 / Token',
   card: '银行卡',
   note: '安全笔记',
   other: '其他'
 }
+
+const ENGINE_META = {
+  postgresql: {
+    label: 'PostgreSQL',
+    shortCode: 'PG',
+    kind: 'database',
+    port: '5432',
+    dbLabel: '数据库名',
+    dbPlaceholder: '例如：orders'
+  },
+  mysql: {
+    label: 'MySQL',
+    shortCode: 'MY',
+    kind: 'database',
+    port: '3306',
+    dbLabel: '数据库名',
+    dbPlaceholder: '例如：app_db'
+  },
+  mariadb: {
+    label: 'MariaDB',
+    shortCode: 'MA',
+    kind: 'database',
+    port: '3306',
+    dbLabel: '数据库名',
+    dbPlaceholder: '例如：app_db'
+  },
+  sqlserver: {
+    label: 'SQL Server',
+    shortCode: 'MS',
+    kind: 'database',
+    port: '1433',
+    dbLabel: '数据库名',
+    dbPlaceholder: '例如：OrdersDb'
+  },
+  oracle: {
+    label: 'Oracle',
+    shortCode: 'OR',
+    kind: 'database',
+    port: '1521',
+    dbLabel: '服务名 / SID',
+    dbPlaceholder: '例如：ORCLPDB1'
+  },
+  mongodb: {
+    label: 'MongoDB',
+    shortCode: 'MG',
+    kind: 'database',
+    port: '27017',
+    dbLabel: '数据库名',
+    dbPlaceholder: '例如：admin'
+  },
+  clickhouse: {
+    label: 'ClickHouse',
+    shortCode: 'CH',
+    kind: 'database',
+    port: '8123',
+    dbLabel: '数据库名',
+    dbPlaceholder: '例如：analytics'
+  },
+  dm: {
+    label: '达梦 DM',
+    shortCode: 'DM',
+    kind: 'database',
+    port: '5236',
+    dbLabel: '模式 / 库名',
+    dbPlaceholder: '例如：SYSDBA'
+  },
+  kingbase: {
+    label: '人大金仓',
+    shortCode: 'KB',
+    kind: 'database',
+    port: '54321',
+    dbLabel: '数据库名',
+    dbPlaceholder: '例如：kingbase'
+  },
+  redis: {
+    label: 'Redis',
+    shortCode: 'RD',
+    kind: 'middleware',
+    port: '6379',
+    dbLabel: 'DB 编号',
+    dbPlaceholder: '例如：0'
+  },
+  rabbitmq: {
+    label: 'RabbitMQ',
+    shortCode: 'MQ',
+    kind: 'middleware',
+    port: '5672',
+    dbLabel: 'Virtual Host',
+    dbPlaceholder: '例如：/'
+  },
+  kafka: {
+    label: 'Kafka',
+    shortCode: 'KF',
+    kind: 'middleware',
+    port: '9092',
+    dbLabel: 'Topic / 集群名',
+    dbPlaceholder: '例如：orders-events'
+  },
+  elasticsearch: {
+    label: 'Elasticsearch',
+    shortCode: 'ES',
+    kind: 'middleware',
+    port: '9200',
+    dbLabel: '索引 / 集群名',
+    dbPlaceholder: '例如：logs-prod'
+  },
+  nacos: {
+    label: 'Nacos',
+    shortCode: 'NC',
+    kind: 'middleware',
+    port: '8848',
+    dbLabel: 'Namespace ID',
+    dbPlaceholder: '例如：public'
+  },
+  minio: {
+    label: 'MinIO',
+    shortCode: 'S3',
+    kind: 'middleware',
+    port: '9000',
+    dbLabel: 'Bucket 桶名',
+    dbPlaceholder: '例如：attachments'
+  },
+  oss: {
+    label: '阿里云 OSS',
+    shortCode: 'OS',
+    kind: 'middleware',
+    port: '',
+    dbLabel: 'Bucket 桶名',
+    dbPlaceholder: '例如：backups'
+  },
+  rocketmq: {
+    label: 'RocketMQ',
+    shortCode: 'RQ',
+    kind: 'middleware',
+    port: '9876',
+    dbLabel: 'Namespace / Group',
+    dbPlaceholder: '例如：DEFAULT_GROUP'
+  },
+  zookeeper: {
+    label: 'ZooKeeper',
+    shortCode: 'ZK',
+    kind: 'middleware',
+    port: '2181',
+    dbLabel: '根路径',
+    dbPlaceholder: '例如：/services'
+  },
+  harbor: {
+    label: 'Harbor',
+    shortCode: 'HB',
+    kind: 'middleware',
+    port: '',
+    dbLabel: '项目空间',
+    dbPlaceholder: '例如：library'
+  },
+  ssh: {
+    label: 'SSH',
+    shortCode: 'SH',
+    kind: 'middleware',
+    port: '22',
+    dbLabel: '备注目标',
+    dbPlaceholder: '可选'
+  },
+  other: {
+    label: '通用连接',
+    shortCode: 'DB',
+    kind: 'other',
+    port: '',
+    dbLabel: '数据库 / 目标',
+    dbPlaceholder: '例如：app_db'
+  }
+}
+
+const ENVIRONMENT_LABELS = {
+  '': '',
+  prod: '生产',
+  staging: '预发',
+  test: '测试',
+  dev: '开发',
+  local: '本地'
+}
+
+const IMPORT_KIND_TO_ENGINE = {
+  PostgreSQL: 'postgresql',
+  MySQL: 'mysql',
+  MariaDB: 'mariadb',
+  'SQL Server': 'sqlserver',
+  MongoDB: 'mongodb',
+  Oracle: 'oracle'
+}
+
 const AUDIT_ACTION_LABELS = {
   vault_initialized: '初始化',
   vault_unlocked: '解锁',
   item_created: '新建条目',
   item_updated: '更新条目',
   item_deleted: '删除条目',
+  items_imported: '批量导入',
   secret_revealed: '查看明文',
   field_copied: '安全复制',
   password_changed: '更换主密码',
   settings_updated: '更新策略'
 }
+
 const REVEAL_TIMEOUT_MS = 30_000
+const MAX_IMPORT_FILE_BYTES = 64 * 1024
 const WINDOWS_UNLOCK_NOTICE =
   'Windows 快捷解锁会保存与当前账户绑定的备用密钥。同一 Windows 账户下运行的程序也可能解封这把密钥。'
 
@@ -66,8 +261,12 @@ const forgotResetBtn = $('#forgot-reset-btn')
 const vaultCountBadge = $('#vault-count-badge')
 const vaultSearch = $('#vault-search')
 const clearSearchBtn = $('#clear-search-btn')
+const envFilter = $('#env-filter')
 const newItemBtn = $('#new-item-btn')
 const pasteFillBtn = $('#paste-fill-btn')
+const importBtn = $('#import-btn')
+const emptyNewBtn = $('#empty-new-btn')
+const emptyImportBtn = $('#empty-import-btn')
 const pasteFillFeedback = $('#paste-fill-feedback')
 const openSettingsBtn = $('#open-settings-btn')
 const lockNowBtn = $('#lock-now-btn')
@@ -75,17 +274,33 @@ const itemList = $('#item-list')
 const listEmpty = $('#list-empty')
 const detailEmpty = $('#detail-empty')
 const detailContent = $('#detail-content')
+const detailEngineBadge = $('#detail-engine-badge')
 const detailCategoryBadge = $('#detail-category-badge')
+const detailEnginePill = $('#detail-engine-pill')
+const detailEnvPill = $('#detail-env-pill')
+const detailTlsPill = $('#detail-tls-pill')
 const detailTitle = $('#detail-title')
 const detailFavoriteBtn = $('#detail-favorite-btn')
 const detailEditBtn = $('#detail-edit-btn')
 const detailDeleteBtn = $('#detail-delete-btn')
+const detailEndpointStrip = $('#detail-endpoint-strip')
+const detailHostCell = $('#detail-host-cell')
+const detailHost = $('#detail-host')
+const detailPortCell = $('#detail-port-cell')
+const detailPort = $('#detail-port')
+const detailDbCell = $('#detail-db-cell')
+const detailDbLabel = $('#detail-db-label')
+const detailDatabase = $('#detail-database')
 const detailUsernameRow = $('#detail-username-row')
 const detailUsername = $('#detail-username')
 const detailPasswordRow = $('#detail-password-row')
 const detailPassword = $('#detail-password')
 const detailRevealBtn = $('#detail-reveal-btn')
 const detailRevealHint = $('#detail-reveal-hint')
+const detailConnectCard = $('#detail-connect-card')
+const detailConnectMaskHint = $('#detail-connect-mask-hint')
+const detailCopyConnBtn = $('#detail-copy-conn-btn')
+const detailConnectPreview = $('#detail-connect-preview')
 const detailTotpRow = $('#detail-totp-row')
 const detailTotpCode = $('#detail-totp-code')
 const detailTotpTimer = $('#detail-totp-timer')
@@ -102,12 +317,37 @@ const toastStatus = $('#toast-status')
 const pasteFillDialog = $('#paste-fill-dialog')
 const pasteFillCandidateList = $('#paste-fill-candidate-list')
 const pasteFillCandidateError = $('#paste-fill-candidate-error')
+const pasteFillImportAllBtn = $('#paste-fill-import-all-btn')
+
+const importDialog = $('#import-dialog')
+const importReadClipboardBtn = $('#import-read-clipboard-btn')
+const importFileInput = $('#import-file-input')
+const importTextInput = $('#import-text-input')
+const importParseStatus = $('#import-parse-status')
+const importParseBtn = $('#import-parse-btn')
+const importResultsWrap = $('#import-results-wrap')
+const importSelectAll = $('#import-select-all')
+const importSelectedCount = $('#import-selected-count')
+const importCandidateList = $('#import-candidate-list')
+const importDialogError = $('#import-dialog-error')
+const importCommitBtn = $('#import-commit-btn')
 
 const itemDialog = $('#item-dialog')
 const itemDialogTitle = $('#item-dialog-title')
 const itemForm = $('#item-form')
+const itemQuickPasteBar = $('#item-quick-paste-bar')
+const itemQuickPasteBtn = $('#item-quick-paste-btn')
 const itemTitle = $('#item-title')
 const itemCategory = $('#item-category')
+const itemConnectionFieldset = $('#item-connection-fieldset')
+const itemEngine = $('#item-engine')
+const itemEnv = $('#item-env')
+const itemHost = $('#item-host')
+const itemPort = $('#item-port')
+const itemDatabaseLabel = $('#item-database-label')
+const itemDatabase = $('#item-database')
+const itemExtraParams = $('#item-extra-params')
+const itemTls = $('#item-tls')
 const itemUsername = $('#item-username')
 const itemPassword = $('#item-password')
 const itemPasswordToggle = $('[data-toggle-password="item-password"]')
@@ -163,8 +403,11 @@ let currentStatus = null
 let items = []
 let activeId = null
 let activeSecret = null
+let activeConnectionPreviews = []
+let activeCopyFormat = 'dotnet'
 let passwordRevealed = false
 let activeCategory = 'all'
+let activeEnvironment = 'all'
 let searchQuery = ''
 let editingItemId = null
 let confirmMode = null
@@ -179,7 +422,10 @@ let viewRevision = 0
 let itemDialogRevision = 0
 let pasteFillRevision = 0
 let pasteFillRequestId = null
+let importRevision = 0
+let importRequestId = null
 let importTitle = null
+let urlAutoSynced = true
 
 /**
  * 调用主进程密码箱安全通道。
@@ -199,6 +445,34 @@ async function invokeVault(operation, payload = {}) {
 function escapeHtml(value) {
   const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
   return String(value ?? '').replace(/[&<>"']/g, (ch) => map[ch])
+}
+
+/**
+ * 获取引擎元信息与简称徽标。
+ * @param {string} engine 服务引擎标识。
+ * @returns {{label:string,shortCode:string,kind:string,port:string,dbLabel:string,dbPlaceholder:string}} 引擎展示配置。
+ */
+function getEngineMeta(engine) {
+  return ENGINE_META[engine] || ENGINE_META.other
+}
+
+/**
+ * 根据分类返回列表与详情的默认徽标文字和样式分组。
+ * @param {object} summary 条目摘要。
+ * @returns {{shortCode:string,avatarKind:string}} 徽标配置。
+ */
+function resolveItemBadge(summary) {
+  if (summary.connection?.engine) {
+    const meta = getEngineMeta(summary.connection.engine)
+    return { shortCode: meta.shortCode, avatarKind: meta.kind }
+  }
+  if (summary.category === 'database') return { shortCode: 'DB', avatarKind: 'database' }
+  if (summary.category === 'middleware') return { shortCode: 'MW', avatarKind: 'middleware' }
+  if (summary.category === 'api-key') return { shortCode: 'AK', avatarKind: 'other' }
+  if (summary.category === 'card') return { shortCode: 'CD', avatarKind: 'other' }
+  if (summary.category === 'note') return { shortCode: 'NT', avatarKind: 'other' }
+  if (summary.category === 'login') return { shortCode: 'LG', avatarKind: 'other' }
+  return { shortCode: 'PW', avatarKind: 'other' }
 }
 
 /**
@@ -275,6 +549,70 @@ function setPasswordVisibility(input, button, shown) {
 }
 
 /**
+ * 根据当前选择的服务引擎更新端口占位提示与目标字段标签。
+ * @param {boolean} updatePortIfDefault 切换引擎时是否同步替换原默认端口。
+ * @param {string} previousEngine 切换前的引擎标识。
+ * @returns {void} 无返回值。
+ */
+function syncEngineHints(updatePortIfDefault = false, previousEngine = '') {
+  const meta = getEngineMeta(itemEngine.value)
+  itemDatabaseLabel.textContent = meta.dbLabel
+  itemDatabase.placeholder = meta.dbPlaceholder
+  itemPort.placeholder = meta.port || '可选'
+  if (updatePortIfDefault && previousEngine) {
+    const prevMeta = getEngineMeta(previousEngine)
+    if (itemPort.value && itemPort.value === prevMeta.port) {
+      itemPort.value = meta.port
+    }
+  }
+}
+
+/**
+ * 切换表单中数据库/中间件结构化连接区块的可见性。
+ * @returns {void} 无返回值。
+ */
+function toggleConnectionFieldset() {
+  const cat = itemCategory.value
+  const showConn = cat === 'database' || cat === 'middleware'
+  itemConnectionFieldset.hidden = !showConn
+}
+
+/**
+ * 由结构化主机、端口和数据库名拼出展示地址并同步到地址输入框。
+ * @returns {void} 无返回值。
+ */
+function syncDisplayUrlFromConnection() {
+  if (!urlAutoSynced) return
+  const host = itemHost.value.trim()
+  const port = itemPort.value.trim()
+  const db = itemDatabase.value.trim()
+  if (!host) {
+    itemUrl.value = db
+    return
+  }
+  const webMatch = /^(https?:\/\/)([^/]+?)(\/.*)?$/i.exec(host)
+  if (webMatch) {
+    const authority = webMatch[2]
+    const hasPort = /:\d+$/.test(authority) || /\]:\d+$/.test(authority)
+    const nextAuthority = !hasPort && port ? `${authority}:${port}` : authority
+    const suffix = db ? `/${db.replace(/^\/+/, '')}` : webMatch[3] || ''
+    itemUrl.value = `${webMatch[1]}${nextAuthority}${suffix}`
+    return
+  }
+  const multiNode = host.includes(',')
+  const hasInlinePort =
+    /(?:\]:\d+|[^:]:\d+)$/.test(host) || /^DSN\s+|^TNS\s+/i.test(host) || host.startsWith('/')
+  const endpoint = !multiNode && !hasInlinePort && port ? `${host}:${port}` : host
+  if (!db) {
+    itemUrl.value = endpoint
+  } else if (itemEngine.value === 'rabbitmq' && db === '/') {
+    itemUrl.value = `${endpoint}/`
+  } else {
+    itemUrl.value = `${endpoint}/${db.replace(/^\/+/, '')}`
+  }
+}
+
+/**
  * 清空关闭或锁定后的编辑草稿，并作废尚未完成的表单请求。
  * @returns {void} 无返回值。
  */
@@ -283,6 +621,10 @@ function clearItemDraft() {
   editingItemId = null
   for (const input of [
     itemTitle,
+    itemHost,
+    itemPort,
+    itemDatabase,
+    itemExtraParams,
     itemUsername,
     itemPassword,
     itemUrl,
@@ -292,13 +634,20 @@ function clearItemDraft() {
   ]) {
     input.value = ''
   }
-  itemCategory.value = 'login'
+  itemCategory.value = 'database'
+  itemEngine.value = 'postgresql'
+  itemEnv.value = ''
+  itemTls.checked = false
   itemFavorite.checked = false
+  urlAutoSynced = true
+  toggleConnectionFieldset()
+  syncEngineHints(false)
   setPasswordVisibility(itemPassword, itemPasswordToggle, false)
   setFormError(itemFormError, '')
   setFormError(itemImportNotice, '')
   itemImportKindField.hidden = true
   itemImportKind.value = ''
+  itemQuickPasteBar.hidden = true
   importTitle = null
   itemSubmitBtn.disabled = false
 }
@@ -319,6 +668,28 @@ function resetPasteFill() {
   if (pasteFillDialog.open) pasteFillDialog.close()
 
   // 只取消当前请求，避免异步清理误撤销新一轮候选。
+  if (requestId) void invokeVault('cancelClipboardCandidates', { requestId }).catch(() => {})
+}
+
+/**
+ * 清空批量导入弹窗的文本、识别结果与主进程候选状态。
+ * @returns {void} 无返回值。
+ */
+function resetImportModal() {
+  importRevision++
+  const requestId = importRequestId
+  importRequestId = null
+  importTextInput.value = ''
+  importFileInput.value = ''
+  importParseStatus.textContent = ''
+  importResultsWrap.hidden = true
+  importCandidateList.replaceChildren()
+  importSelectAll.checked = true
+  importSelectedCount.textContent = '0'
+  importCommitBtn.disabled = true
+  setFormError(importDialogError, '')
+  if (importDialog.open) importDialog.close()
+
   if (requestId) void invokeVault('cancelClipboardCandidates', { requestId }).catch(() => {})
 }
 
@@ -360,6 +731,7 @@ function hideRevealedSecrets(rerender = true) {
   const summary = items.find((item) => item.id === activeId)
   if (summary) {
     renderDetail(summary, null)
+    void refreshConnectionPreviews(summary.id)
   } else {
     updatePasswordMaskDisplay()
   }
@@ -373,12 +745,14 @@ function wipeClientSecrets() {
   // 作废已经发出的列表和详情请求，避免锁定后回填明文。
   viewRevision++
   resetPasteFill()
+  resetImportModal()
   clearItemDraft()
   stopTotpTimer()
   stopRevealTimer()
   items = []
   activeId = null
   activeSecret = null
+  activeConnectionPreviews = []
   passwordRevealed = false
   auditLogList.replaceChildren()
 
@@ -402,6 +776,8 @@ function wipeClientSecrets() {
   detailTitle.textContent = ''
   detailUsername.textContent = ''
   detailPassword.textContent = '••••••••••••'
+  detailConnectPreview.textContent = ''
+  detailConnectCard.hidden = true
   detailTotpCode.textContent = '------'
   detailNotes.textContent = ''
   detailUrl.textContent = ''
@@ -421,7 +797,6 @@ function wipeClientSecrets() {
  * @returns {Promise<void>} 视图切换及数据加载完成后的 Promise。
  */
 async function renderByStatus(status, allowAutoPrompt = false) {
-  // 后续状态结果应覆盖更早发出的查询。
   statusRequest++
   const previous = currentStatus
   currentStatus = status
@@ -501,7 +876,6 @@ function configureLockScreen(status, allowAutoPrompt) {
     setFormError(unlockError, `密码尝试次数过多，请 ${status.lockout.remainingSeconds} 秒后再试`)
   }
 
-  // 只有用户进入插件才允许弹出认证，锁屏或隐藏通知只更新门禁。
   if (allowAutoPrompt && win?.enabled && win?.available && win?.autoPrompt) {
     void triggerWindowsUnlock()
   } else {
@@ -532,7 +906,11 @@ function updateFooterWindowsBadge(windowsAuth) {
  */
 async function loadItems() {
   const revision = viewRevision
-  const res = await invokeVault('list', { query: searchQuery, category: activeCategory })
+  const res = await invokeVault('list', {
+    query: searchQuery,
+    category: activeCategory,
+    environment: activeEnvironment
+  })
   if (revision !== viewRevision) return
   if (!res.success) {
     if (res.code === 'VAULT_LOCKED') {
@@ -555,6 +933,7 @@ async function loadItems() {
   if (items.length === 0) {
     activeId = null
     activeSecret = null
+    activeConnectionPreviews = []
     stopTotpTimer()
     detailContent.hidden = true
     detailEmpty.hidden = false
@@ -567,16 +946,17 @@ async function loadItems() {
 }
 
 /**
- * 渲染左侧密码条目列表。
+ * 渲染左侧密码条目列表（包含引擎徽标与环境标签）。
  * @returns {void} 无返回值。
  */
 function renderItemList() {
   if (items.length === 0) {
     itemList.innerHTML = ''
     listEmpty.hidden = false
-    listEmpty.textContent = searchQuery
-      ? '没有匹配当前搜索条件的记录'
-      : '当前分类下暂无记录，点击“+ 新建”添加'
+    listEmpty.textContent =
+      searchQuery || activeEnvironment !== 'all'
+        ? '没有匹配当前筛选条件的记录'
+        : '当前分类下暂无记录，点击“+ 新建”或“批量导入”添加'
     return
   }
 
@@ -584,7 +964,10 @@ function renderItemList() {
   itemList.innerHTML = items
     .map((item) => {
       const selected = item.id === activeId ? 'true' : 'false'
-      const subtitle = item.username || item.url || CATEGORY_LABELS[item.category] || ''
+      const { shortCode, avatarKind } = resolveItemBadge(item)
+      const env = item.connection?.environment || ''
+      const envLabel = ENVIRONMENT_LABELS[env] || ''
+      const subtitle = item.url || item.username || CATEGORY_LABELS[item.category] || '密码条目'
       return `
         <button
           type="button"
@@ -593,15 +976,75 @@ function renderItemList() {
           data-item-id="${escapeHtml(item.id)}"
           aria-selected="${selected}"
         >
-          <span class="vault-row-top">
-            <span class="vault-row-title">${escapeHtml(item.title)}</span>
-            ${item.favorite ? '<span class="star-mark" aria-label="已收藏">★</span>' : ''}
+          <span class="row-avatar" data-kind="${escapeHtml(avatarKind)}" aria-hidden="true">${escapeHtml(shortCode)}</span>
+          <span class="row-main">
+            <span class="vault-row-top">
+              <span class="vault-row-title">${escapeHtml(item.title)}</span>
+              <span class="vault-row-badges">
+                ${envLabel ? `<span class="env-pill" data-env="${escapeHtml(env)}">${escapeHtml(envLabel)}</span>` : ''}
+                ${item.favorite ? '<span class="star-mark" aria-label="已收藏">★</span>' : ''}
+              </span>
+            </span>
+            <span class="vault-row-sub">${escapeHtml(subtitle)}</span>
           </span>
-          <span class="vault-row-sub">${escapeHtml(subtitle)}</span>
         </button>
       `
     })
     .join('')
+}
+
+/**
+ * 向主进程请求条目的脱敏连接配置预览（不解密敏感字段）。
+ * @param {string} id 条目 ID。
+ * @returns {Promise<void>} 预览渲染完成后的 Promise。
+ */
+async function refreshConnectionPreviews(id) {
+  const revision = viewRevision
+  const res = await invokeVault('getConnectionPreviews', { id })
+  if (revision !== viewRevision || activeId !== id) return
+  if (res.success && Array.isArray(res.previews) && res.previews.length > 0) {
+    const summary = items.find((item) => item.id === id)
+    if (summary && !summary.connection?.host && !summary.url) {
+      activeConnectionPreviews = []
+      renderConnectionPreviewCard(summary)
+      return
+    }
+    activeConnectionPreviews = res.previews
+  } else {
+    activeConnectionPreviews = []
+  }
+  const summary = items.find((item) => item.id === id)
+  if (summary) renderConnectionPreviewCard(summary)
+}
+
+/**
+ * 渲染连接配置快速复制卡片中的格式页签与预览代码。
+ * @param {object} summary 当前条目摘要。
+ * @returns {void} 无返回值。
+ */
+function renderConnectionPreviewCard(summary) {
+  const snippets =
+    passwordRevealed && activeSecret?.id === summary.id && activeSecret.connectionSnippets?.length
+      ? activeSecret.connectionSnippets
+      : activeConnectionPreviews
+
+  const hasEndpoint = Boolean(summary.connection?.host || summary.url)
+  if (!snippets.length || !hasEndpoint) {
+    detailConnectCard.hidden = true
+    detailConnectPreview.textContent = ''
+    return
+  }
+
+  detailConnectCard.hidden = false
+  detailConnectMaskHint.hidden = passwordRevealed || !summary.hasPassword
+  const current = snippets.find((item) => item.format === activeCopyFormat) || snippets[0]
+  activeCopyFormat = current.format
+
+  for (const tab of document.querySelectorAll('.connect-tab')) {
+    const isActive = tab.dataset.connFormat === activeCopyFormat
+    tab.setAttribute('aria-selected', isActive ? 'true' : 'false')
+  }
+  detailConnectPreview.textContent = current.code
 }
 
 /**
@@ -614,6 +1057,7 @@ async function selectItem(id) {
   if (!summary) return
 
   activeId = id
+  activeConnectionPreviews = []
   stopTotpTimer()
   hideRevealedSecrets(false)
 
@@ -622,6 +1066,7 @@ async function selectItem(id) {
   }
 
   renderDetail(summary, null)
+  void refreshConnectionPreviews(id)
 
   if (!summary.hasTotp) {
     detailTotpRow.hidden = true
@@ -651,10 +1096,50 @@ function renderDetail(summary, secret = null) {
   detailEmpty.hidden = true
   detailContent.hidden = false
 
+  const conn = summary.connection
+  const { shortCode, avatarKind } = resolveItemBadge(summary)
+  if (conn || summary.category === 'database' || summary.category === 'middleware') {
+    detailEngineBadge.hidden = false
+    detailEngineBadge.textContent = shortCode
+    detailEngineBadge.dataset.kind = avatarKind
+  } else {
+    detailEngineBadge.hidden = true
+  }
+
   detailCategoryBadge.textContent = CATEGORY_LABELS[summary.category] || '其他'
+  if (conn?.engine && conn.engine !== 'other') {
+    detailEnginePill.hidden = false
+    detailEnginePill.textContent = getEngineMeta(conn.engine).label
+  } else {
+    detailEnginePill.hidden = true
+  }
+
+  const envLabel = conn?.environment ? ENVIRONMENT_LABELS[conn.environment] : ''
+  if (envLabel) {
+    detailEnvPill.hidden = false
+    detailEnvPill.textContent = envLabel
+    detailEnvPill.dataset.env = conn.environment
+  } else {
+    detailEnvPill.hidden = true
+  }
+
+  detailTlsPill.hidden = !conn?.tls
   detailTitle.textContent = summary.title
   detailFavoriteBtn.setAttribute('aria-pressed', summary.favorite ? 'true' : 'false')
   detailFavoriteBtn.textContent = summary.favorite ? '已收藏 ★' : '收藏'
+
+  if (conn && (conn.host || conn.port || conn.database)) {
+    detailEndpointStrip.hidden = false
+    detailHostCell.hidden = !conn.host
+    detailHost.textContent = conn.host || ''
+    detailPortCell.hidden = !conn.port
+    detailPort.textContent = conn.port || ''
+    detailDbCell.hidden = !conn.database
+    detailDbLabel.textContent = getEngineMeta(conn.engine).dbLabel
+    detailDatabase.textContent = conn.database || ''
+  } else {
+    detailEndpointStrip.hidden = true
+  }
 
   if (summary.username) {
     detailUsernameRow.hidden = false
@@ -669,6 +1154,8 @@ function renderDetail(summary, secret = null) {
   } else {
     detailPasswordRow.hidden = true
   }
+
+  renderConnectionPreviewCard(summary)
 
   if (secret?.totp) {
     detailTotpRow.hidden = false
@@ -825,26 +1312,49 @@ async function refreshStatus(allowAutoPrompt = false) {
 /**
  * 打开新建或编辑条目的原生模态对话框，并按需回填粘贴草稿。
  * @param {object|null} item 编辑模式下传入现有摘要，新建模式下传入 null。
- * @param {{name:string,kind:string,url:string,username:string,password:string,warnings:string[]}|null} draft 用户选中的粘贴草稿。
+ * @param {object|null} draft 用户选中的粘贴草稿。
  * @returns {void} 无返回值。
  */
 function openItemModal(item = null, draft = null) {
-  if (!currentStatus?.unlocked || itemDialog.open || settingsDialog.open || confirmDialog.open)
+  if (
+    !currentStatus?.unlocked ||
+    itemDialog.open ||
+    settingsDialog.open ||
+    confirmDialog.open ||
+    importDialog.open
+  ) {
     return
+  }
 
-  // 新编辑会话独立于之前的保存或解析请求。
   resetPasteFill()
   clearItemDraft()
   editingItemId = item ? item.id : null
   itemDialogTitle.textContent = item ? '编辑密码条目' : '新建密码条目'
   itemSubmitBtn.textContent = item ? '保存修改' : '保存条目'
+  itemQuickPasteBar.hidden = Boolean(item || draft)
 
+  const defaultNewCategory =
+    activeCategory === 'all' || activeCategory === 'favorites' ? 'database' : activeCategory
   itemTitle.value = item?.title ?? draft?.name ?? ''
-  itemCategory.value = item?.category ?? 'login'
+  itemCategory.value = item?.category ?? draft?.suggestedCategory ?? defaultNewCategory
   itemUsername.value = item?.username ?? draft?.username ?? ''
   itemUrl.value = item?.url ?? draft?.url ?? ''
   itemTags.value = item?.tags?.join(', ') ?? ''
   itemFavorite.checked = !!item?.favorite
+
+  const conn = item?.connection ?? draft?.connectionHint
+  if (conn) {
+    itemEngine.value = ENGINE_META[conn.engine] ? conn.engine : 'other'
+    itemEnv.value = conn.environment || ''
+    itemHost.value = conn.host || ''
+    itemPort.value = conn.port || ''
+    itemDatabase.value = conn.database || ''
+    itemTls.checked = Boolean(conn.tls)
+    itemExtraParams.value = conn.extraParams || ''
+  }
+  urlAutoSynced = !itemUrl.value || Boolean(conn)
+  toggleConnectionFieldset()
+  syncEngineHints(false)
 
   if (item && activeSecret && activeSecret.id === item.id) {
     itemPassword.value = activeSecret.password || ''
@@ -869,14 +1379,18 @@ function openItemModal(item = null, draft = null) {
 }
 
 /**
- * 将手动选择的数据库类型带入建议名称，保留用户已经编辑的名称。
+ * 将手动选择的数据库类型带入建议名称与引擎选择，保留用户已经编辑的名称。
  * @returns {void} 无返回值。
  */
 function applyImportKind() {
   if (!importTitle) return
   const { original, kind, suggested } = importTitle
-  // 类型只用于命名，保存仍使用已有的条目字段。
   const chosen = itemImportKind.value
+  if (chosen && IMPORT_KIND_TO_ENGINE[chosen]) {
+    const prevEngine = itemEngine.value
+    itemEngine.value = IMPORT_KIND_TO_ENGINE[chosen]
+    syncEngineHints(true, prevEngine)
+  }
   const proposed = chosen
     ? original
         .split(' · ')
@@ -889,13 +1403,14 @@ function applyImportKind() {
 }
 
 /**
- * 显示候选摘要，待用户明确选择后再向主进程索取该草稿。
- * @param {{name:string,kind:string,url:string}[]} candidates 主进程批准显示的候选摘要。
+ * 显示候选摘要，待用户明确选择后再向主进程索取该草稿，或直接批量导入。
+ * @param {object[]} candidates 主进程批准显示的候选摘要。
  * @param {string} requestId 候选所属的请求标识。
  * @returns {void} 无返回值。
  */
 function openPasteFillCandidates(candidates, requestId) {
   pasteFillRequestId = requestId
+  pasteFillImportAllBtn.textContent = `全部批量导入 (${candidates.length} 条)`
   const list = document.createDocumentFragment()
   for (const [index, candidate] of candidates.entries()) {
     const option = document.createElement('li')
@@ -904,10 +1419,11 @@ function openPasteFillCandidates(candidates, requestId) {
     button.className = 'subtle-btn paste-fill-candidate'
     button.dataset.pasteFillIndex = String(index)
 
-    // 候选只显示可公开的名称和定位信息，并以纯文本插入页面。
+    const info = document.createElement('div')
+    info.className = 'candidate-info'
     const title = document.createElement('strong')
     title.textContent = candidate.name || candidate.kind || '待填写名称的条目'
-    button.append(title)
+    info.append(title)
     const summary = [candidate.kind !== title.textContent ? candidate.kind : '', candidate.url]
       .filter(Boolean)
       .join(' · ')
@@ -915,8 +1431,32 @@ function openPasteFillCandidates(candidates, requestId) {
       const detail = document.createElement('span')
       detail.className = 'hint'
       detail.textContent = summary
-      button.append(detail)
+      info.append(detail)
     }
+
+    const meta = document.createElement('div')
+    meta.className = 'candidate-meta'
+    if (candidate.environment && ENVIRONMENT_LABELS[candidate.environment]) {
+      const envBadge = document.createElement('span')
+      envBadge.className = 'env-pill'
+      envBadge.dataset.env = candidate.environment
+      envBadge.textContent = ENVIRONMENT_LABELS[candidate.environment]
+      meta.append(envBadge)
+    }
+    if (candidate.hasUsername) {
+      const userBadge = document.createElement('span')
+      userBadge.className = 'pill subtle-pill'
+      userBadge.textContent = '含账号'
+      meta.append(userBadge)
+    }
+    if (candidate.hasPassword) {
+      const passBadge = document.createElement('span')
+      passBadge.className = 'pill'
+      passBadge.textContent = '含密码'
+      meta.append(passBadge)
+    }
+
+    button.append(info, meta)
     option.append(button)
     list.append(option)
   }
@@ -934,10 +1474,12 @@ async function readClipboardForFill() {
     pasteFillBtn.disabled ||
     pasteFillDialog.open ||
     itemDialog.open ||
+    importDialog.open ||
     settingsDialog.open ||
     confirmDialog.open
-  )
+  ) {
     return
+  }
 
   const revision = ++pasteFillRevision
   pasteFillBtn.disabled = true
@@ -945,7 +1487,6 @@ async function readClipboardForFill() {
   try {
     const result = await invokeVault('parseClipboard')
     if (revision !== pasteFillRevision) {
-      // 视图变化后不保留未显示的候选，取消操作按请求标识隔离。
       if (result.requestId) {
         void invokeVault('cancelClipboardCandidates', { requestId: result.requestId }).catch(
           () => {}
@@ -991,7 +1532,6 @@ async function selectPasteFillCandidate(event) {
       return
     }
 
-    // 主进程已消费此选择，关闭对话框时无需再次取消。
     pasteFillRequestId = null
     openItemModal(null, result.draft)
   } catch {
@@ -1004,13 +1544,232 @@ async function selectPasteFillCandidate(event) {
 }
 
 /**
+ * 将多候选剪贴板识别结果全部一次性加密导入密码箱。
+ * @returns {Promise<void>} 导入完成后结束的 Promise。
+ */
+async function importAllPasteCandidates() {
+  const requestId = pasteFillRequestId
+  if (!requestId || !pasteFillDialog.open || pasteFillImportAllBtn.disabled) return
+  const revision = pasteFillRevision
+  pasteFillImportAllBtn.disabled = true
+  setFormError(pasteFillCandidateError, '')
+  try {
+    const res = await invokeVault('importClipboardCandidates', { requestId })
+    if (revision !== pasteFillRevision || !pasteFillDialog.open) return
+    if (!res.success) {
+      setFormError(pasteFillCandidateError, res.reason || '批量导入失败，请重试')
+      return
+    }
+    pasteFillRequestId = null
+    pasteFillDialog.close('imported')
+    if (res.items?.[0]?.id) activeId = res.items[0].id
+    await loadItems()
+    showToast(`已加密导入 ${res.count} 条连接`)
+  } catch {
+    if (revision === pasteFillRevision && pasteFillDialog.open) {
+      setFormError(pasteFillCandidateError, '批量导入失败，请重试')
+    }
+  } finally {
+    if (revision === pasteFillRevision) pasteFillImportAllBtn.disabled = false
+  }
+}
+
+/**
+ * 打开批量导入与智能识别弹窗。
+ * @returns {void} 无返回值。
+ */
+function openImportModal() {
+  if (
+    !currentStatus?.unlocked ||
+    importDialog.open ||
+    itemDialog.open ||
+    settingsDialog.open ||
+    confirmDialog.open
+  ) {
+    return
+  }
+  resetPasteFill()
+  resetImportModal()
+  importDialog.showModal()
+  importTextInput.focus()
+}
+
+/**
+ * 更新批量导入清单的已勾选计数与按钮可用状态。
+ * @returns {void} 无返回值。
+ */
+function updateImportSelectionCount() {
+  const checkboxes = Array.from(importCandidateList.querySelectorAll('input[type="checkbox"]'))
+  const checked = checkboxes.filter((cb) => cb.checked).length
+  importSelectedCount.textContent = String(checked)
+  importSelectAll.checked = checkboxes.length > 0 && checked === checkboxes.length
+  importCommitBtn.disabled = checked === 0 || !importRequestId
+  importCommitBtn.textContent = checked > 0 ? `批量加密导入 (${checked} 条)` : '批量加密导入'
+}
+
+/**
+ * 渲染批量导入候选复选清单。
+ * @param {object[]} candidates 主进程识别后的脱敏候选摘要列表。
+ * @returns {void} 无返回值。
+ */
+function renderImportCandidates(candidates) {
+  const fragment = document.createDocumentFragment()
+  for (const [index, candidate] of candidates.entries()) {
+    const li = document.createElement('li')
+    li.className = 'import-candidate-row'
+
+    const label = document.createElement('label')
+    label.className = 'import-candidate-check'
+
+    const checkbox = document.createElement('input')
+    checkbox.type = 'checkbox'
+    checkbox.checked = true
+    checkbox.dataset.importIndex = String(index)
+
+    const textWrap = document.createElement('span')
+    textWrap.className = 'import-candidate-text'
+
+    const title = document.createElement('span')
+    title.className = 'import-candidate-title'
+    title.textContent = candidate.name || candidate.kind || '未命名连接'
+    textWrap.append(title)
+
+    const detailParts = [
+      candidate.kind,
+      candidate.url,
+      candidate.hasUsername ? '含账号' : '',
+      candidate.hasPassword ? '含密码' : '',
+      ...(candidate.warnings || [])
+    ].filter(Boolean)
+    const sub = document.createElement('span')
+    sub.className = 'hint'
+    sub.textContent = detailParts.join(' · ')
+    textWrap.append(sub)
+
+    label.append(checkbox, textWrap)
+
+    const actions = document.createElement('div')
+    actions.className = 'candidate-meta'
+    if (candidate.environment && ENVIRONMENT_LABELS[candidate.environment]) {
+      const envBadge = document.createElement('span')
+      envBadge.className = 'env-pill'
+      envBadge.dataset.env = candidate.environment
+      envBadge.textContent = ENVIRONMENT_LABELS[candidate.environment]
+      actions.append(envBadge)
+    }
+    const editBtn = document.createElement('button')
+    editBtn.type = 'button'
+    editBtn.className = 'subtle-btn compact'
+    editBtn.dataset.importEditIndex = String(index)
+    editBtn.textContent = '核对编辑'
+    actions.append(editBtn)
+
+    li.append(label, actions)
+    fragment.append(li)
+  }
+
+  importCandidateList.replaceChildren(fragment)
+  importResultsWrap.hidden = candidates.length === 0
+  updateImportSelectionCount()
+}
+
+/**
+ * 解析批量导入弹窗中的配置文本并展示可勾选候选列表。
+ * @returns {Promise<void>} 识别完成后结束的 Promise。
+ */
+async function parseImportText() {
+  if (!importDialog.open || importParseBtn.disabled) return
+  setFormError(importDialogError, '')
+  const text = importTextInput.value
+  if (!text.trim()) {
+    setFormError(importDialogError, '请先粘贴或选择包含连接信息的配置文件')
+    importTextInput.focus()
+    return
+  }
+
+  const prevId = importRequestId
+  importRequestId = null
+  if (prevId) void invokeVault('cancelClipboardCandidates', { requestId: prevId }).catch(() => {})
+
+  const revision = ++importRevision
+  importParseBtn.disabled = true
+  importParseStatus.textContent = '正在本地解析配置…'
+  try {
+    const res = await invokeVault('parseText', { text })
+    if (revision !== importRevision || !importDialog.open) {
+      if (res.requestId) {
+        void invokeVault('cancelClipboardCandidates', { requestId: res.requestId }).catch(() => {})
+      }
+      return
+    }
+    if (!res.success || !res.candidates?.length || !res.requestId) {
+      importResultsWrap.hidden = true
+      importParseStatus.textContent = ''
+      updateImportSelectionCount()
+      setFormError(importDialogError, res.reason || '未识别到可导入的连接配置')
+      return
+    }
+
+    importRequestId = res.requestId
+    importParseStatus.textContent = `已识别 ${res.candidates.length} 条连接（明文仅保留在主进程等待导入）`
+    renderImportCandidates(res.candidates)
+  } catch {
+    if (revision === importRevision && importDialog.open) {
+      importParseStatus.textContent = ''
+      setFormError(importDialogError, '解析配置失败，请检查内容后重试')
+    }
+  } finally {
+    if (revision === importRevision) importParseBtn.disabled = false
+  }
+}
+
+/**
+ * 提交批量导入弹窗中勾选的连接并原子写入密码箱。
+ * @returns {Promise<void>} 批量导入完成后结束的 Promise。
+ */
+async function commitBatchImport() {
+  if (!importDialog.open || !importRequestId || importCommitBtn.disabled) return
+  const indices = Array.from(importCandidateList.querySelectorAll('input[type="checkbox"]:checked'))
+    .map((cb) => Number(cb.dataset.importIndex))
+    .filter((idx) => Number.isInteger(idx))
+  if (indices.length === 0) {
+    setFormError(importDialogError, '请至少勾选一条连接')
+    return
+  }
+
+  const requestId = importRequestId
+  const revision = importRevision
+  importCommitBtn.disabled = true
+  setFormError(importDialogError, '')
+  try {
+    const res = await invokeVault('importClipboardCandidates', { requestId, indices })
+    if (revision !== importRevision || !importDialog.open) return
+    if (!res.success) {
+      setFormError(importDialogError, res.reason || '批量导入失败，请重新识别后再试')
+      return
+    }
+    importRequestId = null
+    resetImportModal()
+    if (res.items?.[0]?.id) activeId = res.items[0].id
+    await loadItems()
+    showToast(`已加密导入 ${res.count} 条连接`)
+  } catch {
+    if (revision === importRevision && importDialog.open) {
+      setFormError(importDialogError, '批量导入失败，请重试')
+    }
+  } finally {
+    if (revision === importRevision) updateImportSelectionCount()
+  }
+}
+
+/**
  * 打开安全设置对话框并回填最新策略。
  * @returns {void} 无返回值。
  */
 function openSettingsModal() {
   if (!currentStatus) return
-  // 切换到设置时，后台解析不应再弹出新建表单。
   resetPasteFill()
+  resetImportModal()
   setFormError(settingsError, '')
   setFormError(cpError, '')
   cpSuccess.hidden = true
@@ -1105,22 +1864,16 @@ function openConfirmModal(mode) {
   }
 
   resetPasteFill()
+  resetImportModal()
   confirmDialog.showModal()
 }
 
 // 注册所有密码显隐切换按钮。
 for (const toggleBtn of document.querySelectorAll('[data-toggle-password]')) {
-  toggleBtn.addEventListener(
-    'click',
-    /**
-     * 切换当前密码字段的显示方式。
-     * @returns {void} 无返回值。
-     */
-    () => {
-      const input = document.getElementById(toggleBtn.dataset.togglePassword)
-      if (input) setPasswordVisibility(input, toggleBtn, input.type === 'password')
-    }
-  )
+  toggleBtn.addEventListener('click', () => {
+    const input = document.getElementById(toggleBtn.dataset.togglePassword)
+    if (input) setPasswordVisibility(input, toggleBtn, input.type === 'password')
+  })
 }
 
 // 注册原生对话框的关闭按钮与 returnValue 清理。
@@ -1131,38 +1884,28 @@ for (const closeBtn of document.querySelectorAll('[data-close-dialog]')) {
   })
 }
 
-for (const dialog of [itemDialog, settingsDialog, confirmDialog]) {
+for (const dialog of [itemDialog, settingsDialog, confirmDialog, importDialog]) {
   dialog.addEventListener('close', () => {
     dialog.returnValue = ''
   })
 }
 
-itemDialog.addEventListener(
-  'close',
-  /**
-   * 清除由取消按钮、关闭按钮或 Esc 结束的条目草稿，未显式展开时同步回收临时明文对象。
-   * @returns {void} 无返回值。
-   */
-  () => {
-    if (!itemDialog.open) {
-      clearItemDraft()
-      if (!passwordRevealed) {
-        activeSecret = null
-      }
+itemDialog.addEventListener('close', () => {
+  if (!itemDialog.open) {
+    clearItemDraft()
+    if (!passwordRevealed) {
+      activeSecret = null
     }
   }
-)
+})
 
-pasteFillDialog.addEventListener(
-  'close',
-  /**
-   * 候选窗口取消后释放主进程保存的待选结果。
-   * @returns {void} 无返回值。
-   */
-  () => {
-    if (!pasteFillDialog.open && pasteFillRequestId) resetPasteFill()
-  }
-)
+pasteFillDialog.addEventListener('close', () => {
+  if (!pasteFillDialog.open && pasteFillRequestId) resetPasteFill()
+})
+
+importDialog.addEventListener('close', () => {
+  if (!importDialog.open) resetImportModal()
+})
 
 setupPassword.addEventListener('input', () => {
   setFormError(setupError, '')
@@ -1254,10 +1997,112 @@ lockNowBtn.addEventListener('click', async () => {
 })
 
 newItemBtn.addEventListener('click', () => openItemModal(null))
+emptyNewBtn.addEventListener('click', () => openItemModal(null))
 pasteFillBtn.addEventListener('click', readClipboardForFill)
+importBtn.addEventListener('click', openImportModal)
+emptyImportBtn.addEventListener('click', openImportModal)
 pasteFillCandidateList.addEventListener('click', selectPasteFillCandidate)
+pasteFillImportAllBtn.addEventListener('click', importAllPasteCandidates)
 itemImportKind.addEventListener('change', applyImportKind)
 openSettingsBtn.addEventListener('click', () => openSettingsModal())
+
+itemQuickPasteBtn.addEventListener('click', async () => {
+  if (itemDialog.open) itemDialog.close('switch-to-paste')
+  await readClipboardForFill()
+})
+
+// 表单连接字段联动控制。
+let previousEngineVal = itemEngine.value
+itemCategory.addEventListener('change', toggleConnectionFieldset)
+itemEngine.addEventListener('focus', () => {
+  previousEngineVal = itemEngine.value
+})
+itemEngine.addEventListener('change', () => {
+  syncEngineHints(true, previousEngineVal)
+  previousEngineVal = itemEngine.value
+})
+for (const input of [itemHost, itemPort, itemDatabase]) {
+  input.addEventListener('input', syncDisplayUrlFromConnection)
+}
+itemUrl.addEventListener('input', () => {
+  urlAutoSynced = !itemUrl.value.trim()
+})
+
+// 批量导入事件监听。
+importReadClipboardBtn.addEventListener('click', async () => {
+  setFormError(importDialogError, '')
+  try {
+    if (navigator.clipboard?.readText) {
+      const clipText = await navigator.clipboard.readText()
+      if (clipText) {
+        importTextInput.value = clipText
+        await parseImportText()
+        return
+      }
+    }
+  } catch {
+    // 浏览器剪贴板读取受限时引导直接 Ctrl+V 或一键识别剪贴板。
+  }
+  importDialog.close('use-paste-fill')
+  await readClipboardForFill()
+})
+
+importFileInput.addEventListener('change', async () => {
+  setFormError(importDialogError, '')
+  const file = importFileInput.files?.[0]
+  if (!file) return
+  if (file.size > MAX_IMPORT_FILE_BYTES) {
+    setFormError(importDialogError, '配置文件超过 64 KiB，请拆分后导入')
+    importFileInput.value = ''
+    return
+  }
+  try {
+    importTextInput.value = await file.text()
+    await parseImportText()
+  } catch {
+    setFormError(importDialogError, '读取配置文件失败，请检查文件编码')
+  }
+})
+
+importParseBtn.addEventListener('click', parseImportText)
+importCommitBtn.addEventListener('click', commitBatchImport)
+
+importSelectAll.addEventListener('change', () => {
+  for (const cb of importCandidateList.querySelectorAll('input[type="checkbox"]')) {
+    cb.checked = importSelectAll.checked
+  }
+  updateImportSelectionCount()
+})
+
+importCandidateList.addEventListener('change', (event) => {
+  if (event.target instanceof HTMLInputElement && event.target.type === 'checkbox') {
+    updateImportSelectionCount()
+  }
+})
+
+importCandidateList.addEventListener('click', async (event) => {
+  const editBtn = event.target.closest('[data-import-edit-index]')
+  if (!editBtn || !importRequestId || !importDialog.open) return
+  const index = Number(editBtn.dataset.importEditIndex)
+  const requestId = importRequestId
+  const revision = importRevision
+  setFormError(importDialogError, '')
+  try {
+    const res = await invokeVault('selectClipboardCandidate', { requestId, index })
+    if (revision !== importRevision || !importDialog.open) return
+    if (!res.success || !res.draft) {
+      setFormError(importDialogError, res.reason || '识别结果已过期，请重新点击智能识别')
+      return
+    }
+    importRequestId = null
+    resetImportModal()
+    openItemModal(null, res.draft)
+  } catch {
+    if (revision === importRevision && importDialog.open) {
+      setFormError(importDialogError, '打开草稿失败，请重试')
+    }
+  }
+})
 
 vaultSearch.addEventListener('input', () => {
   searchQuery = vaultSearch.value
@@ -1273,6 +2118,11 @@ clearSearchBtn.addEventListener('click', () => {
   vaultSearch.value = ''
   clearSearchBtn.hidden = true
   vaultSearch.focus()
+  void loadItems()
+})
+
+envFilter.addEventListener('change', () => {
+  activeEnvironment = envFilter.value || 'all'
   void loadItems()
 })
 
@@ -1334,6 +2184,20 @@ detailRevealBtn.addEventListener('click', async () => {
   startRevealAutoHide()
 })
 
+for (const tab of document.querySelectorAll('.connect-tab')) {
+  tab.addEventListener('click', () => {
+    activeCopyFormat = tab.dataset.connFormat || 'dotnet'
+    const summary = items.find((item) => item.id === activeId)
+    if (summary) renderConnectionPreviewCard(summary)
+  })
+}
+
+detailCopyConnBtn.addEventListener('click', async () => {
+  if (!activeId) return
+  const res = await invokeVault('copyConnection', { id: activeId, format: activeCopyFormat })
+  await reportCopyResult(res)
+})
+
 detailFavoriteBtn.addEventListener('click', async () => {
   if (!activeId) return
   const res = await invokeVault('toggleFavorite', { id: activeId })
@@ -1376,10 +2240,11 @@ async function reportCopyResult(res) {
     showToast(res.reason || '复制失败')
     return
   }
+  const prefix = res.formatLabel ? `已复制 ${res.formatLabel}` : '已安全复制'
   if (res.autoClearSeconds > 0) {
-    showToast(`已安全复制，${res.autoClearSeconds} 秒后自动清空剪贴板`)
+    showToast(`${prefix}，${res.autoClearSeconds} 秒后自动清空剪贴板`)
   } else {
-    showToast('已复制到剪贴板')
+    showToast(prefix)
   }
 }
 
@@ -1409,7 +2274,6 @@ function protectClipboardSelection(event) {
   const fromEditor = target instanceof HTMLElement && itemForm.contains(target)
   if (!fromDetail && !fromEditor) return
 
-  // 浏览器原生写入缺少系统排除标记，剪切也不能在写入成功前移除输入。
   event.preventDefault()
   if (event.type === 'cut') {
     showToast('请先复制选中的内容，再删除原文')
@@ -1451,7 +2315,6 @@ async function generateItemPassword() {
     symbols: genSym.checked,
     excludeAmbiguous: genAmbig.checked
   })
-  // 避免迟到的生成密码回填进已关闭或重新打开的表单。
   if (revision !== itemDialogRevision || !itemDialog.open) return
   if (!res.success) {
     setFormError(itemFormError, res.reason || '生成密码失败')
@@ -1482,17 +2345,42 @@ async function submitItem(event) {
     .map((tag) => tag.trim())
     .filter(Boolean)
 
-  // 仅提交表单中的可保存字段，不发送导入识别结果或候选标识。
+  const category = itemCategory.value
+  const url = itemUrl.value.trim()
+  const host = itemHost.value.trim()
+  const port = itemPort.value.trim()
+  const database = itemDatabase.value.trim()
+  const environment = itemEnv.value
+  const extraParams = itemExtraParams.value.trim()
+  const tls = itemTls.checked
+
+  const isConnCategory = category === 'database' || category === 'middleware'
+  const hasConnFields = Boolean(
+    host || port || database || environment || extraParams || tls || url
+  )
   const payload = {
     title,
-    category: itemCategory.value,
+    category,
     username: itemUsername.value.trim(),
     password: itemPassword.value,
-    url: itemUrl.value.trim(),
+    url,
     totpSecret: itemTotp.value.trim(),
     tags,
     notes: itemNotes.value,
-    favorite: itemFavorite.checked
+    favorite: itemFavorite.checked,
+    ...(isConnCategory && hasConnFields
+      ? {
+          connection: {
+            engine: itemEngine.value,
+            host,
+            port,
+            database,
+            environment,
+            tls,
+            extraParams
+          }
+        }
+      : {})
   }
 
   const revision = itemDialogRevision
@@ -1504,7 +2392,6 @@ async function submitItem(event) {
       ? await invokeVault('update', { id: itemId, ...payload })
       : await invokeVault('create', payload)
     if (revision !== itemDialogRevision || !itemDialog.open) {
-      // 已发出的保存仍可能成功，刷新同一解锁会话的列表但不触碰新草稿。
       if (res.success && currentView === viewRevision) await loadItems()
       return
     }
@@ -1592,6 +2479,7 @@ confirmForm.addEventListener('submit', async (event) => {
     confirmDialog.close('confirmed')
     activeId = null
     activeSecret = null
+    activeConnectionPreviews = []
     await loadItems()
     showToast('条目已删除')
     return
@@ -1601,60 +2489,57 @@ confirmForm.addEventListener('submit', async (event) => {
     const res = await invokeVault('resetVault', { confirmText: confirmTextInput.value.trim() })
     if (!res.success) {
       setFormError(confirmError, res.reason || '重置密码箱失败')
-      confirmTextInput.focus()
       return
     }
     confirmDialog.close('confirmed')
+    wipeClientSecrets()
     await renderByStatus(res.status)
+    showToast('密码箱已清空并重置')
   }
 })
 
-// 快捷键支持，且遵循 IME 组合输入保护规则。
+// 快捷键：Ctrl/Cmd + K 搜索，Ctrl/Cmd + N 新建，Ctrl/Cmd + I 导入，Ctrl/Cmd + L 锁定。
 document.addEventListener('keydown', (event) => {
-  if (event.isComposing) return
+  if (!currentStatus?.unlocked) return
   const mod = event.ctrlKey || event.metaKey
-  if (!mod) return
+  if (!mod || event.altKey) return
 
-  if (!vaultScreen.hidden) {
-    if (event.key.toLowerCase() === 'k') {
-      event.preventDefault()
-      vaultSearch.focus()
-      vaultSearch.select()
-    } else if (event.key.toLowerCase() === 'n') {
-      event.preventDefault()
-      openItemModal(null)
-    } else if (event.key.toLowerCase() === 'l') {
-      event.preventDefault()
-      lockNowBtn.click()
-    }
-  } else if (!lockScreen.hidden && event.key.toLowerCase() === 'w' && !windowsUnlockBox.hidden) {
+  const key = event.key.toLowerCase()
+  if (key === 'k') {
     event.preventDefault()
-    void triggerWindowsUnlock()
+    vaultSearch.focus()
+    vaultSearch.select()
+  } else if (key === 'n') {
+    event.preventDefault()
+    openItemModal(null)
+  } else if (key === 'i') {
+    event.preventDefault()
+    openImportModal()
+  } else if (key === 'l') {
+    event.preventDefault()
+    void invokeVault('lock').then((res) => {
+      if (res.success && res.status) void renderByStatus(res.status)
+    })
   }
 })
 
-window.addEventListener('blur', () => {
-  if (passwordRevealed || activeSecret) {
-    hideRevealedSecrets(true)
-  }
-})
-
-// 监听宿主广播的锁定事件（空闲超时、隐藏自动锁、系统锁屏）并同步清理前端内存。
+// 监听宿主广播锁定事件，立即清空所有页面明文。
 window.passwordVault.onLocked(() => {
-  // 先移除明文视图，系统认证可用性探测可在后台完成。
-  if (!currentStatus?.unlocked) wipeClientSecrets()
-  if (currentStatus?.initialized) {
-    void renderByStatus({ ...currentStatus, unlocked: false })
-  }
-  void refreshStatus()
+  wipeClientSecrets()
+  void refreshStatus(false)
 })
 
-window.passwordVault.onPasteHidden(resetPasteFill)
+// 密码箱离开前台时，撤销尚未处理的粘贴识别与候选选择。
+window.passwordVault.onPasteHidden(() => {
+  resetPasteFill()
+  resetImportModal()
+})
 
-if (window.ztools?.onPluginEnter) {
+// 若宿主环境暴露了 ztools 插件进入事件，则在进入插件时同步状态。
+if (window.ztools && typeof window.ztools.onPluginEnter === 'function') {
   window.ztools.onPluginEnter(() => {
     void refreshStatus(true)
   })
 }
 
-void refreshStatus()
+void refreshStatus(true)
