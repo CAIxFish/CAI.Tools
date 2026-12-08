@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { AgentUpdatesSnapshot } from '../../src/shared/agentUpdates'
+import { AGENT_QUOTA_PROVIDERS } from '../../src/shared/agentQuota'
 
 const projectRoot = path.resolve(__dirname, '../..')
 
@@ -91,9 +92,15 @@ test('通过 Windows 设置页检查本机 AI 应用并保存后台选项' /**
     expect(snapshot.lastAttempt).toBeGreaterThan(0)
     expect(snapshot.checking).toBe(false)
     expect(new Set(snapshot.rows.map((row) => row.id)).size).toBe(snapshot.rows.length)
-    expect(
-      await inSettings(instance, 'document.querySelectorAll(".quota-card .quota-versions").length')
-    ).toBe(4)
+    const versionLabels = (await inSettings(
+      instance,
+      '[...document.querySelectorAll(".quota-card .quota-versions")].map(node => node.getAttribute("aria-label"))'
+    )) as string[]
+    expect(versionLabels.sort()).toEqual(
+      Object.values(AGENT_QUOTA_PROVIDERS)
+        .map(({ name }) => `${name} 版本`)
+        .sort()
+    )
     expect(
       await inSettings(instance, 'document.querySelector("#agent-updates-title") === null')
     ).toBe(true)

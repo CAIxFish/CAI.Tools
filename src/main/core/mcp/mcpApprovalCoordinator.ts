@@ -71,12 +71,6 @@ export function buildToolHumanSummary(
   }
 
   switch (tool.mcpName) {
-    case 'cai_db_list_sources':
-      return { humanSummary: `${clientDisplayName} 请求列出已授权的数据库`, warnings }
-    case 'cai_db_describe_schema':
-      return { humanSummary: `${clientDisplayName} 请求查看已授权的数据库结构`, warnings }
-    case 'cai_db_query':
-      return { humanSummary: `${clientDisplayName} 请求执行只读数据库查询`, warnings }
     case 'cai_clipboard_get_latest': {
       const includeImage = args.includeImageData === true ? '（含图片数据）' : ''
       return {
@@ -202,7 +196,7 @@ export class McpApprovalCoordinator {
 
   /**
    * 构造审批协调器。
-   * @param options 展示器、超时时间与事件回调选项。
+   * @param options 展示器与超时时间选项。
    */
   constructor(options: McpApprovalCoordinatorOptions) {
     this.presenter = options.presenter

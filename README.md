@@ -14,15 +14,15 @@ English · [简体中文](./README_CN.md) · [Downloads](https://github.com/CAIx
 
 ## 🚀 Quick Start
 
-### Install the Windows preview
+### Install on Windows
 
-Choose a Windows x64 asset from the desired **Pre-release**. [Releases](https://github.com/CAIxFish/CAI.Tools/releases)
+Choose a Windows x64 installer or portable archive from the latest stable release. [Latest release](https://github.com/CAIxFish/CAI.Tools/releases/latest)
 
-- `cai-tools-x.y.z-preview.N-win-x64-setup.exe` is the installer.
-- `cai-tools-x.y.z-preview.N-win-x64.zip` is the portable archive.
+- `cai-tools-x.y.z-win-x64-setup.exe` is the installer.
+- `cai-tools-x.y.z-win-x64.zip` is the portable archive.
 - `SHA256SUMS.txt` contains checksums for both files.
 
-Installed builds that support updates check their own channel and ask before downloading and installing. Use the release page for portable ZIP updates or to replace an older private build. `preview` is the active development and pre-release branch. [Release instructions](./docs/releasing.md)
+The installed Windows build checks for updates automatically and asks before downloading and installing. If you use `3.2.0` or an earlier private release, run the latest installer once over your existing installation. Update the portable ZIP manually. Development and pre-releases use `preview`. [Release instructions](./docs/releasing.md)
 
 Windows x64 is the platform with downloadable builds. For macOS and Linux, see [Development](#-development) to build from source. Native features vary by platform.
 

@@ -14,6 +14,7 @@ import {
   focusAccessibilityPermissionWindow,
   isAccessibilityPermissionWindowActive
 } from './core/accessibilityPermissionGate'
+import { dshPluginManager } from './core/dshPlugin/manager'
 import httpServer from './core/httpServer'
 import mcpServer from './core/mcpServer'
 import { registerIconProtocolForSession, registerIconScheme } from './core/iconProtocol'
@@ -27,6 +28,8 @@ const isE2ETest = process.env.ZTOOLS_E2E === '1'
 // 待打开的 .zpx 文件路径（在 app.ready 之前收到的文件打开事件）
 let pendingZpxFile: string | null = null
 let applicationInitialized = false
+let dshCleanupStarted = false
+let dshCleanupFinished = false
 
 // macOS 在 ready 事件前隐藏 Dock 图标，避免应用启动期间短暂显示。
 if (platform.isMacOS) {
@@ -165,6 +168,15 @@ app.whenReady().then(async () => {
   // 注册全局快捷键
   if (!isE2ETest) windowManager.registerShortcut()
 
+  // 初始化标准 DeepSeek Harness 插件兼容宿主（按配置自启外部 DSH 插件）
+  if (!isE2ETest) {
+    try {
+      await dshPluginManager.init()
+    } catch (error) {
+      console.error('[DshPlugin] 兼容宿主初始化失败，主程序继续启动:', error)
+    }
+  }
+
   // 自动启动已配置的"跟随主程序同时启动运行"的插件
   if (mainWindow && !isE2ETest) {
     try {
@@ -235,6 +247,8 @@ app.on('will-quit', () => {
   agentUpdates.stop()
   // 停止应用目录监听
   appWatcher.stop()
+  // 停用 DeepSeek 插件兼容宿主
+  void dshPluginManager.cleanup().catch(console.error)
   // 关闭 HTTP 服务器
   httpServer.stop()
   // 关闭 MCP 服务器
@@ -264,6 +278,26 @@ app.on(
       return
     }
 
+    // Electron 不等待事件中的 Promise；阻止首轮退出，排空后只重入一次。
+    if (!dshCleanupFinished) {
+      event.preventDefault()
+      if (!dshCleanupStarted) {
+        dshCleanupStarted = true
+        void dshPluginManager
+          .cleanup()
+          .catch(console.error)
+          .finally(
+            /**
+             * 无论清理成功或失败都完成退出，失败已记录且不重复清理。
+             * @returns 无返回值。
+             */ () => {
+              dshCleanupFinished = true
+              app.quit()
+            }
+          )
+      }
+      return
+    }
     if (!isE2ETest) {
       // 主动退出时，同步销毁所有窗口
       console.log('[Main] 开始同步销毁所有窗口...')

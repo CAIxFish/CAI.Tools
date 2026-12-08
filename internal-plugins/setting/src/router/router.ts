@@ -36,6 +36,12 @@ const homeRoutes: MenuRouterItemType[] = [
     }
   },
   {
+    path: '/dshPlugins',
+    name: 'DshPlugins',
+    component: () => import('@/views/DshPluginsSetting/DshPluginsSetting.vue'),
+    meta: { menu: { label: 'DeepSeek 插件', icon: 'i-z-plugin' } }
+  },
+  {
     path: '/shortcuts',
     name: 'Shortcuts',
     component: () => import('@/views/ShortcutsSetting/ShortcutsSetting.vue'),

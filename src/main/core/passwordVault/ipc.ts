@@ -46,6 +46,88 @@ function asRecord(value: unknown): Record<string, unknown> {
 }
 
 /**
+ * 收集 Windows 认证期间需要临时取消置顶的可见窗口列表。
+ * @param owner 承载当前密码箱视图的可见宿主窗口。
+ * @returns 认证前处于置顶状态的窗口数组（去重）。
+ */
+function collectAlwaysOnTopWindowsForAuth(owner: BrowserWindow): BrowserWindow[] {
+  const seen = new Set<BrowserWindow>()
+  const windows: BrowserWindow[] = []
+  /**
+   * 去重记录认证前处于可见置顶状态的窗口。
+   * @param candidate 待检查窗口。
+   * @returns 无返回值。
+   */
+  const pushIfAlwaysOnTop = (candidate: BrowserWindow | null | undefined): void => {
+    if (
+      !candidate ||
+      seen.has(candidate) ||
+      (typeof candidate.isDestroyed === 'function' && candidate.isDestroyed()) ||
+      (typeof candidate.isVisible === 'function' && !candidate.isVisible()) ||
+      typeof candidate.isAlwaysOnTop !== 'function' ||
+      !candidate.isAlwaysOnTop()
+    ) {
+      return
+    }
+    seen.add(candidate)
+    windows.push(candidate)
+  }
+
+  pushIfAlwaysOnTop(owner)
+
+  // 当密码箱位于独立分离窗口时，若主窗口仍可见且置顶，也需一并临时退让层级。
+  const mainWindow =
+    typeof windowManager.getMainWindow === 'function' ? windowManager.getMainWindow() : null
+  pushIfAlwaysOnTop(mainWindow)
+
+  // 降级其余处于置顶层的可见宿主窗口，确保系统 Windows 认证弹窗不会被应用窗口遮挡。
+  if (typeof BrowserWindow.getAllWindows === 'function') {
+    for (const win of BrowserWindow.getAllWindows()) {
+      pushIfAlwaysOnTop(win)
+    }
+  }
+
+  return windows
+}
+
+/**
+ * 在 Windows 身份认证期间协调宿主窗口置顶层级与父窗口句柄，并在结束后可靠恢复。
+ * @param owner 承载密码箱视图的可见宿主窗口。
+ * @param task 需在降级置顶状态下执行的异步认证任务。
+ * @returns 认证任务的返回值。
+ */
+async function runWithWindowsAuthCoordination<T>(
+  owner: BrowserWindow,
+  task: (parentWindowHandle?: Buffer) => Promise<T>
+): Promise<T> {
+  const alwaysOnTopWindows = collectAlwaysOnTopWindowsForAuth(owner)
+  const parentWindowHandle =
+    typeof owner.getNativeWindowHandle === 'function' ? owner.getNativeWindowHandle() : undefined
+
+  // 临时取消置顶，避免 WS_EX_TOPMOST 窗口遮挡非置顶的 Windows Hello 或安全凭据窗口。
+  for (const win of alwaysOnTopWindows) {
+    if (!win.isDestroyed() && typeof win.setAlwaysOnTop === 'function') {
+      win.setAlwaysOnTop(false)
+    }
+  }
+
+  try {
+    return await task(parentWindowHandle)
+  } finally {
+    // 兜底恢复父窗口交互状态，防止原生模态弹窗期间子进程超时被强杀后窗口保持禁用。
+    if (!owner.isDestroyed() && typeof owner.setEnabled === 'function') {
+      owner.setEnabled(true)
+    }
+    // 仅恢复认证前原本置顶的窗口，不改变未置顶分离窗口的状态。
+    for (const win of alwaysOnTopWindows) {
+      if (!win.isDestroyed() && typeof win.setAlwaysOnTop === 'function') {
+        win.setAlwaysOnTop(true)
+      }
+    }
+  }
+}
+
+/**
  * 注册密码箱专用 IPC 接口，仅授权随包内置密码箱插件的顶层页面。
  * @param pluginManager 用于识别调用方 WebContents 身份的插件管理器。
  * @param service 可选密码箱服务实例（测试可注入）。
@@ -69,7 +151,38 @@ export function registerPasswordVaultIPC(
   )
   const entryUrl = pathToFileURL(path.join(pluginPath, 'index.html')).href
   const authorizedViews = new Set<WebContents>()
+  const devToolsCleanupByView = new Map<WebContents, () => void>()
+  const protectedOwners = new Set<BrowserWindow>()
   const pendingPastes = new Map<WebContents, PendingPaste>()
+
+  /**
+   * 在非 E2E 模式下为解锁态承载密码箱视图的窗口开启 OS 内容保护（防截屏与屏幕共享）。
+   * @param owner 可见宿主窗口。
+   * @returns 无返回值。
+   */
+  function applyOwnerContentProtection(owner: BrowserWindow): void {
+    if (process.env.ZTOOLS_E2E === '1' || typeof owner.setContentProtection !== 'function') {
+      return
+    }
+    owner.setContentProtection(true)
+    if (!protectedOwners.has(owner)) {
+      protectedOwners.add(owner)
+      owner.once('closed', () => protectedOwners.delete(owner))
+    }
+  }
+
+  /**
+   * 撤销所有已开启内容保护的密码箱宿主窗口，恢复常规显示行为。
+   * @returns 无返回值。
+   */
+  function clearAllContentProtection(): void {
+    for (const owner of protectedOwners) {
+      if (!owner.isDestroyed() && typeof owner.setContentProtection === 'function') {
+        owner.setContentProtection(false)
+      }
+    }
+    protectedOwners.clear()
+  }
 
   /**
    * 撤销当前视图的候选草稿并清理关联监听。
@@ -152,7 +265,7 @@ export function registerPasswordVaultIPC(
   }
 
   /**
-   * 登记已授权的密码箱视图以便锁定状态广播。
+   * 登记已授权的密码箱视图以便锁定状态广播与生产环境 DevTools 监听。
    * @param sender 调用方 WebContents。
    * @returns 无返回值。
    */
@@ -160,12 +273,30 @@ export function registerPasswordVaultIPC(
     if (authorizedViews.has(sender)) return
     authorizedViews.add(sender)
     const viewId = sender.id
+
+    // 生产模式下打开 DevTools 立即撤销会话并清零内存主密钥。
+    let detachDevTools: (() => void) | undefined
+    if (!isDevelopmentRuntime() && typeof sender.on === 'function') {
+      /**
+       * DevTools 开启时自动锁定密码箱会话。
+       * @returns 无返回值。
+       */
+      const onDevToolsOpened = (): void => {
+        service.lockSession()
+      }
+      sender.on('devtools-opened', onDevToolsOpened)
+      detachDevTools = () => sender.removeListener('devtools-opened', onDevToolsOpened)
+      devToolsCleanupByView.set(sender, detachDevTools)
+    }
+
     /**
      * 撤销被销毁视图的候选及授权记录。
      * @returns 无返回值。
      */
     const onDestroyed = (): void => {
       clearPendingPaste(sender)
+      detachDevTools?.()
+      devToolsCleanupByView.delete(sender)
       if (authorizedViews.delete(sender)) service.handlePluginHidden(viewId)
     }
     sender.once('destroyed', onDestroyed)
@@ -193,6 +324,7 @@ export function registerPasswordVaultIPC(
   }
 
   const unsubscribeLocked = service.onLocked(() => {
+    clearAllContentProtection()
     for (const sender of pendingPastes.keys()) clearPendingPaste(sender)
     for (const view of authorizedViews) {
       if (!view.isDestroyed()) {
@@ -240,31 +372,62 @@ export function registerPasswordVaultIPC(
         const input = payload === undefined ? {} : asRecord(payload)
 
         switch (operation) {
-          case 'status':
-            return { success: true, status: await service.getStatus() }
-          case 'initialize':
-            requireVisibleOwner(event.sender)
-            return {
-              success: true,
-              status: await service.initialize({
-                masterPassword: String(input.masterPassword ?? ''),
-                confirmPassword: String(input.confirmPassword ?? ''),
-                enableWindowsAuth: input.enableWindowsAuth === true
-              })
+          case 'status': {
+            const status = await service.getStatus()
+            if (status.unlocked) {
+              try {
+                applyOwnerContentProtection(requireVisibleOwner(event.sender))
+              } catch {
+                // 视图尚未挂载或不可见时跳过内容保护设置。
+              }
             }
-          case 'unlockPassword':
-            requireVisibleOwner(event.sender)
-            return {
-              success: true,
-              status: await service.unlockWithPassword(String(input.masterPassword ?? ''))
-            }
+            return { success: true, status }
+          }
+          case 'initialize': {
+            const owner = requireVisibleOwner(event.sender)
+            const status = await service.initialize({
+              masterPassword: String(input.masterPassword ?? ''),
+              confirmPassword: String(input.confirmPassword ?? ''),
+              enableWindowsAuth: input.enableWindowsAuth === true
+            })
+            if (status.unlocked) applyOwnerContentProtection(owner)
+            return { success: true, status }
+          }
+          case 'unlockPassword': {
+            const owner = requireVisibleOwner(event.sender)
+            const status = await service.unlockWithPassword(String(input.masterPassword ?? ''))
+            if (status.unlocked) applyOwnerContentProtection(owner)
+            return { success: true, status }
+          }
           case 'unlockWindows': {
             const source = event.sender
             const owner = requireVisibleOwner(source)
-            // 抑制系统认证弹窗抢占焦点导致主启动器窗口自动隐藏。
-            const unlocked = await windowManager.withBlurHideSuppressed(async () => {
-              return service.unlockWithWindowsAuth()
-            })
+            let unlocked: Awaited<ReturnType<PasswordVaultService['unlockWithWindowsAuth']>>
+            try {
+              // 抑制系统认证弹窗抢占焦点导致主启动器窗口自动隐藏，同时临时降级置顶层级并传递父窗口句柄。
+              unlocked = await windowManager.withBlurHideSuppressed(() =>
+                runWithWindowsAuthCoordination(owner, (parentWindowHandle) =>
+                  service.unlockWithWindowsAuth(
+                    parentWindowHandle ? { parentWindowHandle } : undefined
+                  )
+                )
+              )
+            } catch (error) {
+              // 用户取消或认证失败后，若窗口仍可见则归还焦点以便直接输入主密码。
+              if (
+                error instanceof PasswordVaultError &&
+                (error.code === 'WINDOWS_AUTH_CANCELED' || error.code === 'WINDOWS_AUTH_FAILED') &&
+                !owner.isDestroyed() &&
+                owner.isVisible() &&
+                !owner.isMinimized()
+              ) {
+                owner.focus()
+                if (!source.isDestroyed()) {
+                  source.focus()
+                }
+              }
+              throw error
+            }
             if (
               unlocked.status.unlocked &&
               !owner.isDestroyed() &&
@@ -276,9 +439,11 @@ export function registerPasswordVaultIPC(
                 source.focus()
               }
             }
+            if (unlocked.status.unlocked) applyOwnerContentProtection(owner)
             return { success: true, ...unlocked }
           }
           case 'lock':
+            clearAllContentProtection()
             return { success: true, status: await service.lock() }
           case 'parseClipboard': {
             // 只允许可见且已解锁的密码箱显式读取本次剪贴板。
@@ -405,7 +570,14 @@ export function registerPasswordVaultIPC(
               success: true,
               status: await service.updateSettings(input)
             }
+          case 'getAuditLog':
+            requireVisibleOwner(event.sender)
+            return {
+              success: true,
+              entries: service.getAuditLog()
+            }
           case 'resetVault':
+            clearAllContentProtection()
             return {
               success: true,
               status: await service.resetVault(String(input.confirmText ?? ''))
@@ -428,11 +600,14 @@ export function registerPasswordVaultIPC(
   )
 
   activeCleanup = () => {
+    clearAllContentProtection()
     unsubscribeLocked()
     unsubscribeHidden()
     powerMonitor?.off?.('lock-screen', handleSystemLock)
     powerMonitor?.off?.('suspend', handleSystemLock)
     ipcMain.removeHandler('password-vault:invoke')
+    for (const detach of devToolsCleanupByView.values()) detach()
+    devToolsCleanupByView.clear()
     for (const sender of pendingPastes.keys()) clearPendingPaste(sender)
     authorizedViews.clear()
     service.cleanup()

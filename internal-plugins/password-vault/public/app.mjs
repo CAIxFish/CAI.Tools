@@ -5,6 +5,18 @@ const CATEGORY_LABELS = {
   note: '安全笔记',
   other: '其他'
 }
+const AUDIT_ACTION_LABELS = {
+  vault_initialized: '初始化',
+  vault_unlocked: '解锁',
+  item_created: '新建条目',
+  item_updated: '更新条目',
+  item_deleted: '删除条目',
+  secret_revealed: '查看明文',
+  field_copied: '安全复制',
+  password_changed: '更换主密码',
+  settings_updated: '更新策略'
+}
+const REVEAL_TIMEOUT_MS = 30_000
 const WINDOWS_UNLOCK_NOTICE =
   'Windows 快捷解锁会保存与当前账户绑定的备用密钥。同一 Windows 账户下运行的程序也可能解封这把密钥。'
 
@@ -73,6 +85,7 @@ const detailUsername = $('#detail-username')
 const detailPasswordRow = $('#detail-password-row')
 const detailPassword = $('#detail-password')
 const detailRevealBtn = $('#detail-reveal-btn')
+const detailRevealHint = $('#detail-reveal-hint')
 const detailTotpRow = $('#detail-totp-row')
 const detailTotpCode = $('#detail-totp-code')
 const detailTotpTimer = $('#detail-totp-timer')
@@ -134,6 +147,7 @@ const cpNew = $('#cp-new')
 const cpConfirm = $('#cp-confirm')
 const cpError = $('#cp-error')
 const cpSuccess = $('#cp-success')
+const auditLogList = $('#audit-log-list')
 const settingsResetBtn = $('#settings-reset-btn')
 
 const confirmDialog = $('#confirm-dialog')
@@ -156,6 +170,8 @@ let editingItemId = null
 let confirmMode = null
 let toastTimer = null
 let totpTimer = null
+let revealTimer = null
+let revealDeadline = 0
 let searchTimer = null
 let windowsUnlockInFlight = false
 let statusRequest = 0
@@ -318,6 +334,38 @@ function stopTotpTimer() {
 }
 
 /**
+ * 停止明文自动遮罩计时器并隐藏倒计时提示。
+ * @returns {void} 无返回值。
+ */
+function stopRevealTimer() {
+  if (revealTimer) {
+    clearInterval(revealTimer)
+    revealTimer = null
+  }
+  revealDeadline = 0
+  detailRevealHint.hidden = true
+  detailRevealHint.textContent = ''
+}
+
+/**
+ * 立即清除内存与页面中已展示的敏感明文并恢复默认遮罩。
+ * @param {boolean} rerender 是否重新按摘要刷新右侧详情区。
+ * @returns {void} 无返回值。
+ */
+function hideRevealedSecrets(rerender = true) {
+  stopRevealTimer()
+  activeSecret = null
+  passwordRevealed = false
+  if (!rerender) return
+  const summary = items.find((item) => item.id === activeId)
+  if (summary) {
+    renderDetail(summary, null)
+  } else {
+    updatePasswordMaskDisplay()
+  }
+}
+
+/**
  * 清理页面持有的条目内容、敏感输入和待更新的详情。
  * @returns {void} 无返回值。
  */
@@ -327,10 +375,12 @@ function wipeClientSecrets() {
   resetPasteFill()
   clearItemDraft()
   stopTotpTimer()
+  stopRevealTimer()
   items = []
   activeId = null
   activeSecret = null
   passwordRevealed = false
+  auditLogList.replaceChildren()
 
   setupPassword.value = ''
   setupConfirm.value = ''
@@ -555,7 +605,7 @@ function renderItemList() {
 }
 
 /**
- * 选中条目并按需从主进程获取其加密详情与动态验证码。
+ * 选中条目后仅用摘要信息渲染详情（零明文预取），仅在用户显式点击“显示”或“编辑”时解密敏感字段。
  * @param {string} id 条目 ID。
  * @returns {Promise<void>} 详情渲染完成后结束的 Promise。
  */
@@ -564,36 +614,40 @@ async function selectItem(id) {
   if (!summary) return
 
   activeId = id
-  passwordRevealed = false
   stopTotpTimer()
+  hideRevealedSecrets(false)
 
   for (const row of itemList.querySelectorAll('.vault-row')) {
     row.setAttribute('aria-selected', row.dataset.itemId === id ? 'true' : 'false')
   }
 
-  const revision = viewRevision
-  const secretRes = await invokeVault('getSecret', { id })
-  if (revision !== viewRevision || activeId !== id) return
-  if (!secretRes.success) {
-    if (secretRes.code === 'VAULT_LOCKED') {
-      await refreshStatus()
-      return
-    }
-    showToast(secretRes.reason || '读取条目详情失败')
+  renderDetail(summary, null)
+
+  if (!summary.hasTotp) {
+    detailTotpRow.hidden = true
     return
   }
 
-  activeSecret = secretRes.secret
-  renderDetail(summary, activeSecret)
+  const revision = viewRevision
+  const totpRes = await invokeVault('getTotp', { id })
+  if (revision !== viewRevision || activeId !== id) return
+  if (totpRes.success && totpRes.totp) {
+    detailTotpRow.hidden = false
+    detailTotpCode.textContent = `${totpRes.totp.code.slice(0, 3)} ${totpRes.totp.code.slice(3)}`
+    detailTotpTimer.textContent = `${totpRes.totp.remainingSeconds}s`
+    startTotpRefresh(summary.id)
+  } else {
+    detailTotpRow.hidden = true
+  }
 }
 
 /**
- * 将条目摘要与按需解密得到的敏感信息渲染到右侧详情区。
+ * 将条目摘要（以及按需展开时的敏感信息）渲染到右侧详情区。
  * @param {object} summary 条目摘要。
- * @param {object} secret 条目敏感字段。
+ * @param {object|null} secret 按需解密得到的条目敏感字段（未展开时为 null）。
  * @returns {void} 无返回值。
  */
-function renderDetail(summary, secret) {
+function renderDetail(summary, secret = null) {
   detailEmpty.hidden = true
   detailContent.hidden = false
 
@@ -609,19 +663,19 @@ function renderDetail(summary, secret) {
     detailUsernameRow.hidden = true
   }
 
-  if (secret.password) {
+  if (summary.hasPassword) {
     detailPasswordRow.hidden = false
     updatePasswordMaskDisplay()
   } else {
     detailPasswordRow.hidden = true
   }
 
-  if (secret.totp) {
+  if (secret?.totp) {
     detailTotpRow.hidden = false
     detailTotpCode.textContent = `${secret.totp.code.slice(0, 3)} ${secret.totp.code.slice(3)}`
     detailTotpTimer.textContent = `${secret.totp.remainingSeconds}s`
     startTotpRefresh(summary.id)
-  } else {
+  } else if (!summary.hasTotp) {
     detailTotpRow.hidden = true
   }
 
@@ -642,11 +696,17 @@ function renderDetail(summary, secret) {
     detailTags.innerHTML = ''
   }
 
-  if (secret.notes) {
+  if (secret?.notes) {
     detailNotesRow.hidden = false
+    detailNotes.classList.remove('secret-mask')
     detailNotes.textContent = secret.notes
+  } else if (summary.hasNotes) {
+    detailNotesRow.hidden = false
+    detailNotes.classList.add('secret-mask')
+    detailNotes.textContent = '备注已加密隐藏，点击上方「显示」查看'
   } else {
     detailNotesRow.hidden = true
+    detailNotes.classList.remove('secret-mask')
     detailNotes.textContent = ''
   }
 
@@ -658,18 +718,37 @@ function renderDetail(summary, secret) {
  * @returns {void} 无返回值。
  */
 function updatePasswordMaskDisplay() {
-  if (!activeSecret) return
-  if (passwordRevealed) {
+  if (passwordRevealed && activeSecret) {
     detailPassword.textContent = activeSecret.password
     detailPassword.classList.remove('secret-mask')
     detailRevealBtn.textContent = '隐藏'
     detailRevealBtn.setAttribute('aria-pressed', 'true')
     return
   }
-  detailPassword.textContent = '•'.repeat(Math.min(Math.max(activeSecret.password.length, 8), 16))
+  detailPassword.textContent = '••••••••••••'
   detailPassword.classList.add('secret-mask')
   detailRevealBtn.textContent = '显示'
   detailRevealBtn.setAttribute('aria-pressed', 'false')
+}
+
+/**
+ * 启动 30 秒明文自动重遮罩倒计时，到期后立即清理内存与界面明文。
+ * @returns {void} 无返回值。
+ */
+function startRevealAutoHide() {
+  stopRevealTimer()
+  revealDeadline = Date.now() + REVEAL_TIMEOUT_MS
+  const renderCountdown = () => {
+    const remaining = Math.max(0, Math.ceil((revealDeadline - Date.now()) / 1000))
+    if (remaining <= 0 || !passwordRevealed) {
+      hideRevealedSecrets(true)
+      return
+    }
+    detailRevealHint.hidden = false
+    detailRevealHint.textContent = `${remaining}s 后自动隐藏`
+  }
+  renderCountdown()
+  revealTimer = setInterval(renderCountdown, 1000)
 }
 
 /**
@@ -683,7 +762,7 @@ function startTotpRefresh(id) {
   let lastBucket = Math.floor(Date.now() / 30000)
 
   totpTimer = setInterval(async () => {
-    if (activeId !== id || !activeSecret?.totp) {
+    if (activeId !== id || detailTotpRow.hidden) {
       stopTotpTimer()
       return
     }
@@ -695,13 +774,7 @@ function startTotpRefresh(id) {
     if (bucket !== lastBucket) {
       lastBucket = bucket
       const res = await invokeVault('getTotp', { id })
-      if (
-        revision === viewRevision &&
-        res.success &&
-        res.totp &&
-        activeId === id &&
-        activeSecret?.id === id
-      ) {
+      if (revision === viewRevision && res.success && res.totp && activeId === id) {
         detailTotpCode.textContent = `${res.totp.code.slice(0, 3)} ${res.totp.code.slice(3)}`
       }
     }
@@ -959,7 +1032,50 @@ function openSettingsModal() {
   settingAutolock.value = String(currentStatus.settings.autoLockMinutes)
   settingClipboardClear.value = String(currentStatus.settings.clipboardClearSeconds)
 
+  void loadAndRenderAuditLog()
   settingsDialog.showModal()
+}
+
+/**
+ * 拉取并渲染当前密码箱的安全审计日志（纯 textContent 渲染，不含明文凭据）。
+ * @returns {Promise<void>} 审计日志渲染完成后结束的 Promise。
+ */
+async function loadAndRenderAuditLog() {
+  auditLogList.replaceChildren()
+  const res = await invokeVault('getAuditLog')
+  if (!res.success || !Array.isArray(res.entries) || res.entries.length === 0) {
+    const empty = document.createElement('p')
+    empty.className = 'hint'
+    empty.textContent = res.success ? '暂无审计记录' : res.reason || '无法读取审计日志'
+    auditLogList.append(empty)
+    return
+  }
+
+  for (const entry of res.entries) {
+    const row = document.createElement('div')
+    row.className = 'audit-log-item'
+
+    const left = document.createElement('div')
+    left.className = 'audit-log-left'
+
+    const actionBadge = document.createElement('span')
+    actionBadge.className = 'audit-log-action'
+    actionBadge.textContent = AUDIT_ACTION_LABELS[entry.action] || entry.action
+
+    const summaryEl = document.createElement('span')
+    summaryEl.className = 'audit-log-summary'
+    summaryEl.textContent = entry.summary
+    summaryEl.title = entry.summary
+
+    left.append(actionBadge, summaryEl)
+
+    const timeEl = document.createElement('span')
+    timeEl.className = 'audit-log-time'
+    timeEl.textContent = dateFormatter.format(entry.at)
+
+    row.append(left, timeEl)
+    auditLogList.append(row)
+  }
 }
 
 /**
@@ -1024,11 +1140,16 @@ for (const dialog of [itemDialog, settingsDialog, confirmDialog]) {
 itemDialog.addEventListener(
   'close',
   /**
-   * 清除由取消按钮、关闭按钮或 Esc 结束的条目草稿。
+   * 清除由取消按钮、关闭按钮或 Esc 结束的条目草稿，未显式展开时同步回收临时明文对象。
    * @returns {void} 无返回值。
    */
   () => {
-    if (!itemDialog.open) clearItemDraft()
+    if (!itemDialog.open) {
+      clearItemDraft()
+      if (!passwordRevealed) {
+        activeSecret = null
+      }
+    }
   }
 )
 
@@ -1185,9 +1306,32 @@ itemList.addEventListener('keydown', (event) => {
   }
 })
 
-detailRevealBtn.addEventListener('click', () => {
-  passwordRevealed = !passwordRevealed
-  updatePasswordMaskDisplay()
+detailRevealBtn.addEventListener('click', async () => {
+  if (!activeId) return
+  if (passwordRevealed) {
+    hideRevealedSecrets(true)
+    return
+  }
+
+  const targetId = activeId
+  const revision = viewRevision
+  const secretRes = await invokeVault('getSecret', { id: targetId })
+  if (revision !== viewRevision || activeId !== targetId) return
+  if (!secretRes.success) {
+    if (secretRes.code === 'VAULT_LOCKED') {
+      await refreshStatus()
+      return
+    }
+    showToast(secretRes.reason || '读取条目详情失败')
+    return
+  }
+
+  const summary = items.find((item) => item.id === targetId)
+  if (!summary) return
+  activeSecret = secretRes.secret
+  passwordRevealed = true
+  renderDetail(summary, activeSecret)
+  startRevealAutoHide()
 })
 
 detailFavoriteBtn.addEventListener('click', async () => {
@@ -1200,9 +1344,20 @@ detailFavoriteBtn.addEventListener('click', async () => {
   await loadItems()
 })
 
-detailEditBtn.addEventListener('click', () => {
+detailEditBtn.addEventListener('click', async () => {
   const current = items.find((item) => item.id === activeId)
-  if (current) openItemModal(current)
+  if (!current) return
+  if (!activeSecret || activeSecret.id !== current.id) {
+    const revision = viewRevision
+    const secretRes = await invokeVault('getSecret', { id: current.id })
+    if (revision !== viewRevision || activeId !== current.id) return
+    if (!secretRes.success) {
+      showToast(secretRes.reason || '读取条目详情失败')
+      return
+    }
+    activeSecret = secretRes.secret
+  }
+  openItemModal(current)
 })
 
 detailDeleteBtn.addEventListener('click', () => openConfirmModal('delete-item'))
@@ -1475,6 +1630,12 @@ document.addEventListener('keydown', (event) => {
   } else if (!lockScreen.hidden && event.key.toLowerCase() === 'w' && !windowsUnlockBox.hidden) {
     event.preventDefault()
     void triggerWindowsUnlock()
+  }
+})
+
+window.addEventListener('blur', () => {
+  if (passwordRevealed || activeSecret) {
+    hideRevealedSecrets(true)
   }
 })
 

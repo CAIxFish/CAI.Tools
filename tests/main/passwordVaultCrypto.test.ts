@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_SCRYPT_PARAMS,
   createKeyCheck,
   decryptAesGcm,
+  decryptAuditLog,
   decryptVaultItem,
   encryptAesGcm,
+  encryptAuditLog,
   encryptVaultItem,
   evaluatePasswordStrength,
   generateRandomPassword,
   generateTotpCode,
   generateVaultKey,
   unwrapVaultKeyWithPassword,
+  validateScryptParams,
   verifyKeyCheck,
   wrapVaultKeyWithPassword
 } from '../../src/main/core/passwordVault/crypto'
@@ -31,7 +35,8 @@ describe('passwordVault crypto', () => {
   it('wraps and unwraps vault key with master password and validates keyCheck', async () => {
     const vaultKey = generateVaultKey()
     const keyCheck = createKeyCheck(vaultKey)
-    const slot = await wrapVaultKeyWithPassword(vaultKey, 'MasterPass!2026')
+    const fastParams = { N: 1024, r: 8, p: 1, keyLen: 32, maxmem: 16 * 1024 * 1024 }
+    const slot = await wrapVaultKeyWithPassword(vaultKey, 'MasterPass!2026', fastParams)
 
     const unwrapped = await unwrapVaultKeyWithPassword(slot, 'MasterPass!2026')
     expect(unwrapped.equals(vaultKey)).toBe(true)
@@ -94,5 +99,49 @@ describe('passwordVault crypto', () => {
       period: 30
     })
     expect(generateTotpCode('invalid!@#')).toBeNull()
+  })
+
+  it('uses N=131072 by default, enforces scrypt bounds, keeps N=16384 compatibility, and encrypts audit logs', async () => {
+    expect(DEFAULT_SCRYPT_PARAMS.N).toBe(131072)
+
+    // 畸形或 DoS/降级 scrypt 参数必须被拦截。
+    expect(() =>
+      validateScryptParams({ N: 16, r: 8, p: 1, keyLen: 32, maxmem: 64 * 1024 * 1024 })
+    ).toThrow(/超出安全范围/)
+    expect(() =>
+      validateScryptParams({ N: 1000, r: 8, p: 1, keyLen: 32, maxmem: 64 * 1024 * 1024 })
+    ).toThrow(/超出安全范围/)
+    expect(() => validateScryptParams({ N: 131072, r: 8, p: 1, keyLen: 32, maxmem: 1024 })).toThrow(
+      /超出安全范围/
+    )
+
+    // 实测默认强参数 N=131072 封装（单次验证默认值），再验证历史 N=16384 兼容解封。
+    const vaultKey = generateVaultKey()
+    const defaultSlot = await wrapVaultKeyWithPassword(vaultKey, 'StrongDefault#2026')
+    expect(defaultSlot.scrypt.N).toBe(131072)
+
+    const { PASSWORD_SLOT_AAD, derivePasswordKey } =
+      await import('../../src/main/core/passwordVault/crypto')
+    const legacyParams = { N: 16384, r: 8, p: 1, keyLen: 32, maxmem: 64 * 1024 * 1024 }
+    const legacySalt = Buffer.from(defaultSlot.salt, 'base64')
+    const legacyKek = await derivePasswordKey('LegacyPass#2026', legacySalt, legacyParams)
+    const wrappedLegacy = encryptAesGcm(legacyKek, vaultKey, PASSWORD_SLOT_AAD)
+    const unwrappedLegacy = await unwrapVaultKeyWithPassword(
+      { salt: defaultSlot.salt, scrypt: legacyParams, wrapped: wrappedLegacy },
+      'LegacyPass#2026'
+    )
+    expect(unwrappedLegacy.equals(vaultKey)).toBe(true)
+    legacyKek.fill(0)
+    unwrappedLegacy.fill(0)
+
+    // 审计日志加密往返与篡改检测。
+    const entries = [
+      { id: 'e1', at: 1_700_000_000_000, action: 'vault_initialized', summary: '初始化' }
+    ]
+    const blob = encryptAuditLog(vaultKey, entries)
+    expect(blob.ciphertext).not.toContain('vault_initialized')
+    expect(decryptAuditLog(vaultKey, blob)).toEqual(entries)
+    expect(() => decryptAuditLog(generateVaultKey(), blob)).toThrow()
+    vaultKey.fill(0)
   })
 })

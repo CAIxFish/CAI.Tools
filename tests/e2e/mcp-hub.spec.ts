@@ -226,11 +226,6 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
     )) as string[]
     expect(r3Options).not.toContain('allow')
     expect(r3Options).not.toContain('ask_once')
-    const databasePolicyCount = await inSettings(
-      instance,
-      'document.querySelectorAll(\'[data-testid^="mcp-tool-policy-select-cai_db_"]\').length'
-    )
-    expect(databasePolicyCount).toBe(3)
 
     await inSettings(
       instance,

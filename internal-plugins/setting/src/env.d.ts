@@ -2,7 +2,7 @@
 /// <reference types="@ztools-center/ztools-api-types" />
 
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
-import type { DbSettingsApi } from '@shared/mcp/mcpDbSettingsTypes'
+import type { DshHostCapabilitiesSummary, DshPluginRuntimeSnapshot } from '@shared/dshPluginTypes'
 import type { LocalEditionInfo } from '@shared/localEdition'
 import type { AgentAppId, AgentUpdatesSnapshot } from '@shared/agentUpdates'
 import type { AgentQuotaAction, AgentQuotaId, AgentQuotaState } from '@shared/agentQuota'
@@ -436,6 +436,23 @@ declare global {
         setTrayIconVisible: (visible: boolean) => Promise<void>
         setGameMode: (v: boolean) => Promise<void>
         setIgnoreHotkeysOnFullscreen: (v: boolean) => Promise<void>
+        dshPluginCapabilities: () => Promise<DshHostCapabilitiesSummary>
+        dshPluginList: () => Promise<DshPluginRuntimeSnapshot[]>
+        dshPluginPickAndImport: () => Promise<{
+          cancelled: boolean
+          plugin?: DshPluginRuntimeSnapshot
+        }>
+        dshPluginImport: (dirPath: string) => Promise<DshPluginRuntimeSnapshot>
+        dshPluginStart: (id: string) => Promise<DshPluginRuntimeSnapshot>
+        dshPluginStop: (id: string) => Promise<DshPluginRuntimeSnapshot>
+        dshPluginSetEnabled: (id: string, enabled: boolean) => Promise<DshPluginRuntimeSnapshot>
+        dshPluginRemove: (id: string) => Promise<void>
+        dshPluginInvokeCommand: (
+          id: string,
+          commandName: string,
+          args?: unknown
+        ) => Promise<unknown>
+        dshPluginOpenClient: (id: string) => Promise<void>
         setLaunchAtLogin: (enable: boolean) => Promise<void>
         getLaunchAtLogin: () => Promise<boolean>
         setProxyConfig: (config: { enabled: boolean; url: string }) => Promise<{
@@ -1110,7 +1127,6 @@ declare global {
           error?: string
         }>
         // MCP 服务配置与状态管理
-        mcpDb: DbSettingsApi
         mcpServerGetConfig: () => Promise<{
           success: boolean
           config?: {

@@ -238,7 +238,6 @@ describe('local plugin AI capability boundary', () => {
     vm.runInNewContext(compiled, {
       exports,
       require: (specifier: string) => {
-        if (specifier === './mcpDatabaseSettings') return { registerMcpDatabaseSettings: vi.fn() }
         if (specifier === 'electron') return { ipcMain: mocks }
         if (specifier.includes('/aiModels')) return { default: renderer }
         return { default: {} }

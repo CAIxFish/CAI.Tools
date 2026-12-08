@@ -12,17 +12,17 @@
 
 主进程通道 `clipboard-history:invoke`，参数为操作名和一个可选对象。页面调用 `window.clipboardHistory.invoke(operation, payload)`。参数校验失败或操作失败时返回 `{ success: false, reason }`，reason 为可直接显示的中文短句。所有操作成功时返回 `{ success: true, ... }`。
 
-| 操作 | 参数 | 成功返回 |
-| --- | --- | --- |
-| list | { view: 'history' or 'favorites', type: 'all' or 'text' or 'image' or 'file', query, offset, limit } | { items, total } |
-| preview | { id } | { dataUrl }（图片） |
-| use | { ids: string[], paste: boolean } | { pasted: boolean }（是否发送粘贴动作） |
-| favorite | { ids: string[], favorite: boolean } | 无附加字段 |
-| delete | { ids: string[] } | { count } |
-| clear | {} | { count }（只清理非收藏） |
-| settings | {} | { paused, retentionDays }（普通历史固定 7 天） |
-| imageUsage | {} | { historyBytes, favoriteBytes, historyLimitBytes, complete } |
-| updateSettings | { paused?: boolean } | { paused, retentionDays } |
+| 操作           | 参数                                                                                                 | 成功返回                                                     |
+| -------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| list           | { view: 'history' or 'favorites', type: 'all' or 'text' or 'image' or 'file', query, offset, limit } | { items, total }                                             |
+| preview        | { id }                                                                                               | { dataUrl }（图片）                                          |
+| use            | { ids: string[], paste: boolean }                                                                    | { pasted: boolean }（是否发送粘贴动作）                      |
+| favorite       | { ids: string[], favorite: boolean }                                                                 | 无附加字段                                                   |
+| delete         | { ids: string[] }                                                                                    | { count }                                                    |
+| clear          | {}                                                                                                   | { count }（只清理非收藏）                                    |
+| settings       | {}                                                                                                   | { paused, retentionDays }（普通历史固定 7 天）               |
+| imageUsage     | {}                                                                                                   | { historyBytes, favoriteBytes, historyLimitBytes, complete } |
+| updateSettings | { paused?: boolean }                                                                                 | { paused, retentionDays }                                    |
 
 列表条目含 id、type、timestamp、favorite、available，以及已有 preview、content（文本原文）、appName、files（name、path、isDirectory、exists）和 resolution（图片）。图片数据按需读取，列表不返回磁盘图片绝对路径。输入和输出沿用现有历史格式与存储路由。
 

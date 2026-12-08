@@ -1,5 +1,4 @@
 import type { McpHttpServer } from '../mcpHttpServer'
-import { createDatabaseBuiltinTools } from './databaseTools'
 import { createClipboardBuiltinTools, type McpClipboardAdapter } from './clipboardTools'
 import { createDesktopBuiltinTools, type McpDesktopAdapter } from './desktopTools'
 import { createFlowBuiltinTools, type McpFlowAdapter } from './flowTools'
@@ -50,19 +49,4 @@ export function registerV2BuiltinTools(server: McpHttpServer, adapter: McpV2Tool
   for (const definition of createV2BuiltinTools(adapter)) {
     server.registerBuiltinTool(definition)
   }
-}
-
-/**
- * 将受保护的数据库工具注册到宿主。
- * @param server MCP HTTP 服务。
- * @param sources 数据源仓储。
- * @param executor 数据库执行器。
- * @returns 无返回值。
- */
-export function registerDatabaseBuiltinTools(
-  server: McpHttpServer,
-  sources: Parameters<typeof createDatabaseBuiltinTools>[0],
-  executor: Parameters<typeof createDatabaseBuiltinTools>[1]
-): void {
-  for (const tool of createDatabaseBuiltinTools(sources, executor)) server.registerBuiltinTool(tool)
 }

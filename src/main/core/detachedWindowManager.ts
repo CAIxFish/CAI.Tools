@@ -13,6 +13,7 @@ import { getDetachedWindowSizeKey } from '../../shared/pluginRuntimeNamespace'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import type { AiRequestStatus } from '../../shared/aiRequestStatus'
 import { LOCAL_APP_ID } from '../../shared/localEdition'
+import { keyVaultService } from './keyVault/service'
 import { passwordVaultService } from './passwordVault/service'
 import {
   STANDARD_DETACHED_WINDOW_TITLEBAR_HEIGHT,
@@ -344,6 +345,10 @@ class DetachedWindowManager {
       }
 
       const win = new BrowserWindow(windowConfig)
+      const pluginContents = pluginView.webContents
+      const focusSubInput = options.autoFocusSubInput === true
+      const initialFocusContents = focusSubInput ? win.webContents : pluginContents
+      let initialFocusTimer: NodeJS.Timeout | undefined
 
       // Windows 11 应用窗口材质（与主窗口保持一致）
       if (isWindows) {
@@ -395,20 +400,15 @@ class DetachedWindowManager {
         })
         win.contentView.addChildView(pluginView)
 
-        // 如果需要自动聚焦子输入框，延迟聚焦搜索框（等待 DOM 渲染完成）
-        if (options.autoFocusSubInput === true) {
-          setTimeout(() => {
-            win.webContents.focus()
-            win.webContents.send('focus-sub-input')
-          }, 100) // 延迟 100ms，确保 Vue 组件已经渲染
-        } else {
-          // 插件视图聚焦：分离前焦点在插件上，分离后恢复插件焦点
-          setTimeout(() => {
-            if (!pluginView.webContents.isDestroyed()) {
-              pluginView.webContents.focus()
-            }
-          }, 100)
-        }
+        // 标题栏渲染完成后恢复焦点；窗口提前关闭时，Electron 会清空视图的 webContents。
+        clearTimeout(initialFocusTimer)
+        initialFocusTimer = setTimeout(() => {
+          if (win.isDestroyed() || initialFocusContents.isDestroyed()) return
+          initialFocusContents.focus()
+          if (focusSubInput && !initialFocusContents.isDestroyed()) {
+            initialFocusContents.send('focus-sub-input')
+          }
+        }, 100)
       })
 
       // 监听窗口大小变化
@@ -432,7 +432,7 @@ class DetachedWindowManager {
 
       // 分离窗口不经过主窗口的插件隐藏流程，直接监听窗口可见性变化。
       if (pluginName === 'password-vault') {
-        const vaultViewId = pluginView.webContents.id
+        const vaultViewId = pluginContents.id
         /**
          * 分离密码箱离开前台时，执行与主窗口相同的锁定策略。
          * @returns 无返回值。
@@ -441,10 +441,20 @@ class DetachedWindowManager {
         win.on('hide', onVaultWindowHidden)
         win.on('minimize', onVaultWindowHidden)
         win.on('closed', onVaultWindowHidden)
+      } else if (pluginName === 'key-vault') {
+        /**
+         * 分离密钥保险箱离开前台时，执行与主窗口相同的锁定策略。
+         * @returns 无返回值。
+         */
+        const onKeyVaultWindowHidden = (): void => keyVaultService.handlePluginHidden()
+        win.on('hide', onKeyVaultWindowHidden)
+        win.on('minimize', onKeyVaultWindowHidden)
+        win.on('closed', onKeyVaultWindowHidden)
       }
 
       // 监听窗口关闭
       win.on('closed', () => {
+        clearTimeout(initialFocusTimer)
         this.detachedWindowMap.delete(windowId)
         this.suppressedSizePersistenceWindows.delete(windowId)
         const timer = this.resizeSaveTimers.get(windowId)
@@ -455,8 +465,8 @@ class DetachedWindowManager {
         // 关闭该插件通过 createBrowserWindow 创建的所有独立窗口
         pluginWindowManager.closeByPlugin(pluginPath)
         // 销毁插件视图的 webContents
-        if (!pluginView.webContents.isDestroyed()) {
-          pluginView.webContents.close()
+        if (!pluginContents.isDestroyed()) {
+          pluginContents.close()
         }
         console.log(`[DetachedWindow] 分离窗口已关闭: ${pluginName}`)
         // 更新 Dock 图标显示状态
@@ -511,7 +521,7 @@ class DetachedWindowManager {
       // （此时 webContents focus 事件已经把 lastFocusTarget 覆盖成 titlebar 了）
       win.on('focus', () => {
         if (windowInfo.savedFocusTarget === 'plugin') {
-          if (!pluginView.webContents.isDestroyed()) {
+          if (!win.isDestroyed() && !pluginView.webContents.isDestroyed()) {
             pluginView.webContents.focus()
           }
         }

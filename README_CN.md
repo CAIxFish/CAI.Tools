@@ -14,15 +14,15 @@ CAI 把键盘启动器、剪贴板历史、加密密码箱和桌面工具集成�
 
 ## 🚀 快速开始
 
-### 安装 Windows 预览版
+### 安装 Windows 版
 
-打开所需的预发布版本并选择 Windows x64 安装文件。[Releases](https://github.com/CAIxFish/CAI.Tools/releases)
+从最新正式版下载 Windows x64 安装包或便携压缩包。[最新正式版](https://github.com/CAIxFish/CAI.Tools/releases/latest)
 
-- `cai-tools-x.y.z-preview.N-win-x64-setup.exe` 是安装包。
-- `cai-tools-x.y.z-preview.N-win-x64.zip` 是免安装压缩包。
+- `cai-tools-x.y.z-win-x64-setup.exe` 是安装包。
+- `cai-tools-x.y.z-win-x64.zip` 是免安装压缩包。
 - `SHA256SUMS.txt` 包含上述文件的校验值。
 
-支持更新的安装版默认检查所在通道，下载和安装前会请你确认。旧私有发行版和便携版可从发布页手动更新。`preview` 用于开发和预览发布。[发布说明](./docs/releasing.md)
+Windows 安装版默认自动检查更新，下载和安装前会请你确认。使用 `3.2.0` 或更早私有发行版的用户需手动覆盖安装一次。便携 ZIP 从发布页手动更新。开发和预览发布走 `preview`。[发布说明](./docs/releasing.md)
 
 可直接下载的构建适用于 Windows x64。macOS 和 Linux 可按[开发](#-开发)一节从源码构建。原生功能因平台而异。
 

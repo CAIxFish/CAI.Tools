@@ -21,7 +21,7 @@
 | `tts`       | `builtin-system-tts`  | Windows WinRT OneCore（回退 SAPI5，stdin 传正文防注入）/ macOS `say` + `afconvert` / Linux 外部 `espeak-ng`                  | ✅            | OS 原生，0 依赖，0 包体增量      |
 | `tts`       | `builtin-local-tts`   | `LocalNeuralVoiceManager` 按需下载至 `~/.cai-tools/voice-engine`，独立外部进程调用 `sherpa-onnx` + Kokoro-82M v1.1-zh (INT8) | ✅            | Apache-2.0，按需下载，0 包体增量 |
 | `tts`       | `builtin-openai-tts`  | 复用 `aiProviderService`，请求 `POST ${apiUrl}/audio/speech`                                                                 | 云端/本地网关 | 纯自研 `fetch`，MIT              |
-| `stt`       | `builtin-openai-stt`  | 复用 `OpenAiTranscriptionService` 安全边界，请求 `POST ${apiUrl}/audio/transcriptions`                                              | 云端/本地网关 | 纯自研 `fetch`，MIT              |
+| `stt`       | `builtin-openai-stt`  | 复用 `OpenAiTranscriptionService` 安全边界，请求 `POST ${apiUrl}/audio/transcriptions`                                       | 云端/本地网关 | 纯自研 `fetch`，MIT              |
 | `stt`       | `builtin-local-stt`   | `LocalNeuralVoiceManager` 按需下载 SenseVoice-Small (INT8)，独立外部进程离线转写                                             | ✅            | Apache-2.0，按需下载，0 包体增量 |
 | `tts`/`stt` | `plugin:<name>:<key>` | 第三方插件通过 `registerProvider` 接入                                                                                       | 视插件而定    | 插件独立分发                     |
 
