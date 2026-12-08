@@ -1,3 +1,12 @@
+# CAI.Tools 3.3.0
+
+- 新增内置「密钥保险箱」（`key-vault`）离线加密分片存储插件：支持 Shamir 3-of-5 与 XOR 3-of-3 无损转换、`.kvault` v2 认证头加密、可选 `.kvkey` Keyfile 双因素解锁、`scrypt N=131072` 密钥派生、Azure DevOps 仅线上 3 份安全导出、2-of-3 多人共管解锁，以及独立零依赖脚本 `scripts/decrypt-kvault.mjs` 离线恢复。
+- 全面加固内置「密码箱」（`password-vault`）：默认升级至 `scrypt N=131072`（兼容读取旧版 `N=16384` 配置）、解锁态内存按条密封、连续错误退避持久化锁定、修改主密码全量轮换 DEK 并支持失败回滚、窗口防截屏内容保护与生产环境打开 DevTools 自动锁定、选中条目零明文默认遮罩与 30 秒自动隐藏，以及 AES-256-GCM 加密审计日志。
+- 修复密码箱在使用 Windows 账户认证解锁时认证弹窗被应用置顶窗口遮挡的问题（协调降级全部可见置顶窗口层级，并由宿主认证辅助进程将系统认证弹窗置顶拉前）。
+- 新增 DeepSeek 插件（DSH）兼容宿主与设置管理入口，并移除旧版数据库 MCP 模块。
+
+---
+
 # CAI.Tools 3.2.1
 
 - 公开 CAI.Tools 源码和 GitHub Release，下载 Windows 安装包无需登录。

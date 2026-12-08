@@ -1,7 +1,7 @@
 {
   "name": "cai-tools",
   "private": true,
-  "version": "3.2.1",
+  "version": "3.3.0",
   "description": "CAI 本地工具箱",
   "main": "./out/main/index.js",
   "author": "Caicy",
