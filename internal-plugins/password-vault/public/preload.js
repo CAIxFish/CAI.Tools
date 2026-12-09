@@ -41,5 +41,17 @@ window.passwordVault = Object.freeze({
     const handler = () => listener()
     ipcRenderer.on('password-vault:paste-hidden', handler)
     return () => ipcRenderer.removeListener('password-vault:paste-hidden', handler)
+  },
+
+  /**
+   * 监听宿主窗口恢复显示后的通知。
+   * @param {() => void} listener 视图恢复回调。
+   * @returns {() => void} 取消监听的函数。
+   */
+  onViewShown(listener) {
+    // 只将宿主的事件信号传给页面，避免暴露 IPC 事件对象。
+    const handler = () => listener()
+    ipcRenderer.on('password-vault:shown', handler)
+    return () => ipcRenderer.removeListener('password-vault:shown', handler)
   }
 })

@@ -834,6 +834,12 @@ kbd {
   white-space: nowrap;
 }
 
+.vault-row-action {
+  color: var(--accent);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
 .env-pill {
   display: inline-flex;
   align-items: center;

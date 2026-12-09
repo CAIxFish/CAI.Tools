@@ -145,6 +145,127 @@ afterEach(() => {
 })
 
 describe('PasswordVaultService', () => {
+  it('migrates legacy Windows hide locking once and preserves later explicit preferences', async () => {
+    const store = createMemoryStore()
+    const safeStorage = createSafeStorageSpy()
+    const deps = {
+      store,
+      safeStorage,
+      windowsAuth: createWindowsAuthStub(),
+      scryptParams: FAST_TEST_SCRYPT
+    }
+    const legacy = new PasswordVaultService(deps)
+    await legacy.initialize({
+      masterPassword: 'VaultMaster#2026',
+      confirmPassword: 'VaultMaster#2026',
+      enableWindowsAuth: true
+    })
+    await legacy.updateSettings({
+      lockOnHide: true,
+      autoLockMinutes: 15,
+      clipboardClearSeconds: 60,
+      autoPromptWindowsUnlock: true
+    })
+    legacy.cleanup()
+    delete store.config!.windowsSessionPolicyMigrated
+    const original = store.getConfig()!
+
+    const upgraded = new PasswordVaultService(deps)
+    const status = await upgraded.getStatus()
+    expect(status.settings).toEqual({ ...original.settings, lockOnHide: false })
+    expect(store.config).toMatchObject({
+      keyCheck: original.keyCheck,
+      passwordSlot: original.passwordSlot,
+      windowsSlot: original.windowsSlot,
+      windowsSessionPolicyMigrated: true
+    })
+    await upgraded.unlockWithPassword('VaultMaster#2026')
+    upgraded.handlePluginHidden(42)
+    expect(upgraded.isUnlocked()).toBe(true)
+    await upgraded.updateSettings({ lockOnHide: true })
+    await upgraded.changeMasterPassword({
+      currentPassword: 'VaultMaster#2026',
+      newPassword: 'VaultMaster#2027',
+      confirmPassword: 'VaultMaster#2027'
+    })
+    upgraded.cleanup()
+
+    const next = new PasswordVaultService(deps)
+    expect((await next.getStatus()).settings.lockOnHide).toBe(true)
+    await next.unlockWithPassword('VaultMaster#2027')
+    next.handlePluginHidden(42)
+    expect(next.isUnlocked()).toBe(false)
+    next.cleanup()
+  })
+
+  it('starts new Windows vaults with five idle minutes and leaving the view does not extend them', async () => {
+    vi.useFakeTimers()
+    const service = new PasswordVaultService({
+      store: createMemoryStore(),
+      safeStorage: createSafeStorageSpy(),
+      windowsAuth: createWindowsAuthStub('unavailable'),
+      scryptParams: FAST_TEST_SCRYPT
+    })
+    const status = await service.initialize({
+      masterPassword: 'VaultMaster#2026',
+      confirmPassword: 'VaultMaster#2026'
+    })
+    expect(status.settings).toMatchObject({ lockOnHide: false, autoLockMinutes: 5 })
+    const hidden = vi.fn()
+    service.onViewHidden(hidden)
+    await vi.advanceTimersByTimeAsync(4 * 60_000)
+    service.handlePluginHidden(42)
+    expect(hidden).toHaveBeenCalledWith(42)
+    expect(service.isUnlocked()).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(service.isUnlocked()).toBe(false)
+    service.cleanup()
+  })
+
+  it.each([
+    { lockOnHide: true, expectedIdle: 5 },
+    { lockOnHide: false, expectedIdle: 0 }
+  ])(
+    'preserves an automatic lock boundary when migrating Win32 with idle locking disabled ($lockOnHide)',
+    async ({ lockOnHide, expectedIdle }) => {
+      const store = createMemoryStore()
+      const service = new PasswordVaultService({
+        store,
+        safeStorage: createSafeStorageSpy(),
+        windowsAuth: createWindowsAuthStub('unavailable'),
+        scryptParams: FAST_TEST_SCRYPT
+      })
+      await service.initialize({
+        masterPassword: 'VaultMaster#2026',
+        confirmPassword: 'VaultMaster#2026'
+      })
+      await service.updateSettings({ lockOnHide, autoLockMinutes: 0 })
+      delete store.config!.windowsSessionPolicyMigrated
+      const status = await service.getStatus()
+      expect(status.settings).toMatchObject({ lockOnHide: false, autoLockMinutes: expectedIdle })
+      service.cleanup()
+    }
+  )
+
+  it('keeps hiding locked on a non-Windows vault without applying the migration marker', async () => {
+    const store = createMemoryStore()
+    const service = new PasswordVaultService({
+      store,
+      safeStorage: { ...createSafeStorageSpy(), platform: 'darwin' },
+      windowsAuth: createWindowsAuthStub('unavailable'),
+      scryptParams: FAST_TEST_SCRYPT
+    })
+    const status = await service.initialize({
+      masterPassword: 'VaultMaster#2026',
+      confirmPassword: 'VaultMaster#2026'
+    })
+    expect(status.settings.lockOnHide).toBe(true)
+    expect(store.config?.windowsSessionPolicyMigrated).toBeUndefined()
+    service.handlePluginHidden()
+    expect(service.isUnlocked()).toBe(false)
+    service.cleanup()
+  })
+
   it('encrypts only the edited vault fields from a connection draft', async () => {
     const store = createMemoryStore()
     const service = new PasswordVaultService({
@@ -428,6 +549,75 @@ describe('PasswordVaultService', () => {
     expect(unlocked.unlocked).toBe(true)
   })
 
+  it('rotates only the selected service password and rejects a stale confirmation', async () => {
+    const service = new PasswordVaultService({
+      store: createMemoryStore(),
+      safeStorage: createSafeStorageSpy(),
+      windowsAuth: createWindowsAuthStub(),
+      scryptParams: FAST_TEST_SCRYPT
+    })
+    await service.initialize({
+      masterPassword: 'VaultMaster#2026',
+      confirmPassword: 'VaultMaster#2026'
+    })
+
+    try {
+      const original = {
+        title: '订单缓存',
+        category: 'middleware' as const,
+        username: 'orders',
+        password: 'OriginalFixture',
+        notes: '保留已有备注',
+        favorite: true,
+        tags: ['订单'],
+        connection: {
+          engine: 'redis',
+          host: 'cache.example',
+          port: '6379',
+          database: '2',
+          environment: 'prod',
+          tls: false,
+          extraParams: ''
+        } as const
+      }
+      const production = service.createItem(original)
+      const testing = service.createItem({
+        ...original,
+        connection: { ...original.connection, environment: 'test' }
+      })
+      const uri = 'redis://orders:RotatedFixture@cache.example:6379/2'
+      const unscoped = parseCredentialText(uri).drafts[0]
+      expect(service.preparePastedPasswordUpdate(unscoped)).toMatchObject({
+        targets: [
+          { id: production.id, environment: 'prod' },
+          { id: testing.id, environment: 'test' }
+        ]
+      })
+      expect(service.preparePastedPasswordUpdate(unscoped)?.suggestedId).toBeUndefined()
+      const explicit = parseCredentialText(`Redis\n环境: 生产\n连接串: ${uri}`).drafts[0]
+      expect(explicit?.explicitEnvironment).toBe('prod')
+      const prepared = service.preparePastedPasswordUpdate(explicit)
+      expect(prepared).toMatchObject({
+        suggestedId: production.id,
+        targets: [{ id: production.id, passwordChanged: true }]
+      })
+      expect(() => prepared?.commit(testing.id)).toThrow('目标条目已变化')
+
+      // 同一条目被显式编辑后，旧换密确认不能覆盖新资料。
+      service.updateItem(production.id, { ...original, notes: '新的备注' })
+      expect(() => prepared?.commit(production.id)).toThrow('目标条目已变化')
+      service.preparePastedPasswordUpdate(explicit)?.commit(production.id)
+      expect(service.getItemSecret(production.id)).toMatchObject({
+        password: 'RotatedFixture',
+        notes: '新的备注'
+      })
+      expect(service.getItemSecret(testing.id).password).toBe('OriginalFixture')
+      expect(service.listItems().total).toBe(2)
+    } finally {
+      service.cleanup()
+    }
+  })
+
   it('excludes plaintext password from search and auto-clears sensitive clipboard safely', async () => {
     vi.useFakeTimers()
     const store = createMemoryStore()
@@ -465,12 +655,21 @@ describe('PasswordVaultService', () => {
       title: 'GitHub',
       username: 'octocat',
       password: 'UniqueSecretToken!88',
-      url: 'https://github.com',
+      url: 'https://svc:LinkPassword@github.com/login?access_token=LinkToken#LinkFragment',
       category: 'login'
     })
 
     expect(service.listItems({ query: 'octocat' }).items).toHaveLength(1)
     expect(service.listItems({ query: 'UniqueSecretToken' }).items).toHaveLength(0)
+    expect(service.listItems({ query: 'github.com/login' }).items).toHaveLength(1)
+    service.createItem({
+      title: 'SQL Server',
+      url: 'jdbc:sqlserver://db.example;Password=legacy@ParameterSuffix'
+    })
+    expect(service.listItems({ query: 'db.example' }).items).toHaveLength(1)
+    for (const query of ['LinkPassword', 'LinkToken', 'LinkFragment', 'ParameterSuffix']) {
+      expect(service.listItems({ query }).items).toHaveLength(0)
+    }
 
     const copied = service.copyField(item.id, 'password')
     expect(copied.autoClearSeconds).toBe(30)
@@ -536,7 +735,8 @@ describe('PasswordVaultService', () => {
     await service.unlockWithPassword('NewPassword#2')
     expect(service.listItems().total).toBe(1)
 
-    // 关闭插件视图时按 lockOnHide 自动锁定。
+    // 恢复立即锁定偏好后，关闭插件视图仍会锁定。
+    await service.updateSettings({ lockOnHide: true })
     service.handlePluginHidden()
     expect(service.isUnlocked()).toBe(false)
     expect(lockedSpy).toHaveBeenCalled()
@@ -736,12 +936,17 @@ describe('PasswordVaultService', () => {
     ])
     expect(imported).toHaveLength(2)
 
-    // 2. 环境筛选与引擎/中文环境检索，绝不触碰密码原文。
+    // 2. 组合检索跨字段匹配所有关键词，仍不使用密码原文。
     expect(service.listItems({ environment: 'prod' }).items.map((i) => i.title)).toEqual([
       '订单主库'
     ])
     expect(service.listItems({ query: '生产' }).items.map((i) => i.title)).toEqual(['订单主库'])
     expect(service.listItems({ query: 'redis' }).items.map((i) => i.title)).toEqual(['会话缓存'])
+    expect(
+      service.listItems({ query: '测试  ReDiS  10.0.1.20' }).items.map((i) => i.title)
+    ).toEqual(['会话缓存'])
+    expect(service.listItems({ query: '生产 redis' }).items).toEqual([])
+    expect(service.listItems({ query: '订单主库  DbSecret' }).items).toEqual([])
     expect(service.listItems({ query: 'DbSecret' }).items).toEqual([])
 
     // 3. 脱敏预览绝不含真实密码，copyConnection 复制真实完整配置并写审计日志。

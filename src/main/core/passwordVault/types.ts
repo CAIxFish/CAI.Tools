@@ -137,6 +137,7 @@ export interface PersistedVaultConfig {
   windowsSlot?: string
   windowsUnlockEnabled: boolean
   settings: VaultSettings
+  windowsSessionPolicyMigrated?: true
   lockout?: PersistedVaultLockout
 }
 

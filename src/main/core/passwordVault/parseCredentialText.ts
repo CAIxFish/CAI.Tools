@@ -1301,9 +1301,16 @@ function toDraft(group: CredentialGroup): { draft?: CredentialDraft; reason?: st
   const engine = mapKindToEngine(kind)
   const suggestedCategory = initial?.suggestedCategory ?? categoryForEngine(engine)
   const envRaw = singleField(fields, 'env', '环境', warnings)
-  const environment = inferEnvironment(
-    [envRaw, group.context ?? '', name].filter(Boolean).join(' ')
-  )
+  // 明示的环境字段优先于连接名或分组中的推断；只有明确值可用于推荐更新目标。
+  const explicitEnvironment =
+    /^(?:prod|production|prd|staging|stage|pre|preview|gray|uat|test|testing|qa|sit|dev|development|local|localhost|生产|线上|正式|预发|灰度|测试|开发|本地)$/i.test(
+      envRaw
+    )
+      ? inferEnvironment(envRaw)
+      : ''
+  const environment =
+    explicitEnvironment ||
+    inferEnvironment([envRaw, group.context ?? '', name].filter(Boolean).join(' '))
   const baseHint = initial?.connectionHint
   const urlParts = url ? parseUrlToConnectionParts(url, engine) : {}
   const resolvedHost = baseHint?.host || urlParts.host || ''
@@ -1330,6 +1337,7 @@ function toDraft(group: CredentialGroup): { draft?: CredentialDraft; reason?: st
       password,
       warnings: [...new Set(warnings)],
       suggestedCategory,
+      ...(explicitEnvironment ? { explicitEnvironment } : {}),
       ...(connectionHint ? { connectionHint } : {})
     }
   }

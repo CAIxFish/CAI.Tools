@@ -523,6 +523,33 @@
       </div>
     </dialog>
 
+    <dialog id="paste-update-dialog" aria-labelledby="paste-update-title">
+      <form id="paste-update-form" class="modal-form">
+        <header class="modal-header">
+          <h1 id="paste-update-title">更新已有条目的密码</h1>
+          <button
+            type="button"
+            class="close-btn"
+            data-close-dialog="paste-update-dialog"
+            aria-label="关闭窗口"
+          >
+            ×
+          </button>
+        </header>
+        <div class="modal-body">
+          <p class="hint">确认目标条目的环境。保存时只更新密码。</p>
+          <ul id="paste-update-targets" class="import-candidate-list"></ul>
+          <p id="paste-update-error" class="form-error" role="alert" hidden></p>
+        </div>
+        <footer class="modal-footer">
+          <button type="button" class="subtle-btn" id="paste-update-create-btn">新建条目</button>
+          <button id="paste-update-confirm-btn" type="submit" class="primary-btn" disabled>
+            更新密码
+          </button>
+        </footer>
+      </form>
+    </dialog>
+
     <!-- 批量导入与配置文件识别对话框 -->
     <dialog id="import-dialog" class="wide-dialog" aria-labelledby="import-dialog-title">
       <div class="modal-form">
@@ -638,16 +665,18 @@
           <div class="form-row-2">
             <div class="field-group">
               <label for="item-title"
-                >名称 <span class="required-mark" aria-hidden="true">*</span></label
+                >名称
+                <span id="item-title-required" class="required-mark" aria-hidden="true" hidden
+                  >*</span
+                ></label
               >
               <input
                 id="item-title"
                 name="title"
                 type="text"
                 maxlength="120"
-                required
                 autofocus
-                placeholder="例如：生产订单库 MySQL、测试 Redis"
+                placeholder="留空时可自动起名"
               />
             </div>
             <div class="field-group">
@@ -657,10 +686,19 @@
                 <option value="middleware">中间件</option>
                 <option value="login">网站登录</option>
                 <option value="api-key">密钥 / Token</option>
-                <option value="card">银行卡</option>
-                <option value="note">安全笔记</option>
-                <option value="other">其他</option>
+                <option id="item-more-category-option" value="more">更多分类</option>
+                <optgroup id="item-edit-categories" label="其他分类" hidden disabled>
+                  <option value="card">银行卡</option>
+                  <option value="note">安全笔记</option>
+                  <option value="other">其他</option>
+                </optgroup>
               </select>
+              <div id="item-more-category-field" class="field-group" hidden>
+                <label for="item-more-category">具体分类</label>
+                <select id="item-more-category">
+                  <option value="">请选择</option>
+                </select>
+              </div>
             </div>
           </div>
 

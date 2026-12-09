@@ -350,6 +350,23 @@ class DetachedWindowManager {
       const initialFocusContents = focusSubInput ? win.webContents : pluginContents
       let initialFocusTimer: NodeJS.Timeout | undefined
 
+      /**
+       * 通知已挂载到可见分离窗口的密码箱视图恢复会话。
+       * @returns 无返回值。
+       */
+      const onVaultWindowShown = (): void => {
+        // 窗口先显示、标题栏后加载，视图挂载前宿主尚不能处理条目请求。
+        if (
+          !win.isDestroyed() &&
+          win.isVisible() &&
+          !win.isMinimized() &&
+          win.contentView.children.includes(pluginView) &&
+          !pluginContents.isDestroyed()
+        ) {
+          pluginContents.send('password-vault:shown')
+        }
+      }
+
       // Windows 11 应用窗口材质（与主窗口保持一致）
       if (isWindows) {
         this.applyWindowMaterial(win)
@@ -399,6 +416,7 @@ class DetachedWindowManager {
           height: bounds.height - currentTitlebarHeight
         })
         win.contentView.addChildView(pluginView)
+        if (pluginName === 'password-vault') onVaultWindowShown()
 
         // 标题栏渲染完成后恢复焦点；窗口提前关闭时，Electron 会清空视图的 webContents。
         clearTimeout(initialFocusTimer)
@@ -441,6 +459,8 @@ class DetachedWindowManager {
         win.on('hide', onVaultWindowHidden)
         win.on('minimize', onVaultWindowHidden)
         win.on('closed', onVaultWindowHidden)
+        win.on('show', onVaultWindowShown)
+        win.on('restore', onVaultWindowShown)
       } else if (pluginName === 'key-vault') {
         /**
          * 分离密钥保险箱离开前台时，执行与主窗口相同的锁定策略。

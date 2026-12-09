@@ -318,6 +318,12 @@ const pasteFillDialog = $('#paste-fill-dialog')
 const pasteFillCandidateList = $('#paste-fill-candidate-list')
 const pasteFillCandidateError = $('#paste-fill-candidate-error')
 const pasteFillImportAllBtn = $('#paste-fill-import-all-btn')
+const pasteUpdateDialog = $('#paste-update-dialog')
+const pasteUpdateForm = $('#paste-update-form')
+const pasteUpdateTargets = $('#paste-update-targets')
+const pasteUpdateError = $('#paste-update-error')
+const pasteUpdateConfirmBtn = $('#paste-update-confirm-btn')
+const pasteUpdateCreateBtn = $('#paste-update-create-btn')
 
 const importDialog = $('#import-dialog')
 const importReadClipboardBtn = $('#import-read-clipboard-btn')
@@ -338,7 +344,12 @@ const itemForm = $('#item-form')
 const itemQuickPasteBar = $('#item-quick-paste-bar')
 const itemQuickPasteBtn = $('#item-quick-paste-btn')
 const itemTitle = $('#item-title')
+const itemTitleRequired = $('#item-title-required')
 const itemCategory = $('#item-category')
+const itemMoreCategoryOption = $('#item-more-category-option')
+const itemEditCategories = $('#item-edit-categories')
+const itemMoreCategoryField = $('#item-more-category-field')
+const itemMoreCategory = $('#item-more-category')
 const itemConnectionFieldset = $('#item-connection-fieldset')
 const itemEngine = $('#item-engine')
 const itemEnv = $('#item-env')
@@ -416,9 +427,13 @@ let totpTimer = null
 let revealTimer = null
 let revealDeadline = 0
 let searchTimer = null
+let listRequest = 0
+let loadedListViewRevision = -1
+let quickCopyInFlight = false
 let windowsUnlockInFlight = false
 let statusRequest = 0
 let viewRevision = 0
+let viewNeedsRefresh = false
 let itemDialogRevision = 0
 let pasteFillRevision = 0
 let pasteFillRequestId = null
@@ -568,13 +583,29 @@ function syncEngineHints(updatePortIfDefault = false, previousEngine = '') {
 }
 
 /**
- * 切换表单中数据库/中间件结构化连接区块的可见性。
+ * 按当前分类显示具体分类选择或结构化连接参数。
  * @returns {void} 无返回值。
  */
-function toggleConnectionFieldset() {
-  const cat = itemCategory.value
-  const showConn = cat === 'database' || cat === 'middleware'
-  itemConnectionFieldset.hidden = !showConn
+function syncItemCategoryFields() {
+  const category = itemCategory.value
+  itemMoreCategoryField.hidden = category !== itemMoreCategoryOption.value
+  itemConnectionFieldset.hidden = category !== 'database' && category !== 'middleware'
+}
+
+/**
+ * 设置条目的分类，在新建表单中把较少使用的分类放入二级下拉。
+ * @param {string} category 条目或当前筛选栏使用的分类。
+ * @returns {void} 无返回值。
+ */
+function setItemCategory(category) {
+  // 编辑时可直接选择已有分类，新建时通过「更多分类」进入同一组选项。
+  const isEditing = Boolean(editingItemId)
+  itemMoreCategoryOption.hidden = itemMoreCategoryOption.disabled = isEditing
+  itemEditCategories.hidden = itemEditCategories.disabled = !isEditing
+  itemMoreCategory.value = isEditing ? '' : category
+  if (itemMoreCategory.selectedIndex === -1) itemMoreCategory.value = ''
+  itemCategory.value = itemMoreCategory.value ? itemMoreCategoryOption.value : category
+  syncItemCategoryFields()
 }
 
 /**
@@ -634,13 +665,12 @@ function clearItemDraft() {
   ]) {
     input.value = ''
   }
-  itemCategory.value = 'database'
+  setItemCategory('database')
   itemEngine.value = 'postgresql'
   itemEnv.value = ''
   itemTls.checked = false
   itemFavorite.checked = false
   urlAutoSynced = true
-  toggleConnectionFieldset()
   syncEngineHints(false)
   setPasswordVisibility(itemPassword, itemPasswordToggle, false)
   setFormError(itemFormError, '')
@@ -666,6 +696,9 @@ function resetPasteFill() {
   setFormError(pasteFillFeedback, '')
   setFormError(pasteFillCandidateError, '')
   if (pasteFillDialog.open) pasteFillDialog.close()
+  pasteUpdateTargets.replaceChildren()
+  setFormError(pasteUpdateError, '')
+  if (pasteUpdateDialog.open) pasteUpdateDialog.close()
 
   // 只取消当前请求，避免异步清理误撤销新一轮候选。
   if (requestId) void invokeVault('cancelClipboardCandidates', { requestId }).catch(() => {})
@@ -901,17 +934,95 @@ function updateFooterWindowsBadge(windowsAuth) {
 }
 
 /**
- * 拉取最新条目列表并刷新列表与当前选中详情。
+ * 检查已显示的结果是否属于当前可见的解锁会话。
+ * @returns {boolean} 结果可以用于键盘操作时为 true。
+ */
+function isItemListReady() {
+  return (
+    currentStatus?.unlocked === true &&
+    !vaultScreen.hidden &&
+    !document.hidden &&
+    loadedListViewRevision === viewRevision
+  )
+}
+
+/**
+ * 从已选条目及当前格式取得安全复制动作。
+ * @returns {{operation: string, payload: object, label: string}|null} 当前可执行的动作。
+ */
+function getQuickCopyAction() {
+  if (!isItemListReady()) return null
+  const item = items.find((entry) => entry.id === activeId)
+  if (!item) return null
+
+  // 有连接地址的数据库或中间件须等预览就绪，才能确认所用格式可复制。
+  if (
+    (item.category === 'database' || item.category === 'middleware') &&
+    (item.connection?.host || item.url)
+  ) {
+    const snippet = activeConnectionPreviews.find(
+      (preview) => preview.format === activeCopyFormat && preview.code
+    )
+    return snippet
+      ? {
+          operation: 'copyConnection',
+          payload: { id: item.id, format: snippet.format },
+          label: `复制 ${snippet.label}`
+        }
+      : null
+  }
+
+  return item.hasPassword
+    ? {
+        operation: 'copyField',
+        payload: { id: item.id, field: 'password' },
+        label: '复制密码'
+      }
+    : null
+}
+
+/**
+ * 在当前高亮的条目上更新回车键执行的操作。
+ * @returns {void} 无返回值。
+ */
+function renderQuickCopyHint() {
+  // 切换选择或发起新查询后，立即撤销旧条目的动作提示。
+  const previous = itemList.querySelector('.vault-row-action:not([hidden])')
+  if (previous) previous.hidden = true
+  const action = getQuickCopyAction()
+  if (!action) return
+  const hint = itemList.querySelector('.vault-row[aria-selected="true"] .vault-row-action')
+  if (!hint) return
+  hint.textContent = `回车 · ${action.label}`
+  hint.hidden = false
+}
+
+/**
+ * 作废先前的查询响应和键盘复制目标。
+ * @returns {number} 新的列表请求序号。
+ */
+function invalidateItemList() {
+  // 输入变化时即刻禁用旧结果，覆盖防抖期间尚未发出下一次请求的间隙。
+  loadedListViewRevision = -1
+  renderQuickCopyHint()
+  return ++listRequest
+}
+
+/**
+ * 拉取当前筛选条件的条目摘要，并以最新响应刷新选中详情。
  * @returns {Promise<void>} 列表渲染完成后结束的 Promise。
  */
 async function loadItems() {
+  // 其他入口立即查询时，取消尚未触发的防抖查询。
+  clearTimeout(searchTimer)
   const revision = viewRevision
+  const request = invalidateItemList()
   const res = await invokeVault('list', {
     query: searchQuery,
     category: activeCategory,
     environment: activeEnvironment
   })
-  if (revision !== viewRevision) return
+  if (revision !== viewRevision || request !== listRequest) return
   if (!res.success) {
     if (res.code === 'VAULT_LOCKED') {
       await refreshStatus()
@@ -921,6 +1032,7 @@ async function loadItems() {
     return
   }
 
+  loadedListViewRevision = revision
   items = res.items || []
   vaultCountBadge.textContent = String(res.total ?? items.length)
   for (const [key, count] of Object.entries(res.counts || {})) {
@@ -946,7 +1058,7 @@ async function loadItems() {
 }
 
 /**
- * 渲染左侧密码条目列表（包含引擎徽标与环境标签）。
+ * 渲染条目列表及用于区分结果的环境、主机和回车操作。
  * @returns {void} 无返回值。
  */
 function renderItemList() {
@@ -967,7 +1079,12 @@ function renderItemList() {
       const { shortCode, avatarKind } = resolveItemBadge(item)
       const env = item.connection?.environment || ''
       const envLabel = ENVIRONMENT_LABELS[env] || ''
-      const subtitle = item.url || item.username || CATEGORY_LABELS[item.category] || '密码条目'
+      const subtitle =
+        item.connection?.host ||
+        item.url ||
+        item.username ||
+        CATEGORY_LABELS[item.category] ||
+        '密码条目'
       return `
         <button
           type="button"
@@ -986,6 +1103,7 @@ function renderItemList() {
               </span>
             </span>
             <span class="vault-row-sub">${escapeHtml(subtitle)}</span>
+            <span class="vault-row-action" hidden></span>
           </span>
         </button>
       `
@@ -999,9 +1117,10 @@ function renderItemList() {
  * @returns {Promise<void>} 预览渲染完成后的 Promise。
  */
 async function refreshConnectionPreviews(id) {
-  const revision = viewRevision
+  // 切换查询后，旧预览不能重新启用当前行的安全复制。
+  const request = listRequest
   const res = await invokeVault('getConnectionPreviews', { id })
-  if (revision !== viewRevision || activeId !== id) return
+  if (!isItemListReady() || request !== listRequest || activeId !== id) return
   if (res.success && Array.isArray(res.previews) && res.previews.length > 0) {
     const summary = items.find((item) => item.id === id)
     if (summary && !summary.connection?.host && !summary.url) {
@@ -1032,6 +1151,7 @@ function renderConnectionPreviewCard(summary) {
   if (!snippets.length || !hasEndpoint) {
     detailConnectCard.hidden = true
     detailConnectPreview.textContent = ''
+    renderQuickCopyHint()
     return
   }
 
@@ -1045,6 +1165,7 @@ function renderConnectionPreviewCard(summary) {
     tab.setAttribute('aria-selected', isActive ? 'true' : 'false')
   }
   detailConnectPreview.textContent = current.code
+  renderQuickCopyHint()
 }
 
 /**
@@ -1056,6 +1177,7 @@ async function selectItem(id) {
   const summary = items.find((item) => item.id === id)
   if (!summary) return
 
+  // 先撤销上一个条目的预览和明文，再按当前选中项展示动作。
   activeId = id
   activeConnectionPreviews = []
   stopTotpTimer()
@@ -1274,12 +1396,14 @@ function startTotpRefresh(id) {
  */
 async function triggerWindowsUnlock() {
   if (windowsUnlockInFlight) return
+  const revision = viewRevision
   windowsUnlockInFlight = true
   unlockWindowsBtn.disabled = true
   setFormError(unlockError, '')
 
   try {
     const res = await invokeVault('unlockWindows')
+    if (revision !== viewRevision) return
     if (!res.success) {
       setFormError(unlockError, res.reason || 'Windows 认证未通过')
       unlockPassword.focus()
@@ -1335,8 +1459,12 @@ function openItemModal(item = null, draft = null) {
 
   const defaultNewCategory =
     activeCategory === 'all' || activeCategory === 'favorites' ? 'database' : activeCategory
+  // 新建时可在保存时自动补齐名称，编辑仍要求用户明确填写名称。
+  itemTitle.required = Boolean(item)
+  itemTitleRequired.hidden = !item
+  itemTitle.placeholder = item ? '例如：生产订单库 MySQL、测试 Redis' : '留空时可自动起名'
   itemTitle.value = item?.title ?? draft?.name ?? ''
-  itemCategory.value = item?.category ?? draft?.suggestedCategory ?? defaultNewCategory
+  setItemCategory(item?.category ?? draft?.suggestedCategory ?? defaultNewCategory)
   itemUsername.value = item?.username ?? draft?.username ?? ''
   itemUrl.value = item?.url ?? draft?.url ?? ''
   itemTags.value = item?.tags?.join(', ') ?? ''
@@ -1353,7 +1481,6 @@ function openItemModal(item = null, draft = null) {
     itemExtraParams.value = conn.extraParams || ''
   }
   urlAutoSynced = !itemUrl.value || Boolean(conn)
-  toggleConnectionFieldset()
   syncEngineHints(false)
 
   if (item && activeSecret && activeSecret.id === item.id) {
@@ -1465,6 +1592,103 @@ function openPasteFillCandidates(candidates, requestId) {
 }
 
 /**
+ * 显示匹配到的旧条目和脱敏的密码变化状态。
+ * @param {object} result 宿主分发的换密确认请求。
+ * @returns {void} 无返回值。
+ */
+function openPasteUpdate(result) {
+  pasteFillRequestId = result.requestId
+  const { targets, suggestedId } = result.rotation
+  const list = document.createDocumentFragment()
+
+  // 已知环境且匹配唯一时才能预选，其他情况由用户明确选择。
+  for (const target of targets) {
+    const row = document.createElement('li')
+    row.className = 'import-candidate-row'
+    const label = document.createElement('label')
+    label.className = 'import-candidate-check'
+
+    const radio = document.createElement('input')
+    radio.type = 'radio'
+    radio.name = 'paste-update-target'
+    radio.value = target.id
+    radio.disabled = !target.passwordChanged
+    radio.checked = target.passwordChanged && target.id === suggestedId
+
+    const name = document.createElement('strong')
+    name.className = 'import-candidate-title'
+    name.textContent = target.title
+    label.append(radio, name)
+
+    const meta = document.createElement('div')
+    meta.className = 'candidate-meta'
+    const environment = document.createElement('span')
+    environment.className = 'env-pill'
+    environment.dataset.env = target.environment
+    environment.textContent = ENVIRONMENT_LABELS[target.environment] || '未指定'
+    const change = document.createElement('span')
+    change.className = 'pill subtle-pill'
+    change.textContent = target.passwordChanged ? '密码有变化' : '密码未变化'
+    radio.setAttribute(
+      'aria-label',
+      [target.title, environment.textContent, change.textContent].join(' · ')
+    )
+    meta.append(environment, change)
+    row.append(label, meta)
+    list.append(row)
+  }
+  pasteUpdateTargets.replaceChildren(list)
+  pasteUpdateTargets.inert = false
+  setFormError(pasteUpdateError, '')
+  pasteUpdateConfirmBtn.disabled = !pasteUpdateTargets.querySelector('input:checked')
+  pasteUpdateCreateBtn.disabled = false
+  pasteUpdateDialog.showModal()
+}
+
+/**
+ * 完成当前换密确认，或打开由同一识别结果生成的新建草稿。
+ * @param {boolean} asNew 用户选择打开新建草稿时为 true。
+ * @returns {Promise<void>} 请求结果处理完成后结束。
+ */
+async function finishPasteUpdate(asNew) {
+  const requestId = pasteFillRequestId
+  const id = pasteUpdateTargets.querySelector('input:checked')?.value
+  if (!requestId || !pasteUpdateDialog.open || pasteUpdateCreateBtn.disabled || (!asNew && !id)) {
+    return
+  }
+
+  // 宿主只接受一次确认；请求期间禁止切换密码目标。
+  const revision = pasteFillRevision
+  pasteUpdateTargets.inert = true
+  pasteUpdateConfirmBtn.disabled = true
+  pasteUpdateCreateBtn.disabled = true
+  try {
+    const result = asNew
+      ? await invokeVault('openClipboardUpdateAsNew', { requestId })
+      : await invokeVault('updateClipboardPassword', { requestId, id })
+    if (revision !== pasteFillRevision || !pasteUpdateDialog.open) return
+    if (!result.success) {
+      setFormError(pasteUpdateError, result.reason || '操作未完成，请重新粘贴')
+      return
+    }
+
+    pasteFillRequestId = null
+    pasteUpdateDialog.close()
+    if (asNew) {
+      openItemModal(null, result.draft)
+    } else {
+      activeId = result.item.id
+      await loadItems()
+      if (revision === pasteFillRevision) showToast('已更新条目密码')
+    }
+  } catch {
+    if (revision === pasteFillRevision && pasteUpdateDialog.open) {
+      setFormError(pasteUpdateError, '操作未完成，请重新粘贴')
+    }
+  }
+}
+
+/**
  * 请求读取剪贴板，按识别结果打开草稿或选择对话框。
  * @returns {Promise<void>} 完成本次请求处理后结束的 Promise。
  */
@@ -1473,6 +1697,7 @@ async function readClipboardForFill() {
     !currentStatus?.unlocked ||
     pasteFillBtn.disabled ||
     pasteFillDialog.open ||
+    pasteUpdateDialog.open ||
     itemDialog.open ||
     importDialog.open ||
     settingsDialog.open ||
@@ -1498,6 +1723,8 @@ async function readClipboardForFill() {
       setFormError(pasteFillFeedback, result.reason || '无法识别剪贴板中的凭据')
     } else if (result.draft) {
       openItemModal(null, result.draft)
+    } else if (result.rotation && result.requestId) {
+      openPasteUpdate(result)
     } else if (result.candidates?.length && result.requestId) {
       openPasteFillCandidates(result.candidates, result.requestId)
     }
@@ -1526,14 +1753,26 @@ async function selectPasteFillCandidate(event) {
       requestId,
       index: Number(button.dataset.pasteFillIndex)
     })
-    if (revision !== pasteFillRevision || !pasteFillDialog.open) return
-    if (!result.success || !result.draft) {
+    if (revision !== pasteFillRevision || !pasteFillDialog.open) {
+      if (result.requestId) {
+        void invokeVault('cancelClipboardCandidates', { requestId: result.requestId }).catch(
+          () => {}
+        )
+      }
+      return
+    }
+    if (!result.success) {
       setFormError(pasteFillCandidateError, result.reason || '无法打开条目，请重新粘贴')
       return
     }
 
     pasteFillRequestId = null
-    openItemModal(null, result.draft)
+    if (result.rotation && result.requestId) {
+      pasteFillDialog.close()
+      openPasteUpdate(result)
+    } else {
+      openItemModal(null, result.draft)
+    }
   } catch {
     if (revision === pasteFillRevision && pasteFillDialog.open) {
       setFormError(pasteFillCandidateError, '无法打开条目，请重新粘贴')
@@ -1899,9 +2138,17 @@ itemDialog.addEventListener('close', () => {
   }
 })
 
-pasteFillDialog.addEventListener('close', () => {
-  if (!pasteFillDialog.open && pasteFillRequestId) resetPasteFill()
-})
+/**
+ * 关闭最后一个粘贴对话框时撤销尚未消费的请求。
+ * @returns {void} 无返回值。
+ */
+function cancelClosedPasteRequest() {
+  // 从多候选选择跳转换密时，前一对话框的关闭事件不能撤销新确认。
+  if (!pasteFillDialog.open && !pasteUpdateDialog.open && pasteFillRequestId) resetPasteFill()
+}
+
+pasteFillDialog.addEventListener('close', cancelClosedPasteRequest)
+pasteUpdateDialog.addEventListener('close', cancelClosedPasteRequest)
 
 importDialog.addEventListener('close', () => {
   if (!importDialog.open) resetImportModal()
@@ -1934,12 +2181,14 @@ setupForm.addEventListener('submit', async (event) => {
   }
 
   setupSubmit.disabled = true
+  const revision = viewRevision
   try {
     const res = await invokeVault('initialize', {
       masterPassword,
       confirmPassword,
       enableWindowsAuth: !setupEnableWindows.disabled && setupEnableWindows.checked
     })
+    if (revision !== viewRevision) return
     if (!res.success) {
       setFormError(setupError, res.reason || '初始化密码箱失败')
       return
@@ -1968,8 +2217,10 @@ unlockForm.addEventListener('submit', async (event) => {
   }
 
   unlockSubmit.disabled = true
+  const revision = viewRevision
   try {
     const res = await invokeVault('unlockPassword', { masterPassword })
+    if (revision !== viewRevision) return
     if (!res.success) {
       setFormError(unlockError, res.reason || '主密码错误')
       unlockPassword.select()
@@ -2003,6 +2254,14 @@ importBtn.addEventListener('click', openImportModal)
 emptyImportBtn.addEventListener('click', openImportModal)
 pasteFillCandidateList.addEventListener('click', selectPasteFillCandidate)
 pasteFillImportAllBtn.addEventListener('click', importAllPasteCandidates)
+pasteUpdateTargets.addEventListener('change', () => {
+  pasteUpdateConfirmBtn.disabled = !pasteUpdateTargets.querySelector('input:checked')
+})
+pasteUpdateForm.addEventListener('submit', (event) => {
+  event.preventDefault()
+  void finishPasteUpdate(false)
+})
+pasteUpdateCreateBtn.addEventListener('click', () => void finishPasteUpdate(true))
 itemImportKind.addEventListener('change', applyImportKind)
 openSettingsBtn.addEventListener('click', () => openSettingsModal())
 
@@ -2013,7 +2272,11 @@ itemQuickPasteBtn.addEventListener('click', async () => {
 
 // 表单连接字段联动控制。
 let previousEngineVal = itemEngine.value
-itemCategory.addEventListener('change', toggleConnectionFieldset)
+// 二级下拉复用编辑表单的分类选项，避免两个入口保存不同的分类值。
+for (const option of itemEditCategories.children) {
+  itemMoreCategory.append(option.cloneNode(true))
+}
+itemCategory.addEventListener('change', syncItemCategoryFields)
 itemEngine.addEventListener('focus', () => {
   previousEngineVal = itemEngine.value
 })
@@ -2104,14 +2367,23 @@ importCandidateList.addEventListener('click', async (event) => {
   }
 })
 
-vaultSearch.addEventListener('input', () => {
-  searchQuery = vaultSearch.value
-  clearSearchBtn.hidden = !searchQuery
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => {
-    void loadItems()
-  }, 120)
-})
+vaultSearch.addEventListener(
+  'input',
+  /**
+   * 输入变化时立即撤销上一批结果的复制动作，防抖后查询。
+   * @returns {void} 无返回值。
+   */
+  () => {
+    searchQuery = vaultSearch.value
+    clearSearchBtn.hidden = !searchQuery
+    invalidateItemList()
+    const revision = viewRevision
+    clearTimeout(searchTimer)
+    searchTimer = setTimeout(() => {
+      if (revision === viewRevision && !document.hidden) void loadItems()
+    }, 120)
+  }
+)
 
 clearSearchBtn.addEventListener('click', () => {
   searchQuery = ''
@@ -2136,25 +2408,85 @@ for (const catBtn of document.querySelectorAll('.cat-btn')) {
   })
 }
 
-itemList.addEventListener('click', (event) => {
-  const row = event.target.closest('.vault-row')
-  if (!row) return
-  void selectItem(row.dataset.itemId)
-})
-
-itemList.addEventListener('keydown', (event) => {
-  if (items.length === 0) return
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-  event.preventDefault()
-  const idx = items.findIndex((item) => item.id === activeId)
-  const nextIdx =
-    event.key === 'ArrowDown'
-      ? Math.min(items.length - 1, idx + 1)
-      : Math.max(0, idx <= 0 ? 0 : idx - 1)
-  if (items[nextIdx]) {
-    void selectItem(items[nextIdx].id)
+itemList.addEventListener(
+  'click',
+  /**
+   * 选中已完成查询的结果行，避免选择上一组筛选结果。
+   * @param {MouseEvent} event 列表的点击事件。
+   * @returns {void} 无返回值。
+   */
+  (event) => {
+    if (!isItemListReady()) return
+    const row = event.target.closest('.vault-row')
+    if (row) void selectItem(row.dataset.itemId)
   }
-})
+)
+
+/**
+ * 从搜索框或条目列表移动选择，回车执行高亮结果标示的安全复制操作。
+ * @param {KeyboardEvent} event 搜索框或列表的键盘事件。
+ * @returns {Promise<void>} 导航或复制动作处理完成后的 Promise。
+ */
+async function handleItemListKeydown(event) {
+  // 输入法确认、修饰组合键和弹窗中的按键保留本来的含义。
+  if (
+    !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key) ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.shiftKey ||
+    document.querySelector('dialog[open]')
+  ) {
+    return
+  }
+
+  const focusedRow = event.target.closest('.vault-row')
+  if (
+    event.key === 'Enter' &&
+    !event.repeat &&
+    focusedRow &&
+    focusedRow.dataset.itemId !== activeId &&
+    isItemListReady()
+  ) {
+    // 焦点移动到未高亮的按钮时，先交给原生点击来选中该条目。
+    return
+  }
+
+  event.preventDefault()
+  if (!isItemListReady() || !items.length) return
+
+  if (event.key !== 'Enter') {
+    const id = focusedRow?.dataset.itemId || activeId
+    const index = items.findIndex((item) => item.id === id)
+    const offset = event.key === 'ArrowDown' ? 1 : -1
+    const next = items[Math.max(0, Math.min(items.length - 1, index + offset))]
+    if (next.id !== activeId) void selectItem(next.id)
+    const row = itemList.querySelector('.vault-row[aria-selected="true"]')
+    row?.scrollIntoView({ block: 'nearest' })
+    if (event.currentTarget === itemList) row?.focus({ preventScroll: true })
+    return
+  }
+
+  // 复制使用已经渲染的选择与明确的动作，按键长按或在途复制不会重复写入。
+  if (event.repeat || quickCopyInFlight) return
+  const action = getQuickCopyAction()
+  if (!action) return
+  const revision = viewRevision
+  quickCopyInFlight = true
+  try {
+    const res = await invokeVault(action.operation, action.payload)
+    if (revision === viewRevision) await reportCopyResult(res)
+  } catch {
+    if (revision === viewRevision) showToast('复制失败，请重试')
+  } finally {
+    quickCopyInFlight = false
+  }
+}
+
+vaultSearch.addEventListener('keydown', handleItemListKeydown)
+itemList.addEventListener('keydown', handleItemListKeydown)
 
 detailRevealBtn.addEventListener('click', async () => {
   if (!activeId) return
@@ -2325,7 +2657,47 @@ async function generateItemPassword() {
 }
 
 /**
- * 保存当前已核对的表单数据，成功后销毁草稿。
+ * 从网址或连接地址中读取主机名，作为名称的一部分。
+ * @param {string} address 已去掉首尾空白的地址。
+ * @returns {string} 主机名，地址无效时为空。
+ */
+function getTitleHostname(address) {
+  if (!address) return ''
+  // 统一解析带协议和不带协议的地址，只取主机名，排除账号、路径和查询参数。
+  try {
+    const url = /^[a-z][a-z\d+.-]*:\/\//i.test(address) ? address : `https://${address}`
+    const { hostname } = new URL(url)
+    return /^(?:[\p{L}\p{N}_.-]+|\[[\da-f:.]+\])$/iu.test(hostname) ? hostname : ''
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 根据新建表单的库名、主机或网址生成条目名称。
+ * @param {boolean} isConnection 是否属于数据库或中间件分类。
+ * @returns {string} 可以写入条目的名称，信息不足时为空。
+ */
+function suggestNewItemTitle(isConnection) {
+  // 地址可能是结构化字段同步出来的展示值，只有手填网址才作为独立来源。
+  const urlHost = urlAutoSynced ? '' : getTitleHostname(itemUrl.value.trim())
+  if (!isConnection) return urlHost.slice(0, itemTitle.maxLength)
+
+  // 库名只采用简单标识，避免误将粘贴到字段里的原始连接串作为标题。
+  const database = itemDatabase.value.trim()
+  const databaseName = /^[\p{L}\p{N} _.$-]+$/u.test(database) ? database : ''
+  const host = itemHost.value.trim()
+  const endpoint = databaseName || getTitleHostname(host) || urlHost
+  if (!endpoint) return ''
+
+  const environment = ENVIRONMENT_LABELS[itemEnv.value]
+  const engine = getEngineMeta(itemEngine.value).label
+  const prefix = environment ? `${environment} ${engine}` : engine
+  return `${prefix} · ${endpoint}`.slice(0, itemTitle.maxLength).trimEnd()
+}
+
+/**
+ * 保存已核对的表单数据，必要时为新条目补齐名称，成功后销毁草稿。
  * @param {SubmitEvent} event 条目表单提交事件。
  * @returns {Promise<void>} 保存结果已处理时结束的 Promise。
  */
@@ -2333,7 +2705,21 @@ async function submitItem(event) {
   event.preventDefault()
   if (!itemDialog.open || !currentStatus?.unlocked || itemSubmitBtn.disabled) return
   setFormError(itemFormError, '')
-  const title = itemTitle.value.trim()
+
+  // 保存时使用具体分类，「更多分类」只是展开入口。
+  const category =
+    itemCategory.value === itemMoreCategoryOption.value
+      ? itemMoreCategory.value
+      : itemCategory.value
+  if (!category) {
+    setFormError(itemFormError, '请选择具体分类')
+    itemMoreCategory.focus()
+    return
+  }
+
+  // 只在新建且名称为空时起名，手填名称和现有条目的名称由用户决定。
+  const isConnCategory = category === 'database' || category === 'middleware'
+  const title = itemTitle.value.trim() || (editingItemId ? '' : suggestNewItemTitle(isConnCategory))
   if (!title) {
     setFormError(itemFormError, '请输入条目名称')
     itemTitle.focus()
@@ -2345,7 +2731,6 @@ async function submitItem(event) {
     .map((tag) => tag.trim())
     .filter(Boolean)
 
-  const category = itemCategory.value
   const url = itemUrl.value.trim()
   const host = itemHost.value.trim()
   const port = itemPort.value.trim()
@@ -2354,7 +2739,6 @@ async function submitItem(event) {
   const extraParams = itemExtraParams.value.trim()
   const tls = itemTls.checked
 
-  const isConnCategory = category === 'database' || category === 'middleware'
   const hasConnFields = Boolean(
     host || port || database || environment || extraParams || tls || url
   )
@@ -2529,15 +2913,30 @@ window.passwordVault.onLocked(() => {
   void refreshStatus(false)
 })
 
-// 密码箱离开前台时，撤销尚未处理的粘贴识别与候选选择。
+// 离开前台时清理当前视图的明文与草稿，设备会话由主进程按安全策略管理。
 window.passwordVault.onPasteHidden(() => {
-  resetPasteFill()
-  resetImportModal()
+  viewNeedsRefresh = true
+  statusRequest++
+  wipeClientSecrets()
 })
+
+/**
+ * 宿主窗口恢复后，重新核对密码箱状态并加载最新条目。
+ * @returns {void} 无返回值。
+ */
+function resumeVisibleVault() {
+  // 同一缓存视图恢复显示时只恢复一次，由宿主验证窗口与视图确实可见。
+  if (!viewNeedsRefresh) return
+  viewNeedsRefresh = false
+  void refreshStatus(true)
+}
+
+window.passwordVault.onViewShown(resumeVisibleVault)
 
 // 若宿主环境暴露了 ztools 插件进入事件，则在进入插件时同步状态。
 if (window.ztools && typeof window.ztools.onPluginEnter === 'function') {
   window.ztools.onPluginEnter(() => {
+    viewNeedsRefresh = false
     void refreshStatus(true)
   })
 }

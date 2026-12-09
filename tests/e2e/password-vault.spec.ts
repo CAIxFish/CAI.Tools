@@ -25,7 +25,7 @@ async function inVault<T>(app: ElectronApplication, script: string): Promise<T |
 }
 
 /**
- * 在密码箱插件视图中向指定输入控件填充文本并派发输入事件。
+ * 在密码箱插件视图中填写表单控件并派发对应的输入或选择事件。
  * @param app 隔离 Electron 实例。
  * @param selector 输入框选择器。
  * @param value 输入值。
@@ -44,7 +44,8 @@ async function fillVaultInput(
           const el = document.querySelector(${JSON.stringify(selector)});
           if (!el || el.offsetParent === null) return false;
           el.value = ${JSON.stringify(value)};
-          el.dispatchEvent(new Event('input', { bubbles: true }));
+          const eventType = el instanceof HTMLSelectElement ? 'change' : 'input';
+          el.dispatchEvent(new Event(eventType, { bubbles: true }));
           return true;
         })()`
       )
@@ -287,7 +288,47 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
       .poll(() => inVault(app, 'document.body.innerText'))
       .toContain('vault-tester@example.com')
 
-    // 主窗口隐藏后重新打开，密码箱应停在锁定界面。
+    if (process.platform === 'win32') {
+      // Windows 普通切窗保留会话，但隐藏会清掉刚展开的明文。
+      await clickVault(app, '#detail-reveal-btn')
+      await expect
+        .poll(() => inVault(app, 'document.querySelector("#detail-password").textContent'))
+        .toBe('GitHubSecret!888')
+      await mainWindow.evaluate((win) => win.hide())
+      await expect
+        .poll(() => inVault(app, 'document.querySelector("#detail-password").textContent'))
+        .toBe('••••••••••••')
+      await mainWindow.evaluate((win) => win.show())
+      await expect
+        .poll(() => inVault(app, 'document.querySelector("#detail-title").textContent'))
+        .toBe('GitHub 测试账号')
+      expect(await inVault(app, 'window.passwordVault.invoke("status")')).toMatchObject({
+        success: true,
+        status: { unlocked: true, settings: { lockOnHide: false, autoLockMinutes: 5 } }
+      })
+
+      // 走宿主的锁屏事件入口，不锁定正在运行测试的桌面。
+      await app.evaluate(({ powerMonitor }) => {
+        powerMonitor.emit('lock-screen')
+        powerMonitor.emit('unlock-screen')
+      })
+      await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
+      await clickVault(app, '#unlock-windows-btn')
+      await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
+
+      // 确认用户仍可选择离开即锁定，供下方分离窗口的场景继续验证。
+      await clickVault(app, '#open-settings-btn')
+      await clickVault(app, '#setting-lock-on-hide')
+      await clickVault(app, '#settings-form button[type="submit"]')
+      await expect
+        .poll(() => inVault(app, 'window.passwordVault.invoke("status")'))
+        .toMatchObject({ success: true, status: { settings: { lockOnHide: true } } })
+      await expect
+        .poll(() => inVault(app, 'document.querySelector("#settings-dialog").open'))
+        .toBe(false)
+    }
+
+    // 选择离开即锁定后，重新打开主窗口需要重新认证。
     await mainWindow.evaluate((win) => win.hide())
     await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
     await mainWindow.evaluate((win) => win.show())
@@ -398,6 +439,317 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
         { message: '重新启动后，主窗口中的新密码箱视图必须显示锁屏', timeout: 15_000 }
       )
       .toContain('验证身份以解锁')
+  } finally {
+    await closeVaultTestApp(app)
+  }
+})
+
+test('新建密码条目可自动起名，并从更多分类保存', async () => {
+  const root = test.info().outputPath('isolated-new-item-data')
+  const legacy = path.join(root, 'legacy')
+  await fs.mkdir(legacy, { recursive: true })
+  const app = await electron.launch({
+    args: [projectRoot],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      ZTOOLS_DATA_ROOT: root,
+      ZTOOLS_LEGACY_USER_DATA_PATH: legacy,
+      ZTOOLS_E2E: '1',
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+    }
+  })
+
+  try {
+    const host = await app.firstWindow()
+    const search = host.locator('.search-input')
+    await expect(search).toBeVisible()
+    await search.fill('密码箱')
+    await host.locator('.app-item, .list-item').filter({ hasText: '密码箱' }).first().click()
+    await fillVaultInput(app, '#setup-password', 'NewItemFixtureMaster1!')
+    await fillVaultInput(app, '#setup-confirm', 'NewItemFixtureMaster1!')
+    await clickVault(app, '#setup-submit')
+    await clickVault(app, '#new-item-btn')
+
+    // 信息不足时仍要求输入名称，填入库名后按所选引擎和环境起名。
+    await fillVaultInput(app, '#item-password', 'DatabaseFixtureSecret')
+    await clickVault(app, '#item-submit-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#item-form-error").textContent'))
+      .toBe('请输入条目名称')
+    await fillVaultInput(app, '#item-engine', 'mysql')
+    await fillVaultInput(app, '#item-env', 'prod')
+    await fillVaultInput(app, '#item-database', 'orders')
+    await clickVault(app, '#item-submit-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-title").textContent'))
+      .toBe('生产 MySQL · orders')
+
+    // 网站类条目只从网址读取域名，网址中附带的凭据和查询参数不进入标题。
+    await clickVault(app, '#new-item-btn')
+    await fillVaultInput(app, '#item-category', 'login')
+    await fillVaultInput(app, '#item-url', 'https://user:secret@login.example/signin?token=fixture')
+    await clickVault(app, '#item-submit-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-title").textContent'))
+      .toBe('login.example')
+
+    // 更多分类须选中具体分类才可保存，手填名称优先。
+    await clickVault(app, '#new-item-btn')
+    expect(
+      await inVault(
+        app,
+        `Array.from(document.querySelector('#item-category').options)
+          .filter(option => !option.disabled && !option.closest('optgroup[disabled]'))
+          .map(option => option.textContent.trim())`
+      )
+    ).toEqual(['数据库', '中间件', '网站登录', '密钥 / Token', '更多分类'])
+    await fillVaultInput(app, '#item-category', 'more')
+    await fillVaultInput(app, '#item-title', '手填名称')
+    await clickVault(app, '#item-submit-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#item-form-error").textContent'))
+      .toBe('请选择具体分类')
+    await fillVaultInput(app, '#item-more-category', 'note')
+    await fillVaultInput(app, '#item-url', 'https://overridden.example/')
+    await clickVault(app, '#item-submit-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-title").textContent'))
+      .toBe('手填名称')
+    expect(await inVault(app, 'document.querySelector("#detail-category-badge").textContent')).toBe(
+      '安全笔记'
+    )
+
+    // 编辑表单沿用已有的具体分类，并允许直接改名。
+    await clickVault(app, '#detail-edit-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#item-category").value'))
+      .toBe('note')
+    await fillVaultInput(app, '#item-title', '重命名后的笔记')
+    await clickVault(app, '#item-submit-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-title").textContent'))
+      .toBe('重命名后的笔记')
+  } finally {
+    await closeVaultTestApp(app)
+  }
+})
+
+test('用键盘复制正确的凭据，粘贴换密只更新确认过的环境', async () => {
+  const root = test.info().outputPath('isolated-quick-copy')
+  const legacy = path.join(root, 'legacy')
+  await fs.mkdir(legacy, { recursive: true })
+  const app = await electron.launch({
+    args: [projectRoot],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      ZTOOLS_DATA_ROOT: root,
+      ZTOOLS_LEGACY_USER_DATA_PATH: legacy,
+      ZTOOLS_E2E: '1',
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+    }
+  })
+
+  try {
+    const host = await app.firstWindow()
+    const search = host.locator('.search-input')
+    await expect(search).toBeVisible()
+    await search.fill('密码箱')
+    await host.locator('.app-item, .list-item').filter({ hasText: '密码箱' }).first().click()
+    await fillVaultInput(app, '#setup-password', 'QuickCopyMaster#2026')
+    await fillVaultInput(app, '#setup-confirm', 'QuickCopyMaster#2026')
+    await clickVault(app, '#setup-submit')
+    await expect
+      .poll(() => inVault(app, 'document.body.innerText'))
+      .toContain('AES-256-GCM 本机加密')
+
+    const ids = await inVault<string[]>(
+      app,
+      `(async () => {
+        const vault = window.passwordVault
+        const create = async fields => {
+          const result = await vault.invoke('create', fields)
+          if (!result.success) throw new Error(result.reason)
+          return result.item.id
+        }
+        const redis = environment => ({
+          title: '订单缓存', category: 'middleware', username: 'orders',
+          password: 'RedisFixturePass', notes: '保留这条备注', tags: ['订单'],
+          favorite: environment === 'prod', totpSecret: 'JBSWY3DPEHPK3PXP', connection: {
+            engine: 'redis', host: 'redis.example', port: '6379', database: '2', environment
+          }
+        })
+        const ids = [
+          await create(redis('prod')),
+          await create(redis('test')),
+          await create({ title: 'GitHub 账号', category: 'login', password: 'LoginFixturePass' })
+        ]
+        // 记录复制动作，测试不接触当前桌面的系统剪贴板。
+        window.vaultCopyCalls = []
+        window.passwordVault = {
+          ...vault,
+          invoke(operation, payload) {
+            if (operation === 'copyConnection' || operation === 'copyField') {
+              window.vaultCopyCalls.push([operation, payload])
+              return Promise.resolve({ success: true, copied: true })
+            }
+            return vault.invoke(operation, payload)
+          }
+        }
+        return ids
+      })()`
+    )
+    expect(ids).toHaveLength(3)
+
+    // 唤起搜索后用方向键在同名的测试和生产条目间切换。
+    await inVault(
+      app,
+      "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }))"
+    )
+    expect(await inVault(app, 'document.activeElement.id')).toBe('vault-search')
+    await fillVaultInput(app, '#vault-search', 'redis')
+    await expect.poll(() => inVault(app, 'document.querySelectorAll(".vault-row").length')).toBe(2)
+    await expect
+      .poll(() =>
+        inVault(app, 'document.querySelector(".vault-row[aria-selected=true]")?.dataset.itemId')
+      )
+      .toBe(ids?.[0])
+    await inVault(
+      app,
+      `document.querySelector('#vault-search').dispatchEvent(new KeyboardEvent('keydown',
+        { key: 'ArrowDown', bubbles: true, cancelable: true }))`
+    )
+    await expect
+      .poll(() =>
+        inVault(app, 'document.querySelector(".vault-row[aria-selected=true]")?.dataset.itemId')
+      )
+      .toBe(ids?.[1])
+    await expect
+      .poll(() =>
+        inVault(app, 'document.querySelector(".vault-row-action:not([hidden])")?.textContent')
+      )
+      .toContain('回车')
+
+    // 新查询还在等待回包时按回车，不能触发之前高亮结果的复制动作。
+    await inVault(
+      app,
+      `(() => {
+        const field = document.querySelector('#vault-search')
+        field.value = '生产 redis'
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      })()`
+    )
+    await expect.poll(() => inVault(app, 'document.querySelectorAll(".vault-row").length')).toBe(1)
+    expect(await inVault(app, 'window.vaultCopyCalls')).toEqual([])
+    await clickVault(app, '.connect-tab[data-conn-format="java-yaml"]')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector(".vault-row-action")?.textContent'))
+      .toContain('Java YAML')
+    await inVault(
+      app,
+      `(() => {
+        const field = document.querySelector('#vault-search')
+        field.focus()
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      })()`
+    )
+    await expect
+      .poll(() => inVault(app, 'window.vaultCopyCalls'))
+      .toEqual([['copyConnection', { id: ids?.[0], format: 'java-yaml' }]])
+
+    // 登录条目的主操作是复制密码，详情继续处于遮罩状态。
+    await fillVaultInput(app, '#vault-search', 'GitHub')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector(".vault-row-action")?.textContent'))
+      .toContain('复制密码')
+    await inVault(
+      app,
+      `document.querySelector('#vault-search').dispatchEvent(new KeyboardEvent('keydown',
+        { key: 'Enter', bubbles: true, cancelable: true }))`
+    )
+    await expect
+      .poll(() => inVault(app, 'window.vaultCopyCalls'))
+      .toEqual([
+        ['copyConnection', { id: ids?.[0], format: 'java-yaml' }],
+        ['copyField', { id: ids?.[2], field: 'password' }]
+      ])
+    expect(await inVault(app, 'document.querySelector("#detail-password").textContent')).not.toBe(
+      'LoginFixturePass'
+    )
+
+    // 地址、账号相同但没有声明环境时，必须由用户选择具体条目。
+    await clickVault(app, '#clear-search-btn')
+    const redisUri = 'redis://orders:RedisRotatedFixture@redis.example:6379/2'
+    await setVaultClipboardFixture(app, redisUri)
+    await clickVault(app, '#paste-fill-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#paste-update-dialog").open'))
+      .toBe(true)
+    expect(
+      await inVault(
+        app,
+        'Array.from(document.querySelectorAll(\'input[name="paste-update-target"]\')).map(el => el.value).sort()'
+      )
+    ).toEqual([ids?.[0], ids?.[1]].sort())
+    expect(
+      await inVault(
+        app,
+        'document.querySelector(\'input[name="paste-update-target"]:checked\') === null'
+      )
+    ).toBe(true)
+    await clickVault(app, '#paste-update-dialog [data-close-dialog="paste-update-dialog"]')
+
+    // 明示生产环境时预选生产条目，确认后只更新密码并保留已有条目资料。
+    await setVaultClipboardFixture(app, `Redis\n环境: 生产\n连接串: ${redisUri}`)
+    await clickVault(app, '#paste-fill-btn')
+    await expect
+      .poll(() =>
+        inVault(app, 'document.querySelector(\'input[name="paste-update-target"]:checked\')?.value')
+      )
+      .toBe(ids?.[0])
+    expect(
+      await inVault(app, 'document.querySelector("#paste-update-dialog").innerText')
+    ).toContain('密码有变化')
+    expect(
+      await inVault(app, 'document.querySelector("#paste-update-dialog").innerText')
+    ).not.toMatch(/RedisFixturePass|RedisRotatedFixture/)
+    await clickVault(app, '#paste-update-confirm-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#paste-update-dialog").open'))
+      .toBe(false)
+    expect(
+      await inVault(
+        app,
+        `(async () => {
+          const vault = window.passwordVault
+          const list = await vault.invoke('list', {})
+          const prod = await vault.invoke('getSecret', { id: ${JSON.stringify(ids?.[0])} })
+          const testing = await vault.invoke('getSecret', { id: ${JSON.stringify(ids?.[1])} })
+          return {
+            total: list.total,
+            prod: list.items.find(item => item.id === ${JSON.stringify(ids?.[0])}),
+            prodSecret: prod.secret,
+            testPassword: testing.secret.password
+          }
+        })()`
+      )
+    ).toMatchObject({
+      total: 3,
+      prod: {
+        title: '订单缓存',
+        tags: ['订单'],
+        favorite: true,
+        connection: { environment: 'prod' }
+      },
+      prodSecret: {
+        password: 'RedisRotatedFixture',
+        notes: '保留这条备注',
+        totpSecret: 'JBSWY3DPEHPK3PXP'
+      },
+      testPassword: 'RedisFixturePass'
+    })
   } finally {
     await closeVaultTestApp(app)
   }

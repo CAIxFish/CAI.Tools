@@ -11,6 +11,7 @@ export interface CredentialDraft {
   warnings: string[]
   suggestedCategory?: VaultCategory
   connectionHint?: VaultConnectionInfo
+  explicitEnvironment?: VaultConnectionInfo['environment']
 }
 
 type Properties = Map<string, string | null>

@@ -204,7 +204,15 @@ describe('passwordVault IPC authorization and lifecycle', () => {
     const locked = vi.fn<(listener: () => void) => () => void>(() => () => {})
     const hidden = vi.fn<(listener: (id: number) => void) => () => void>(() => () => {})
     const isUnlocked = vi.fn(() => false)
-    const service = { onLocked: locked, onViewHidden: hidden, isUnlocked, cleanup: vi.fn() }
+    const service = {
+      onLocked: locked,
+      onViewHidden: hidden,
+      isUnlocked,
+      preparePastedPasswordUpdate: vi.fn<PasswordVaultService['preparePastedPasswordUpdate']>(
+        () => null
+      ),
+      cleanup: vi.fn()
+    }
     registerPasswordVaultIPC(
       { getPluginInfoByWebContents: mocks.pluginInfo },
       service as unknown as PasswordVaultService
@@ -296,6 +304,44 @@ describe('passwordVault IPC authorization and lifecycle', () => {
     }
     expect(first.sender.send).toHaveBeenCalledWith('password-vault:paste-hidden')
     expect(second.sender.send).not.toHaveBeenCalledWith('password-vault:paste-hidden')
+
+    // 换密确认沿用候选的窗口、视图及有效期约束，并只能消费一次。
+    const commit = vi.fn()
+    service.preparePastedPasswordUpdate.mockReturnValue({
+      targets: [{ id: 'existing', title: '订单缓存', environment: 'prod', passwordChanged: true }],
+      commit
+    })
+    mocks.readClipboardText.mockReturnValue('redis://:rotation-fixture@cache.example:6379/2')
+    const proposal = await handler(first, 'parseClipboard')
+    expect(proposal.rotation.targets).toMatchObject([{ id: 'existing', passwordChanged: true }])
+    expect(JSON.stringify(proposal)).not.toContain('rotation-fixture')
+    const confirmation = { requestId: proposal.requestId, id: 'existing' }
+    expect(await handler(second, 'updateClipboardPassword', confirmation)).toMatchObject({
+      success: false
+    })
+    mocks.getAllWindows.mockReturnValue([{ ...host, id: 2 }])
+    expect(await handler(first, 'updateClipboardPassword', confirmation)).toMatchObject({
+      success: false
+    })
+    expect(commit).not.toHaveBeenCalled()
+    mocks.getAllWindows.mockReturnValue([host])
+    expect(await handler(first, 'updateClipboardPassword', confirmation)).toMatchObject({
+      success: true
+    })
+    expect(await handler(first, 'updateClipboardPassword', confirmation)).toMatchObject({
+      success: false
+    })
+    expect(commit).toHaveBeenCalledExactlyOnceWith('existing')
+
+    const nextProposal = await handler(first, 'parseClipboard')
+    hidden.mock.calls[0][0](first.sender.id)
+    expect(
+      await handler(first, 'updateClipboardPassword', {
+        requestId: nextProposal.requestId,
+        id: 'existing'
+      })
+    ).toMatchObject({ success: false })
+    expect(commit).toHaveBeenCalledOnce()
   })
 
   it('temporarily lowers alwaysOnTop and passes parent HWND during Windows unlock', async () => {
