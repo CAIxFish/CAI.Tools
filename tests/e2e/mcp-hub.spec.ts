@@ -118,6 +118,21 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
       .poll(() => inSettings(instance, 'document.body.innerText'))
       .toContain('开机自动启动')
 
+    // 菜单加载完成后确认两个入口和对应的设置 API 均已移除。
+    const menuLabels = await inSettings(
+      instance,
+      "Array.from(document.querySelectorAll('.menu-label'), node => node.textContent.trim())"
+    )
+    expect(menuLabels).toContain('MCP 服务')
+    expect(menuLabels).not.toContain('混合处理流')
+    expect(menuLabels).not.toContain('DeepSeek 插件')
+    expect(
+      await inSettings(
+        instance,
+        '[typeof window.ztools.internal.hybridFlowsList, typeof window.ztools.internal.dshPluginList]'
+      )
+    ).toEqual(['undefined', 'undefined'])
+
     await inSettings(
       instance,
       `[...document.querySelectorAll('.menu-label')].find(node =>
@@ -177,7 +192,7 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
     })
     expect(evilOriginRes.statusCode).toBe(403)
 
-    // 4. tools/list 包含内置桌面工具（含混合处理流工具），并可执行 R0 cai_flow_run。
+    // 4. tools/list 包含内置桌面工具，并可执行 R0 cai_flow_run。
     const listRes = await sendMcpHttp({
       port: 36579,
       headers: { Authorization: `Bearer ${plainToken}` },
@@ -187,8 +202,8 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
       (t) => t.name
     )
     expect(toolNames).toContain('cai_flow_run')
-    expect(toolNames).toContain('cai_hybrid_flow_list')
-    expect(toolNames).toContain('cai_hybrid_flow_run')
+    expect(toolNames).not.toContain('cai_hybrid_flow_list')
+    expect(toolNames).not.toContain('cai_hybrid_flow_run')
     expect(toolNames).toContain('cai_clipboard_write')
     expect(toolNames.filter((name) => name.startsWith('cai_db_'))).toEqual([])
 
@@ -249,131 +264,6 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
         return names.includes('cai_flow_run')
       })
       .toBe(false)
-
-    // 4.8 切换到「混合处理流」设置页：创建自定义流、在线试运行、通过实时 MCP 调用并删除。
-    await inSettings(
-      instance,
-      `[...document.querySelectorAll('.menu-label')].find(node =>
-        node.textContent.trim() === '混合处理流')?.closest('.menu-item').click(); true`
-    )
-    await expect
-      .poll(() => inSettings(instance, 'document.querySelector(".section-title")?.textContent'))
-      .toBe('混合处理流')
-    await expect
-      .poll(() => inSettings(instance, 'document.body.innerText'))
-      .toContain('脱敏并分析报错')
-
-    await inSettings(
-      instance,
-      `(() => {
-        document.querySelector('[data-testid="hybrid-new-btn"]').click();
-        return true;
-      })()`
-    )
-    await expect
-      .poll(() =>
-        inSettings(instance, 'Boolean(document.querySelector("[data-testid=hybrid-editor]"))')
-      )
-      .toBe(true)
-
-    await inSettings(
-      instance,
-      `(() => {
-        const nameInput = document.querySelector('[data-testid="hybrid-name-input"]');
-        nameInput.value = 'E2E 清洗脱敏流';
-        nameInput.dispatchEvent(new Event('input', { bubbles: true }));
-        const descInput = document.querySelector('[data-testid="hybrid-desc-input"]');
-        descInput.value = '去重并本地脱敏密钥';
-        descInput.dispatchEvent(new Event('input', { bubbles: true }));
-        document.querySelector('[data-testid="hybrid-save-btn"]').click();
-        return true;
-      })()`
-    )
-
-    await expect
-      .poll(() =>
-        inSettings(
-          instance,
-          'document.querySelector("[data-testid^=hybrid-preset-card-hybrid_custom_]")?.getAttribute("data-testid") || ""'
-        )
-      )
-      .toMatch(/^hybrid-preset-card-hybrid_custom_/)
-
-    const customPresetCardTestId = (await inSettings(
-      instance,
-      'document.querySelector("[data-testid^=hybrid-preset-card-hybrid_custom_]").getAttribute("data-testid")'
-    )) as string
-    const customPresetId = customPresetCardTestId.replace('hybrid-preset-card-', '')
-
-    // 在设置页直接试运行该自定义流（默认包含 lines 去重 + redact 脱敏）。
-    const sampleSecret = 'sk-proj-e2e1234567890abcdefghijklmnop'
-    await inSettings(
-      instance,
-      `(() => {
-        const input = document.querySelector('[data-testid="hybrid-test-input"]');
-        input.value = '  alpha  \\nalpha\\nsecret=${sampleSecret}';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        document.querySelector('[data-testid="hybrid-run-btn"]').click();
-        return true;
-      })()`
-    )
-    await expect
-      .poll(() =>
-        inSettings(
-          instance,
-          'document.querySelector("[data-testid=hybrid-test-output]")?.textContent || ""'
-        )
-      )
-      .toBe('alpha\nsecret=[REDACTED_SECRET]')
-
-    // 外部 MCP 客户端可直接通过 cai_hybrid_flow_run 调用刚保存的自定义预设。
-    const mcpHybridRes = await sendMcpHttp({
-      port: 36579,
-      headers: { Authorization: `Bearer ${plainToken}` },
-      body: {
-        jsonrpc: '2.0',
-        id: 35,
-        method: 'tools/call',
-        params: {
-          name: 'cai_hybrid_flow_run',
-          arguments: {
-            presetId: customPresetId,
-            text: `beta\nbeta\nkey=${sampleSecret}`
-          }
-        }
-      }
-    })
-    const hybridStructured = (
-      mcpHybridRes.json.result as {
-        structuredContent?: { output?: string; redactedAny?: boolean; presetName?: string }
-      }
-    ).structuredContent
-    expect(hybridStructured?.presetName).toBe('E2E 清洗脱敏流')
-    expect(hybridStructured?.redactedAny).toBe(true)
-    expect(hybridStructured?.output).toBe('beta\nkey=[REDACTED_SECRET]')
-
-    // 删除该自定义预设并切回 MCP 服务页继续验证审批浮窗与熔断。
-    await inSettings(
-      instance,
-      `document.querySelector('[data-testid="hybrid-delete-btn-${customPresetId}"]').click(); true`
-    )
-    await expect
-      .poll(() =>
-        inSettings(
-          instance,
-          `Boolean(document.querySelector('[data-testid="hybrid-preset-card-${customPresetId}"]'))`
-        )
-      )
-      .toBe(false)
-
-    await inSettings(
-      instance,
-      `[...document.querySelectorAll('.menu-label')].find(node =>
-        node.textContent.trim() === 'MCP 服务')?.closest('.menu-item').click(); true`
-    )
-    await expect
-      .poll(() => inSettings(instance, 'document.querySelector(".section-title")?.textContent'))
-      .toBe('桌面 MCP 枢纽')
 
     // 5. 触发 R2 Ask 工具 cai_clipboard_write，验证真实桌面审批浮窗弹出并点击拒绝。
     const pendingCall = sendMcpHttp({

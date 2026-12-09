@@ -6,10 +6,7 @@ import {
   type AgentQuotaState
 } from '../../../shared/agentQuota'
 import type { AgentUpdatesSnapshot } from '../../../shared/agentUpdates'
-import type {
-  AgentDispatchResult,
-  AgentDispatchTarget
-} from '../../../shared/hybridFlow/hybridFlowTypes'
+import type { AgentDispatchResult, AgentDispatchTarget } from '../../../shared/agentDispatch'
 import { redactSecretsInText } from '../mcp/mcpDataGuard'
 
 /**

@@ -1650,7 +1650,7 @@ class WindowManager {
    * @returns 页面打开处理完成的 Promise。
    */
   public async showSettings(
-    route: 'GeneralSetting' | 'DshPlugins' | 'AgentUpdates' = 'GeneralSetting'
+    route: 'GeneralSetting' | 'AgentUpdates' = 'GeneralSetting'
   ): Promise<void> {
     if (!this.mainWindow) return
 

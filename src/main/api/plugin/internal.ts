@@ -6,7 +6,6 @@ import logCollector from '../../core/logCollector.js'
 import { NativeLogger } from '../../core/native/index.js'
 import clipboardManager from '../../managers/clipboardManager.js'
 import detachedWindowManager from '../../core/detachedWindowManager.js'
-import { dshPluginManager } from '../../core/dshPlugin/manager'
 import httpServer from '../../core/httpServer.js'
 import mcpServer, { mcpOnboarding } from '../../core/mcpServer.js'
 import superPanelManager from '../../core/superPanelManager.js'
@@ -42,8 +41,6 @@ import type {
 } from '../../../shared/mcp/mcpTypes'
 import agentUpdates from '../../core/agentUpdates/agentUpdatesMonitor'
 import { manageAgentQuota } from '../../core/agentQuota/agentQuota'
-import { hybridFlowService } from '../../core/hybridFlow/hybridFlowService'
-import type { HybridFlowStep } from '../../../shared/hybridFlow/hybridFlowTypes'
 
 /**
  * 权限错误类
@@ -196,144 +193,6 @@ export class InternalPluginAPI {
       (event, id: unknown, action: unknown) => {
         this.requireSettingsPage(event, 'agent-quota')
         return manageAgentQuota(id, action)
-      }
-    )
-    ipcMain.handle(
-      'internal:dsh-plugin-capabilities',
-      /**
-       * 返回宿主支持的 DeepSeek Harness 协议与服务能力摘要。
-       * @param event 当前顶层 IPC 事件。
-       * @returns 兼容能力清单。
-       */
-      (event) => {
-        this.requireSettingsPage(event, 'dsh-plugins')
-        return dshPluginManager.getHostCapabilities()
-      }
-    )
-    ipcMain.handle(
-      'internal:dsh-plugin-list',
-      /**
-       * 列出所有已登记的外部 DeepSeek 插件及其最新运行状态。
-       * @param event 当前顶层 IPC 事件。
-       * @returns 运行时状态快照列表。
-       */
-      (event) => {
-        this.requireSettingsPage(event, 'dsh-plugins')
-        return dshPluginManager.listPlugins()
-      }
-    )
-    ipcMain.handle(
-      'internal:dsh-plugin-pick-and-import',
-      /**
-       * 弹出目录选择框并导入选中的标准 DeepSeek 插件。
-       * @param event 当前顶层 IPC 事件。
-       * @returns 导入结果（取消时 cancelled=true）。
-       */
-      async (event) => {
-        this.requireSettingsPage(event, 'dsh-plugins')
-        const picked = await dialog.showOpenDialog({
-          title: '选择 DeepSeek Harness 插件目录',
-          properties: ['openDirectory']
-        })
-        if (picked.canceled || picked.filePaths.length === 0) {
-          return { cancelled: true }
-        }
-        const plugin = await dshPluginManager.importFromDirectory(picked.filePaths[0])
-        return { cancelled: false, plugin }
-      }
-    )
-    ipcMain.handle(
-      'internal:dsh-plugin-import',
-      /**
-       * 按传入目录路径导入外部 DeepSeek 插件。
-       * @param event 当前顶层 IPC 事件。
-       * @param dirPath 插件根目录路径。
-       * @returns 导入后的插件状态快照。
-       */
-      (event, dirPath: string) => {
-        this.requireSettingsPage(event, 'dsh-plugins')
-        return dshPluginManager.importFromDirectory(dirPath)
-      }
-    )
-    ipcMain.handle(
-      'internal:dsh-plugin-start',
-      /**
-       * 启动指定外部 DeepSeek 插件。
-       * @param event 当前顶层 IPC 事件。
-       * @param id 插件内部 ID。
-       * @returns 启动后的插件状态快照。
-       */
-      (event, id: string) => {
-        this.requireSettingsPage(event, 'dsh-plugins')
-        return dshPluginManager.startPlugin(id)
-      }
-    )
-    ipcMain.handle(
-      'internal:dsh-plugin-stop',
-      /**
-       * 停止运行中的外部 DeepSeek 插件。
-       * @param event 当前顶层 IPC 事件。
-       * @param id 插件内部 ID。
-       * @returns 停止后的插件状态快照。
-       */
-      (event, id: string) => {
-        this.requireSettingsPage(event, 'dsh-plugins')
-        return dshPluginManager.stopPlugin(id)
-      }
-    )
-    ipcMain.handle(
-      'internal:dsh-plugin-set-enabled',
-      /**
-       * 修改外部 DeepSeek 插件的自启状态并同步启停。
-       * @param event 当前顶层 IPC 事件。
-       * @param id 插件内部 ID。
-       * @param enabled 是否随宿主自启。
-       * @returns 更新后的插件状态快照。
-       */
-      (event, id: string, enabled: boolean) => {
-        this.requireSettingsPage(event, 'dsh-plugins')
-        return dshPluginManager.setEnabled(id, enabled)
-      }
-    )
-    ipcMain.handle(
-      'internal:dsh-plugin-remove',
-      /**
-       * 卸载外部 DeepSeek 插件记录并清理专属加密凭据。
-       * @param event 当前顶层 IPC 事件。
-       * @param id 插件内部 ID。
-       * @returns 卸载完成后结束的 Promise。
-       */
-      (event, id: string) => {
-        this.requireSettingsPage(event, 'dsh-plugins')
-        return dshPluginManager.removePlugin(id)
-      }
-    )
-    ipcMain.handle(
-      'internal:dsh-plugin-invoke-command',
-      /**
-       * 测试调用运行中 DeepSeek 插件注册的斜杠命令。
-       * @param event 当前顶层 IPC 事件。
-       * @param id 插件内部 ID。
-       * @param commandName 命令名称。
-       * @param args 可选参数。
-       * @returns 命令返回值。
-       */
-      (event, id: string, commandName: string, args?: unknown) => {
-        this.requireSettingsPage(event, 'dsh-plugins')
-        return dshPluginManager.invokeCommand(id, commandName, args)
-      }
-    )
-    ipcMain.handle(
-      'internal:dsh-plugin-open-client',
-      /**
-       * 在独立沙箱窗口打开运行中 DeepSeek 插件的前端界面入口。
-       * @param event 当前顶层 IPC 事件。
-       * @param id 插件内部 ID。
-       * @returns 窗口打开后的 Promise。
-       */
-      (event, id: string) => {
-        this.requireSettingsPage(event, 'dsh-plugins')
-        return dshPluginManager.openClientWindow(id)
       }
     )
     // ==================== 数据库 API (ZTOOLS/ 命名空间) ====================
@@ -2246,90 +2105,6 @@ export class InternalPluginAPI {
         }
       }
     })
-
-    // 列出本机内置与用户自定义混合处理流预设
-    ipcMain.handle('internal:hybrid-flows-list', async (event) => {
-      if (!requireInternalPlugin(this.pluginManager, event)) {
-        throw new PermissionDeniedError('internal:hybrid-flows-list')
-      }
-      try {
-        return { success: true, data: hybridFlowService.listPresets() }
-      } catch (error: unknown) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : '读取混合处理流列表失败'
-        }
-      }
-    })
-
-    // 新增或更新用户自定义混合处理流预设
-    ipcMain.handle(
-      'internal:hybrid-flow-save',
-      async (
-        event,
-        input: {
-          id?: string
-          name: string
-          description?: string
-          steps: HybridFlowStep[]
-        }
-      ) => {
-        if (!requireInternalPlugin(this.pluginManager, event)) {
-          throw new PermissionDeniedError('internal:hybrid-flow-save')
-        }
-        try {
-          const data = hybridFlowService.savePreset(input)
-          return { success: true, data }
-        } catch (error: unknown) {
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : '保存混合处理流失败'
-          }
-        }
-      }
-    )
-
-    // 删除用户自定义混合处理流预设
-    ipcMain.handle('internal:hybrid-flow-delete', async (event, id: string) => {
-      if (!requireInternalPlugin(this.pluginManager, event)) {
-        throw new PermissionDeniedError('internal:hybrid-flow-delete')
-      }
-      try {
-        const deleted = hybridFlowService.deletePreset(id)
-        return { success: true, data: { deleted } }
-      } catch (error: unknown) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : '删除混合处理流失败'
-        }
-      }
-    })
-
-    // 在设置页试运行混合处理流（支持预设 ID 或草稿步骤链）
-    ipcMain.handle(
-      'internal:hybrid-flow-run',
-      async (
-        event,
-        params: {
-          text: string
-          presetId?: string
-          steps?: HybridFlowStep[]
-        }
-      ) => {
-        if (!requireInternalPlugin(this.pluginManager, event)) {
-          throw new PermissionDeniedError('internal:hybrid-flow-run')
-        }
-        try {
-          const data = await hybridFlowService.run(params)
-          return { success: true, data }
-        } catch (error: unknown) {
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : '试运行混合处理流失败'
-          }
-        }
-      }
-    )
   }
 }
 

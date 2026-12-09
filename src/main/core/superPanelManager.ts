@@ -21,8 +21,6 @@ import { filterSuperPanelPinnedCommands } from './superPanelPinnedCommands.js'
 import { decodeFileUrlToPath } from '../utils/common'
 import { shouldKeepMainWindowHiddenForLaunch } from '../../shared/pluginLaunch'
 import type { AgentQuotaId } from '../../shared/agentQuota'
-import type { HybridFlowStep } from '../../shared/hybridFlow/hybridFlowTypes'
-import { hybridFlowService } from './hybridFlow/hybridFlowService'
 import { agentDispatcherService } from './agentDispatcher/agentDispatcherService'
 
 // 超级面板窗口尺寸
@@ -1002,34 +1000,6 @@ class SuperPanelManager {
           return
         }
         this.sendToSuperPanel('super-panel-window-commands-data', data)
-      }
-    )
-
-    // 超级面板读取混合处理流预设（确定性 + 脱敏 + BYOK AI）
-    ipcMain.handle('super-panel:hybrid-flows-list', () => {
-      try {
-        return { success: true, data: hybridFlowService.listPresets() }
-      } catch (error) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : '读取混合处理流失败'
-        }
-      }
-    })
-
-    // 超级面板执行单条混合处理流
-    ipcMain.handle(
-      'super-panel:hybrid-flow-run',
-      async (_event, params: { text: string; presetId?: string; steps?: HybridFlowStep[] }) => {
-        try {
-          const data = await hybridFlowService.run(params)
-          return { success: true, data }
-        } catch (error) {
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : '执行混合处理流失败'
-          }
-        }
       }
     )
 

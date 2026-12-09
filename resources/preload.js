@@ -1699,72 +1699,6 @@ window.ztools = {
      */
     agentQuota: (id, action) => electron.ipcRenderer.invoke('internal:agent-quota', id, action),
 
-    // ==================== DeepSeek 插件兼容宿主 API ====================
-    /**
-     * 获取宿主支持的 DeepSeek Harness 协议与服务能力摘要。
-     * @returns {Promise<object>} 宿主能力清单。
-     */
-    dshPluginCapabilities: () => electron.ipcRenderer.invoke('internal:dsh-plugin-capabilities'),
-    /**
-     * 列出已登记的外部 DeepSeek 插件及其运行状态。
-     * @returns {Promise<Array<object>>} 插件快照数组。
-     */
-    dshPluginList: () => electron.ipcRenderer.invoke('internal:dsh-plugin-list'),
-    /**
-     * 弹出目录选择框并导入外部 DeepSeek 插件。
-     * @returns {Promise<{cancelled: boolean, plugin?: object}>} 导入结果。
-     */
-    dshPluginPickAndImport: () =>
-      electron.ipcRenderer.invoke('internal:dsh-plugin-pick-and-import'),
-    /**
-     * 按路径导入外部 DeepSeek 插件。
-     * @param {string} dirPath 插件根目录路径。
-     * @returns {Promise<object>} 导入后的插件快照。
-     */
-    dshPluginImport: (dirPath) =>
-      electron.ipcRenderer.invoke('internal:dsh-plugin-import', dirPath),
-    /**
-     * 启动指定 DeepSeek 插件。
-     * @param {string} id 插件标识。
-     * @returns {Promise<object>} 启动后的插件快照。
-     */
-    dshPluginStart: (id) => electron.ipcRenderer.invoke('internal:dsh-plugin-start', id),
-    /**
-     * 停止指定 DeepSeek 插件。
-     * @param {string} id 插件标识。
-     * @returns {Promise<object>} 停止后的插件快照。
-     */
-    dshPluginStop: (id) => electron.ipcRenderer.invoke('internal:dsh-plugin-stop', id),
-    /**
-     * 更新 DeepSeek 插件自启开关。
-     * @param {string} id 插件标识。
-     * @param {boolean} enabled 是否启用。
-     * @returns {Promise<object>} 更新后的插件快照。
-     */
-    dshPluginSetEnabled: (id, enabled) =>
-      electron.ipcRenderer.invoke('internal:dsh-plugin-set-enabled', id, enabled),
-    /**
-     * 卸载 DeepSeek 插件记录并清理专属凭据。
-     * @param {string} id 插件标识。
-     * @returns {Promise<void>} 卸载完成后的 Promise。
-     */
-    dshPluginRemove: (id) => electron.ipcRenderer.invoke('internal:dsh-plugin-remove', id),
-    /**
-     * 调用运行中 DeepSeek 插件注册的斜杠命令。
-     * @param {string} id 插件标识。
-     * @param {string} commandName 命令名称。
-     * @param {unknown} [args] 可选参数。
-     * @returns {Promise<unknown>} 命令返回值。
-     */
-    dshPluginInvokeCommand: (id, commandName, args) =>
-      electron.ipcRenderer.invoke('internal:dsh-plugin-invoke-command', id, commandName, args),
-    /**
-     * 打开运行中 DeepSeek 插件的前端界面窗口。
-     * @param {string} id 插件标识。
-     * @returns {Promise<void>} 窗口打开后的 Promise。
-     */
-    dshPluginOpenClient: (id) => electron.ipcRenderer.invoke('internal:dsh-plugin-open-client', id),
-
     // ==================== HTTP 服务 API ====================
     httpServerGetConfig: async () =>
       await electron.ipcRenderer.invoke('internal:http-server-get-config'),
@@ -1835,34 +1769,6 @@ window.ztools = {
     // 探测本地 MCP 端点连通性
     mcpOnboardingProbe: async (plainToken) =>
       await electron.ipcRenderer.invoke('internal:mcp-onboarding-probe', plainToken),
-
-    // ==================== 混合处理流 API ====================
-    /**
-     * 获取内置与用户自定义的混合处理流预设列表。
-     * @returns {Promise<{success: boolean, data?: object[], error?: string}>} 预设列表查询结果。
-     */
-    hybridFlowsList: async () => await electron.ipcRenderer.invoke('internal:hybrid-flows-list'),
-    /**
-     * 新增或更新一条自定义混合处理流预设。
-     * @param {object} input 预设名称、描述与步骤数组。
-     * @returns {Promise<{success: boolean, data?: object, error?: string}>} 保存结果。
-     */
-    hybridFlowSave: async (input) =>
-      await electron.ipcRenderer.invoke('internal:hybrid-flow-save', input),
-    /**
-     * 删除指定 ID 的自定义混合处理流预设。
-     * @param {string} id 预设唯一标识。
-     * @returns {Promise<{success: boolean, data?: {deleted: boolean}, error?: string}>} 删除结果。
-     */
-    hybridFlowDelete: async (id) =>
-      await electron.ipcRenderer.invoke('internal:hybrid-flow-delete', id),
-    /**
-     * 试运行指定预设或临时步骤链。
-     * @param {object} params 文本内容及 presetId 或 steps。
-     * @returns {Promise<{success: boolean, data?: object, error?: string}>} 运行结果。
-     */
-    hybridFlowRun: async (params) =>
-      await electron.ipcRenderer.invoke('internal:hybrid-flow-run', params),
 
     // ==================== 调试日志 API ====================
     logEnable: async () => await electron.ipcRenderer.invoke('internal:log-enable'),

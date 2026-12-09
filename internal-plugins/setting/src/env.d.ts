@@ -2,15 +2,9 @@
 /// <reference types="@ztools-center/ztools-api-types" />
 
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
-import type { DshHostCapabilitiesSummary, DshPluginRuntimeSnapshot } from '@shared/dshPluginTypes'
 import type { LocalEditionInfo } from '@shared/localEdition'
 import type { AgentAppId, AgentUpdatesSnapshot } from '@shared/agentUpdates'
 import type { AgentQuotaAction, AgentQuotaId, AgentQuotaState } from '@shared/agentQuota'
-import type {
-  HybridFlowPreset,
-  HybridFlowRunResult,
-  HybridFlowStep
-} from '@shared/hybridFlow/hybridFlowTypes'
 import type {
   AiProviderInput,
   AiProviderMutationResult,
@@ -436,23 +430,6 @@ declare global {
         setTrayIconVisible: (visible: boolean) => Promise<void>
         setGameMode: (v: boolean) => Promise<void>
         setIgnoreHotkeysOnFullscreen: (v: boolean) => Promise<void>
-        dshPluginCapabilities: () => Promise<DshHostCapabilitiesSummary>
-        dshPluginList: () => Promise<DshPluginRuntimeSnapshot[]>
-        dshPluginPickAndImport: () => Promise<{
-          cancelled: boolean
-          plugin?: DshPluginRuntimeSnapshot
-        }>
-        dshPluginImport: (dirPath: string) => Promise<DshPluginRuntimeSnapshot>
-        dshPluginStart: (id: string) => Promise<DshPluginRuntimeSnapshot>
-        dshPluginStop: (id: string) => Promise<DshPluginRuntimeSnapshot>
-        dshPluginSetEnabled: (id: string, enabled: boolean) => Promise<DshPluginRuntimeSnapshot>
-        dshPluginRemove: (id: string) => Promise<void>
-        dshPluginInvokeCommand: (
-          id: string,
-          commandName: string,
-          args?: unknown
-        ) => Promise<unknown>
-        dshPluginOpenClient: (id: string) => Promise<void>
         setLaunchAtLogin: (enable: boolean) => Promise<void>
         getLaunchAtLogin: () => Promise<boolean>
         setProxyConfig: (config: { enabled: boolean; url: string }) => Promise<{
@@ -1409,37 +1386,6 @@ declare global {
             protocolVersion?: string
             error?: string
           }
-          error?: string
-        }>
-
-        // 混合处理流管理
-        hybridFlowsList: () => Promise<{
-          success: boolean
-          data?: HybridFlowPreset[]
-          error?: string
-        }>
-        hybridFlowSave: (input: {
-          id?: string
-          name: string
-          description?: string
-          steps: HybridFlowStep[]
-        }) => Promise<{
-          success: boolean
-          data?: HybridFlowPreset
-          error?: string
-        }>
-        hybridFlowDelete: (id: string) => Promise<{
-          success: boolean
-          data?: { deleted: boolean }
-          error?: string
-        }>
-        hybridFlowRun: (params: {
-          text: string
-          presetId?: string
-          steps?: HybridFlowStep[]
-        }) => Promise<{
-          success: boolean
-          data?: HybridFlowRunResult
           error?: string
         }>
 

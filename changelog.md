@@ -1,3 +1,10 @@
+# CAI.Tools 3.3.1
+
+- 移除混合处理流及其超级面板快捷操作和 MCP 工具。
+- 移除 DeepSeek 插件设置和 CAI.Tools 的 DeepSeek 插件兼容宿主。
+
+---
+
 # CAI.Tools 3.3.0
 
 - 新增内置「密钥保险箱」（`key-vault`）离线加密分片存储插件：支持 Shamir 3-of-5 与 XOR 3-of-3 无损转换、`.kvault` v2 认证头加密、可选 `.kvkey` Keyfile 双因素解锁、`scrypt N=131072` 密钥派生、Azure DevOps 仅线上 3 份安全导出、2-of-3 多人共管解锁，以及独立零依赖脚本 `scripts/decrypt-kvault.mjs` 离线恢复。

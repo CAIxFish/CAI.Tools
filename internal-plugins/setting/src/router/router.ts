@@ -36,12 +36,6 @@ const homeRoutes: MenuRouterItemType[] = [
     }
   },
   {
-    path: '/dshPlugins',
-    name: 'DshPlugins',
-    component: () => import('@/views/DshPluginsSetting/DshPluginsSetting.vue'),
-    meta: { menu: { label: 'DeepSeek 插件', icon: 'i-z-plugin' } }
-  },
-  {
     path: '/shortcuts',
     name: 'Shortcuts',
     component: () => import('@/views/ShortcutsSetting/ShortcutsSetting.vue'),
@@ -104,17 +98,6 @@ const homeRoutes: MenuRouterItemType[] = [
       menu: {
         label: 'MCP 服务',
         icon: 'i-z-mcp'
-      }
-    }
-  },
-  {
-    path: '/hybridFlows',
-    name: 'HybridFlows',
-    component: () => import('@/views/HybridFlowsSetting/HybridFlowsSetting.vue'),
-    meta: {
-      menu: {
-        label: '混合处理流',
-        icon: 'i-z-brain'
       }
     }
   },

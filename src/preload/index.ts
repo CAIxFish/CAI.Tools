@@ -3,13 +3,7 @@ import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { LocalEditionInfo } from '@shared/localEdition'
 import type { AgentQuotaId } from '@shared/agentQuota'
-import type {
-  AgentDispatchResult,
-  AgentDispatchTarget,
-  HybridFlowPreset,
-  HybridFlowRunResult,
-  HybridFlowStep
-} from '@shared/hybridFlow/hybridFlowTypes'
+import type { AgentDispatchResult, AgentDispatchTarget } from '@shared/agentDispatch'
 
 export interface Command {
   name: string
@@ -542,10 +536,7 @@ const api = {
   sendSuperPanelWindowCommandsResult: (data: { results: any[] }) => {
     ipcRenderer.send('super-panel-window-commands-result', data)
   },
-  // 超级面板混合处理流与多 Agent 派发
-  superPanelHybridFlowsList: () => ipcRenderer.invoke('super-panel:hybrid-flows-list'),
-  superPanelHybridFlowRun: (params: { text: string; presetId?: string; steps?: any[] }) =>
-    ipcRenderer.invoke('super-panel:hybrid-flow-run', params),
+  // 超级面板多 Agent 派发
   superPanelAgentDispatchTargets: () => ipcRenderer.invoke('super-panel:agent-dispatch-targets'),
   superPanelAgentDispatch: (params: {
     targetId: string
@@ -829,20 +820,6 @@ declare global {
         callback: (data: { requestId: number; windowInfo: SuperPanelWindowInfo }) => void
       ) => void
       sendSuperPanelWindowCommandsResult: (data: { requestId: number; results: any[] }) => void
-      superPanelHybridFlowsList: () => Promise<{
-        success: boolean
-        data?: HybridFlowPreset[]
-        error?: string
-      }>
-      superPanelHybridFlowRun: (params: {
-        text: string
-        presetId?: string
-        steps?: HybridFlowStep[]
-      }) => Promise<{
-        success: boolean
-        data?: HybridFlowRunResult
-        error?: string
-      }>
       superPanelAgentDispatchTargets: () => Promise<{
         success: boolean
         data?: AgentDispatchTarget[]

@@ -36,7 +36,7 @@ Start CAI and press `Alt+Z` on Windows or `Option+Z` on macOS. You can change th
 - **Clipboard and Super Panel.** Search, preview, and paste text, images, and files from clipboard history. Use the Super Panel for actions suited to the current selection or clipboard content.
 - **String workflows and offline translation.** Chain text transformations such as JSON formatting, decoding, and SQL `IN` lists. Save frequently used workflows as launcher commands. Translate locally once the language models are downloaded.
 - **Password Vault.** Store credentials and TOTP secrets in a local encrypted vault. **Paste and fill** extracts fields from supported connection text for you to review before saving. Windows authentication is optional.
-- **AI Apps and workflows.** Check quotas and client updates for supported apps. Run saved workflows that combine local text processing with your own AI provider.
+- **AI Apps.** Check quotas and client updates for supported apps.
 - **Desktop MCP and HTTP API.** Enable local integrations in Settings. MCP supports per-client tool permissions, confirmation prompts, and read-only database tools. The HTTP API can launch plugins and control the launcher.
 
 ## 📸 Preview
