@@ -1754,6 +1754,8 @@ async function readClipboardForFill() {
     return
   }
 
+  // 旧对话框的关闭事件可能尚未送达，发起新请求前先清理旧候选。
+  if (pasteFillRequestId) resetPasteFill()
   const revision = ++pasteFillRevision
   pasteFillBtn.disabled = true
   setFormError(pasteFillFeedback, '')

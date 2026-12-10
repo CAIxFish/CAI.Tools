@@ -979,11 +979,35 @@ test('用键盘复制正确的凭据，粘贴换密只更新确认过的环境',
         'document.querySelector(\'input[name="paste-update-target"]:checked\') === null'
       )
     ).toBe(true)
-    await clickVault(app, '#paste-update-dialog [data-close-dialog="paste-update-dialog"]')
+    // 关闭旧对话框后立即粘贴，旧关闭事件即使先于新回包送达也不能取消新请求。
+    await setVaultClipboardFixture(app, `Redis\n环境: 生产\n连接串: ${redisUri}`)
+    await inVault(
+      app,
+      `(() => {
+        const dialog = document.querySelector('#paste-update-dialog')
+        const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }))
+        const vault = window.passwordVault
+        window.passwordVault = {
+          ...vault,
+          /**
+           * 让新粘贴的结果在旧对话框的关闭事件之后交还页面。
+           * @param {string} operation 密码箱操作。
+           * @param {object} payload 操作参数。
+           * @returns {Promise<object>} 宿主操作结果。
+           */
+          invoke(operation, payload) {
+            const response = vault.invoke(operation, payload)
+            if (operation !== 'parseClipboard') return response
+            window.passwordVault = vault
+            return closed.then(() => response)
+          }
+        }
+        dialog.querySelector('[data-close-dialog]').click()
+        document.querySelector('#paste-fill-btn').click()
+      })()`
+    )
 
     // 明示生产环境时预选生产条目，确认后只更新密码并保留已有条目资料。
-    await setVaultClipboardFixture(app, `Redis\n环境: 生产\n连接串: ${redisUri}`)
-    await clickVault(app, '#paste-fill-btn')
     await expect
       .poll(() =>
         inVault(app, 'document.querySelector(\'input[name="paste-update-target"]:checked\')?.value')
