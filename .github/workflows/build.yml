@@ -105,7 +105,7 @@ jobs:
         run: pnpm build
 
       - name: Verify workflows, local tools, and update preferences in source Electron
-        run: pnpm test:e2e tests/e2e/string-tools.spec.ts tests/e2e/local-edition.spec.ts tests/e2e/password-vault.spec.ts tests/e2e/key-vault.spec.ts tests/e2e/auto-update.spec.ts
+        run: pnpm test:e2e tests/e2e/string-tools.spec.ts tests/e2e/local-edition.spec.ts tests/e2e/password-vault.spec.ts tests/e2e/auto-update.spec.ts
 
       - name: Upload source Electron verification evidence
         if: always()

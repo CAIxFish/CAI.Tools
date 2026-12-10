@@ -2,7 +2,7 @@ const { ipcRenderer } = require('electron')
 
 window.passwordVault = Object.freeze({
   /**
-   * 调用宿主的密码箱安全操作。所有加解密与 Windows 认证均在主进程完成。
+   * 调用宿主的密码箱安全操作。加解密与主密码验证均在主进程完成。
    * @param {string} operation 操作名称。
    * @param {object} payload 操作参数。
    * @returns {Promise<object>} 操作结果。
@@ -41,5 +41,17 @@ window.passwordVault = Object.freeze({
     const handler = () => listener()
     ipcRenderer.on('password-vault:paste-hidden', handler)
     return () => ipcRenderer.removeListener('password-vault:paste-hidden', handler)
+  },
+
+  /**
+   * 监听宿主窗口恢复显示后的通知。
+   * @param {() => void} listener 视图恢复回调。
+   * @returns {() => void} 取消监听的函数。
+   */
+  onViewShown(listener) {
+    // 只将宿主的事件信号传给页面，避免暴露 IPC 事件对象。
+    const handler = () => listener()
+    ipcRenderer.on('password-vault:shown', handler)
+    return () => ipcRenderer.removeListener('password-vault:shown', handler)
   }
 })

@@ -29,11 +29,8 @@ export const HOST_STORAGE_KEYS = {
   mcpClients: 'mcp-clients',
   mcpDataGuard: 'mcp-data-guard',
   mcpAuditLog: 'mcp-audit-log',
-  hybridFlows: 'hybrid-flows',
   passwordVaultConfig: 'password-vault-config',
-  passwordVaultItems: 'password-vault-items',
-  dshPlugins: 'dsh-plugins',
-  dshPluginCredentials: 'dsh-plugin-credentials'
+  passwordVaultItems: 'password-vault-items'
 } as const
 
 export const LEGACY_CAMEL_CASE_STORAGE_KEYS = {

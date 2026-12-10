@@ -412,7 +412,9 @@ export function parseUrlToConnectionParts(
   const cleaned = raw.replace(/^[a-z][a-z\d+.-]*:\/\//i, '').split(/[?#]/)[0]
   const slashIndex = cleaned.indexOf('/')
   const authorityPart = slashIndex < 0 ? cleaned : cleaned.slice(0, slashIndex)
-  const database = slashIndex < 0 ? '' : cleaned.slice(slashIndex + 1)
+  const path = slashIndex < 0 ? '' : cleaned.slice(slashIndex + 1)
+  // 旧版 SQL Server 显示地址可能以引擎标签结尾，该标签不是已填写的数据库名。
+  const database = engine === 'sqlserver' && /^sql(?:[ +]|%20)*server$/i.test(path) ? '' : path
 
   if (authorityPart.includes(',')) {
     return { host: authorityPart, port: '', database, tls }

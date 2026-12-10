@@ -1,6 +1,7 @@
 import {
   BrowserWindow,
   clipboard,
+  dialog,
   ipcMain,
   powerMonitor,
   type IpcMainInvokeEvent,
@@ -15,7 +16,20 @@ import windowManager from '../../managers/windowManager'
 import { getInternalPluginPath } from '../internalPlugins'
 import { isDevelopmentRuntime } from '../runtimeMode'
 import { parseCredentialText, type CredentialDraft } from './parseCredentialText'
-import { passwordVaultService, type PasswordVaultService } from './service'
+import { convertDatabaseDraft } from './convertDatabaseDraft'
+import { testVaultConnection } from './testConnection'
+import {
+  ENCRYPTED_FILE_EXTENSION,
+  getFileOutputSuggestion,
+  transformVaultFile,
+  validateFilePassword,
+  type FileEncryptionMode
+} from './fileEncryption'
+import {
+  passwordVaultService,
+  type PasswordVaultService,
+  type StagedPasswordUpdate
+} from './service'
 import {
   PasswordVaultError,
   type ConnectionCopyFormat,
@@ -32,8 +46,16 @@ interface PendingPaste {
   requestId: string
   ownerId: number
   drafts: CredentialDraft[]
+  fromClipboard: boolean
+  rotation?: StagedPasswordUpdate
   expiresAt: number
   dispose: () => void
+}
+
+interface FileSelection {
+  mode: FileEncryptionMode
+  path: string | null
+  lifetime: AbortController
 }
 
 let activeCleanup: (() => void) | null = null
@@ -52,88 +74,6 @@ function asRecord(value: unknown): Record<string, unknown> {
 }
 
 /**
- * 收集 Windows 认证期间需要临时取消置顶的可见窗口列表。
- * @param owner 承载当前密码箱视图的可见宿主窗口。
- * @returns 认证前处于置顶状态的窗口数组（去重）。
- */
-function collectAlwaysOnTopWindowsForAuth(owner: BrowserWindow): BrowserWindow[] {
-  const seen = new Set<BrowserWindow>()
-  const windows: BrowserWindow[] = []
-  /**
-   * 去重记录认证前处于可见置顶状态的窗口。
-   * @param candidate 待检查窗口。
-   * @returns 无返回值。
-   */
-  const pushIfAlwaysOnTop = (candidate: BrowserWindow | null | undefined): void => {
-    if (
-      !candidate ||
-      seen.has(candidate) ||
-      (typeof candidate.isDestroyed === 'function' && candidate.isDestroyed()) ||
-      (typeof candidate.isVisible === 'function' && !candidate.isVisible()) ||
-      typeof candidate.isAlwaysOnTop !== 'function' ||
-      !candidate.isAlwaysOnTop()
-    ) {
-      return
-    }
-    seen.add(candidate)
-    windows.push(candidate)
-  }
-
-  pushIfAlwaysOnTop(owner)
-
-  // 当密码箱位于独立分离窗口时，若主窗口仍可见且置顶，也需一并临时退让层级。
-  const mainWindow =
-    typeof windowManager.getMainWindow === 'function' ? windowManager.getMainWindow() : null
-  pushIfAlwaysOnTop(mainWindow)
-
-  // 降级其余处于置顶层的可见宿主窗口，确保系统 Windows 认证弹窗不会被应用窗口遮挡。
-  if (typeof BrowserWindow.getAllWindows === 'function') {
-    for (const win of BrowserWindow.getAllWindows()) {
-      pushIfAlwaysOnTop(win)
-    }
-  }
-
-  return windows
-}
-
-/**
- * 在 Windows 身份认证期间协调宿主窗口置顶层级与父窗口句柄，并在结束后可靠恢复。
- * @param owner 承载密码箱视图的可见宿主窗口。
- * @param task 需在降级置顶状态下执行的异步认证任务。
- * @returns 认证任务的返回值。
- */
-async function runWithWindowsAuthCoordination<T>(
-  owner: BrowserWindow,
-  task: (parentWindowHandle?: Buffer) => Promise<T>
-): Promise<T> {
-  const alwaysOnTopWindows = collectAlwaysOnTopWindowsForAuth(owner)
-  const parentWindowHandle =
-    typeof owner.getNativeWindowHandle === 'function' ? owner.getNativeWindowHandle() : undefined
-
-  // 临时取消置顶，避免 WS_EX_TOPMOST 窗口遮挡非置顶的 Windows Hello 或安全凭据窗口。
-  for (const win of alwaysOnTopWindows) {
-    if (!win.isDestroyed() && typeof win.setAlwaysOnTop === 'function') {
-      win.setAlwaysOnTop(false)
-    }
-  }
-
-  try {
-    return await task(parentWindowHandle)
-  } finally {
-    // 兜底恢复父窗口交互状态，防止原生模态弹窗期间子进程超时被强杀后窗口保持禁用。
-    if (!owner.isDestroyed() && typeof owner.setEnabled === 'function') {
-      owner.setEnabled(true)
-    }
-    // 仅恢复认证前原本置顶的窗口，不改变未置顶分离窗口的状态。
-    for (const win of alwaysOnTopWindows) {
-      if (!win.isDestroyed() && typeof win.setAlwaysOnTop === 'function') {
-        win.setAlwaysOnTop(true)
-      }
-    }
-  }
-}
-
-/**
  * 注册密码箱专用 IPC 接口，仅授权随包内置密码箱插件的顶层页面。
  * @param pluginManager 用于识别调用方 WebContents 身份的插件管理器。
  * @param service 可选密码箱服务实例（测试可注入）。
@@ -149,6 +89,8 @@ export function registerPasswordVaultIPC(
   // 为默认宿主实例装配敏感剪贴板能力。
   if (service === passwordVaultService) {
     service.setClipboardAdapter(clipboardManager)
+    // 在应用启动时移除历史快捷解锁配置，无需用户先进入密码箱。
+    service.getStatus()
   }
 
   const pluginPath = path.join(
@@ -158,36 +100,74 @@ export function registerPasswordVaultIPC(
   const entryUrl = pathToFileURL(path.join(pluginPath, 'index.html')).href
   const authorizedViews = new Set<WebContents>()
   const devToolsCleanupByView = new Map<WebContents, () => void>()
-  const protectedOwners = new Set<BrowserWindow>()
+  const protectedOwners = new Map<BrowserWindow, number>()
+  const protectedOwnerCloseListeners = new WeakSet<BrowserWindow>()
   const pendingPastes = new Map<WebContents, PendingPaste>()
+  const connectionTests = new Map<WebContents, AbortController>()
+  const fileSelections = new Map<WebContents, FileSelection>()
+  let activeFileJob: FileSelection | null = null
+
+  /**
+   * 撤销视图的文件授权并取消尚未发布的输出。
+   * @param sender 当前密码箱视图。
+   * @returns 无返回值。
+   */
+  function cancelFileSelection(sender: WebContents): void {
+    const selection = fileSelections.get(sender)
+    fileSelections.delete(sender)
+    selection?.lifetime.abort()
+  }
+
+  /**
+   * 撤销一个视图的连接探测，并阻止旧结果污染后续会话。
+   * @param sender 发起测试的密码箱视图。
+   * @returns 无返回值。
+   */
+  function cancelConnectionTest(sender: WebContents): void {
+    const controller = connectionTests.get(sender)
+    connectionTests.delete(sender)
+    controller?.abort()
+  }
 
   /**
    * 在非 E2E 模式下为解锁态承载密码箱视图的窗口开启 OS 内容保护（防截屏与屏幕共享）。
    * @param owner 可见宿主窗口。
+   * @param viewId 受保护的密码箱视图 ID。
    * @returns 无返回值。
    */
-  function applyOwnerContentProtection(owner: BrowserWindow): void {
+  function applyOwnerContentProtection(owner: BrowserWindow, viewId: number): void {
     if (process.env.ZTOOLS_E2E === '1' || typeof owner.setContentProtection !== 'function') {
       return
     }
+    if (protectedOwners.get(owner) === viewId) return
     owner.setContentProtection(true)
-    if (!protectedOwners.has(owner)) {
-      protectedOwners.add(owner)
-      owner.once('closed', () => protectedOwners.delete(owner))
+    if (!protectedOwnerCloseListeners.has(owner)) {
+      /**
+       * 窗口关闭时释放保护状态的记录。
+       * @returns 无返回值。
+       */
+      const onOwnerClosed = (): void => {
+        protectedOwners.delete(owner)
+      }
+      owner.once('closed', onOwnerClosed)
+      protectedOwnerCloseListeners.add(owner)
     }
+    protectedOwners.set(owner, viewId)
   }
 
   /**
-   * 撤销所有已开启内容保护的密码箱宿主窗口，恢复常规显示行为。
+   * 撤销指定密码箱视图或整个密码箱会话的宿主窗口内容保护。
+   * @param viewId 需要恢复的视图 ID，省略时恢复全部。
    * @returns 无返回值。
    */
-  function clearAllContentProtection(): void {
-    for (const owner of protectedOwners) {
+  function clearContentProtection(viewId?: number): void {
+    for (const [owner, protectedViewId] of protectedOwners) {
+      if (viewId !== undefined && viewId !== protectedViewId) continue
       if (!owner.isDestroyed() && typeof owner.setContentProtection === 'function') {
         owner.setContentProtection(false)
       }
+      protectedOwners.delete(owner)
     }
-    protectedOwners.clear()
   }
 
   /**
@@ -218,37 +198,42 @@ export function registerPasswordVaultIPC(
   }
 
   /**
-   * 将多条草稿暂存在主进程，仅向发起方返回候选摘要。
+   * 在同一发起视图的有效期内保留草稿及可选换密目标。
    * @param sender 发起粘贴的视图。
    * @param ownerId 初次发起读取时承载视图的窗口 ID。
    * @param drafts 本次解析得到的完整候选草稿。
-   * @returns 一次性请求标识，以及不含账号和密码的摘要。
+   * @param fromClipboard 是否来自「粘贴并填充」。
+   * @param rotation 已匹配的换密确认信息。
+   * @param expiresAt 本次识别结果的过期时间。
+   * @returns 一次性请求标识。
    */
-  function stagePaste(
+  function storePendingPaste(
     sender: WebContents,
     ownerId: number,
-    drafts: CredentialDraft[]
-  ): {
-    success: true
-    requestId: string
-    candidates: StagedCandidateSummary[]
-  } {
+    drafts: CredentialDraft[],
+    fromClipboard: boolean,
+    rotation?: StagedPasswordUpdate,
+    expiresAt = Date.now() + CANDIDATE_TTL_MS
+  ): string {
     const requestId = randomUUID()
-    const expiresAt = Date.now() + CANDIDATE_TTL_MS
 
     // 视图重新导航时，即使 WebContents 被复用，原页面的候选也应失效。
     /**
      * 撤销本次候选选择。
      * @returns 无返回值。
      */
-    const expire = (): void => clearPendingPaste(sender)
-    const timer = setTimeout(expire, CANDIDATE_TTL_MS)
+    const expire = (): void => {
+      if (pendingPastes.get(sender)?.requestId === requestId) clearPendingPaste(sender)
+    }
+    const timer = setTimeout(expire, Math.max(0, expiresAt - Date.now()))
     timer.unref()
     sender.once('did-start-navigation', expire)
     pendingPastes.set(sender, {
       requestId,
       ownerId,
       drafts,
+      fromClipboard,
+      rotation,
       expiresAt,
       /**
        * 解除当前候选的计时器和导航监听。
@@ -259,11 +244,27 @@ export function registerPasswordVaultIPC(
         sender.removeListener('did-start-navigation', expire)
       }
     })
+    return requestId
+  }
 
+  /**
+   * 暂存需要先选择的草稿，仅向发起视图返回不含账号和密码的摘要。
+   * @param sender 发起粘贴的视图。
+   * @param ownerId 初次发起读取时承载视图的窗口 ID。
+   * @param drafts 本次解析得到的完整候选草稿。
+   * @param fromClipboard 是否来自「粘贴并填充」。
+   * @returns 模态框使用的一次性请求标识和脱敏候选摘要。
+   */
+  function stagePaste(
+    sender: WebContents,
+    ownerId: number,
+    drafts: CredentialDraft[],
+    fromClipboard: boolean
+  ): { success: true; requestId: string; candidates: StagedCandidateSummary[] } {
     // 只发布显式允许显示的非敏感元数据，未选择的凭据留在主进程。
     return {
       success: true,
-      requestId,
+      requestId: storePendingPaste(sender, ownerId, drafts, fromClipboard),
       candidates: drafts.map((draft) => ({
         name: draft.name,
         kind: draft.kind,
@@ -275,6 +276,35 @@ export function registerPasswordVaultIPC(
         hasPassword: Boolean(draft.password),
         warnings: draft.warnings
       }))
+    }
+  }
+
+  /**
+   * 打开一条剪贴板草稿。匹配到旧条目时只发布换密摘要，并保留原识别期限。
+   * @param sender 发起粘贴的视图。
+   * @param ownerId 当前视图所属的窗口 ID。
+   * @param draft 用户单独粘贴或选中的草稿。
+   * @param expiresAt 原识别结果的过期时间。
+   * @returns 换密确认摘要，或用于新建条目的草稿。
+   */
+  function openClipboardDraft(
+    sender: WebContents,
+    ownerId: number,
+    draft: CredentialDraft,
+    expiresAt?: number
+  ):
+    | { success: true; draft: CredentialDraft }
+    | {
+        success: true
+        requestId: string
+        rotation: Pick<StagedPasswordUpdate, 'targets' | 'suggestedId'>
+      } {
+    const rotation = service.preparePastedPasswordUpdate(draft)
+    if (!rotation) return { success: true, draft }
+    return {
+      success: true,
+      requestId: storePendingPaste(sender, ownerId, [draft], true, rotation, expiresAt),
+      rotation: { targets: rotation.targets, suggestedId: rotation.suggestedId }
     }
   }
 
@@ -326,6 +356,8 @@ export function registerPasswordVaultIPC(
      */
     const onDestroyed = (): void => {
       clearPendingPaste(sender)
+      cancelConnectionTest(sender)
+      cancelFileSelection(sender)
       detachDevTools?.()
       devToolsCleanupByView.delete(sender)
       if (authorizedViews.delete(sender)) service.handlePluginHidden(viewId)
@@ -355,8 +387,10 @@ export function registerPasswordVaultIPC(
   }
 
   const unsubscribeLocked = service.onLocked(() => {
-    clearAllContentProtection()
+    clearContentProtection()
     for (const sender of pendingPastes.keys()) clearPendingPaste(sender)
+    for (const sender of connectionTests.keys()) cancelConnectionTest(sender)
+    for (const sender of fileSelections.keys()) cancelFileSelection(sender)
     for (const view of authorizedViews) {
       if (!view.isDestroyed()) {
         view.send('password-vault:locked')
@@ -365,9 +399,12 @@ export function registerPasswordVaultIPC(
   })
 
   const unsubscribeHidden = service.onViewHidden((viewId) => {
+    clearContentProtection(viewId)
     for (const view of authorizedViews) {
       if (viewId !== undefined && view.id !== viewId) continue
       clearPendingPaste(view)
+      cancelConnectionTest(view)
+      cancelFileSelection(view)
       if (!view.isDestroyed()) view.send('password-vault:paste-hidden')
     }
   })
@@ -401,13 +438,23 @@ export function registerPasswordVaultIPC(
         trackAuthorizedView(event.sender)
 
         const input = payload === undefined ? {} : asRecord(payload)
+        // 保留的免密会话只向当前可见视图开放条目操作，隐藏视图可继续撤销或读取锁定状态。
+        if (
+          operation !== 'status' &&
+          operation !== 'lock' &&
+          operation !== 'cancelConnectionTest' &&
+          operation !== 'cancelFileEncryption' &&
+          operation !== 'cancelClipboardCandidates'
+        ) {
+          requireVisibleOwner(event.sender)
+        }
 
         switch (operation) {
           case 'status': {
             const status = await service.getStatus()
             if (status.unlocked) {
               try {
-                applyOwnerContentProtection(requireVisibleOwner(event.sender))
+                applyOwnerContentProtection(requireVisibleOwner(event.sender), event.sender.id)
               } catch {
                 // 视图尚未挂载或不可见时跳过内容保护设置。
               }
@@ -418,63 +465,33 @@ export function registerPasswordVaultIPC(
             const owner = requireVisibleOwner(event.sender)
             const status = await service.initialize({
               masterPassword: String(input.masterPassword ?? ''),
-              confirmPassword: String(input.confirmPassword ?? ''),
-              enableWindowsAuth: input.enableWindowsAuth === true
+              confirmPassword: String(input.confirmPassword ?? '')
             })
-            if (status.unlocked) applyOwnerContentProtection(owner)
+            if (
+              status.unlocked &&
+              !owner.isDestroyed() &&
+              owner.isVisible() &&
+              !owner.isMinimized()
+            ) {
+              applyOwnerContentProtection(owner, event.sender.id)
+            }
             return { success: true, status }
           }
           case 'unlockPassword': {
             const owner = requireVisibleOwner(event.sender)
             const status = await service.unlockWithPassword(String(input.masterPassword ?? ''))
-            if (status.unlocked) applyOwnerContentProtection(owner)
-            return { success: true, status }
-          }
-          case 'unlockWindows': {
-            const source = event.sender
-            const owner = requireVisibleOwner(source)
-            let unlocked: Awaited<ReturnType<PasswordVaultService['unlockWithWindowsAuth']>>
-            try {
-              // 抑制系统认证弹窗抢占焦点导致主启动器窗口自动隐藏，同时临时降级置顶层级并传递父窗口句柄。
-              unlocked = await windowManager.withBlurHideSuppressed(() =>
-                runWithWindowsAuthCoordination(owner, (parentWindowHandle) =>
-                  service.unlockWithWindowsAuth(
-                    parentWindowHandle ? { parentWindowHandle } : undefined
-                  )
-                )
-              )
-            } catch (error) {
-              // 用户取消或认证失败后，若窗口仍可见则归还焦点以便直接输入主密码。
-              if (
-                error instanceof PasswordVaultError &&
-                (error.code === 'WINDOWS_AUTH_CANCELED' || error.code === 'WINDOWS_AUTH_FAILED') &&
-                !owner.isDestroyed() &&
-                owner.isVisible() &&
-                !owner.isMinimized()
-              ) {
-                owner.focus()
-                if (!source.isDestroyed()) {
-                  source.focus()
-                }
-              }
-              throw error
-            }
             if (
-              unlocked.status.unlocked &&
+              status.unlocked &&
               !owner.isDestroyed() &&
               owner.isVisible() &&
               !owner.isMinimized()
             ) {
-              owner.focus()
-              if (!source.isDestroyed()) {
-                source.focus()
-              }
+              applyOwnerContentProtection(owner, event.sender.id)
             }
-            if (unlocked.status.unlocked) applyOwnerContentProtection(owner)
-            return { success: true, ...unlocked }
+            return { success: true, status }
           }
           case 'lock':
-            clearAllContentProtection()
+            clearContentProtection()
             return { success: true, status: await service.lock() }
           case 'parseClipboard': {
             // 只允许可见且已解锁的密码箱显式读取本次剪贴板。
@@ -489,8 +506,8 @@ export function registerPasswordVaultIPC(
               return { success: false, reason: reason || '未识别到可填充的字段' }
             }
             return drafts.length === 1
-              ? { success: true, draft: drafts[0] }
-              : stagePaste(sender, owner.id, drafts)
+              ? openClipboardDraft(sender, owner.id, drafts[0])
+              : stagePaste(sender, owner.id, drafts, true)
           }
           case 'parseText': {
             const sender = event.sender
@@ -504,7 +521,7 @@ export function registerPasswordVaultIPC(
             if (!drafts.length) {
               return { success: false, reason: reason || '未识别到可导入的连接或账号信息' }
             }
-            return stagePaste(sender, owner.id, drafts)
+            return stagePaste(sender, owner.id, drafts, false)
           }
           case 'importClipboardCandidates': {
             const sender = event.sender
@@ -513,7 +530,7 @@ export function registerPasswordVaultIPC(
               throw new PasswordVaultError('密码箱已锁定，请先解锁', 'VAULT_LOCKED')
             }
             const pending = pendingPastes.get(sender)
-            if (!pending || pending.requestId !== input.requestId) {
+            if (!pending || pending.rotation || pending.requestId !== input.requestId) {
               return { success: false, reason: CANDIDATE_EXPIRED }
             }
             clearPendingPaste(sender)
@@ -560,7 +577,7 @@ export function registerPasswordVaultIPC(
               throw new PasswordVaultError('密码箱已锁定，请先解锁', 'VAULT_LOCKED')
             }
             const pending = pendingPastes.get(sender)
-            if (!pending || pending.requestId !== input.requestId) {
+            if (!pending || pending.rotation || pending.requestId !== input.requestId) {
               return { success: false, reason: CANDIDATE_EXPIRED }
             }
 
@@ -574,7 +591,37 @@ export function registerPasswordVaultIPC(
               Number.isInteger(index)
                 ? pending.drafts[index]
                 : undefined
-            return draft ? { success: true, draft } : { success: false, reason: CANDIDATE_EXPIRED }
+            if (!draft) return { success: false, reason: CANDIDATE_EXPIRED }
+            return pending.fromClipboard
+              ? openClipboardDraft(sender, owner.id, draft, pending.expiresAt)
+              : { success: true, draft }
+          }
+          case 'updateClipboardPassword':
+          case 'openClipboardUpdateAsNew': {
+            const sender = event.sender
+            const owner = requireVisibleOwner(sender)
+            if (!service.isUnlocked()) {
+              throw new PasswordVaultError('密码箱已锁定，请先解锁', 'VAULT_LOCKED')
+            }
+            const pending = pendingPastes.get(sender)
+            if (
+              !pending?.rotation ||
+              pending.requestId !== input.requestId ||
+              pending.ownerId !== owner.id ||
+              Date.now() >= pending.expiresAt
+            ) {
+              return { success: false, reason: CANDIDATE_EXPIRED }
+            }
+
+            // 只允许确认一次，避免重试旧请求把密码覆盖到已经变化的条目。
+            clearPendingPaste(sender)
+            if (operation === 'openClipboardUpdateAsNew') {
+              return { success: true, draft: pending.drafts[0] }
+            }
+            return {
+              success: true,
+              item: pending.rotation.commit(typeof input.id === 'string' ? input.id : '')
+            }
           }
           case 'cancelClipboardCandidates': {
             const sender = event.sender
@@ -615,16 +662,18 @@ export function registerPasswordVaultIPC(
                 String(input.format ?? '') as ConnectionCopyFormat
               )
             }
-          case 'getSecret':
-            return {
-              success: true,
-              secret: service.getItemSecret(String(input.id ?? ''))
-            }
-          case 'getTotp':
-            return {
-              success: true,
-              totp: service.getItemTotp(String(input.id ?? ''))
-            }
+          case 'getSecret': {
+            const owner = requireVisibleOwner(event.sender)
+            const secret = service.getItemSecret(String(input.id ?? ''))
+            applyOwnerContentProtection(owner, event.sender.id)
+            return { success: true, secret }
+          }
+          case 'getTotp': {
+            const owner = requireVisibleOwner(event.sender)
+            const totp = service.getItemTotp(String(input.id ?? ''))
+            if (totp) applyOwnerContentProtection(owner, event.sender.id)
+            return { success: true, totp }
+          }
           case 'create':
             return {
               success: true,
@@ -653,6 +702,123 @@ export function registerPasswordVaultIPC(
                 typeof input.favorite === 'boolean' ? input.favorite : undefined
               )
             }
+          case 'setDatabasePinned': {
+            if (typeof input.pinned !== 'boolean') {
+              throw new PasswordVaultError('置顶状态无效')
+            }
+            return {
+              success: true,
+              item: service.setDatabasePinned(String(input.id ?? ''), input.pinned)
+            }
+          }
+          case 'convertDatabaseDraft': {
+            if (!service.isUnlocked()) throw new PasswordVaultError('请先解锁密码箱')
+            return { success: true, draft: convertDatabaseDraft(input) }
+          }
+          case 'testConnection': {
+            if (!service.isUnlocked()) throw new PasswordVaultError('请先解锁密码箱')
+            const sender = event.sender
+            cancelConnectionTest(sender)
+            const controller = new AbortController()
+            connectionTests.set(sender, controller)
+            try {
+              return await testVaultConnection(input, controller.signal)
+            } finally {
+              if (connectionTests.get(sender) === controller) connectionTests.delete(sender)
+            }
+          }
+          case 'cancelConnectionTest':
+            cancelConnectionTest(event.sender)
+            return { success: true }
+          case 'selectEncryptionFile': {
+            if (!service.isUnlocked()) throw new PasswordVaultError('请先解锁密码箱')
+            if (input.mode !== 'encrypt' && input.mode !== 'decrypt') {
+              throw new PasswordVaultError('文件操作类型无效。')
+            }
+            const sender = event.sender
+            const owner = requireVisibleOwner(sender)
+            cancelFileSelection(sender)
+            const selection: FileSelection = {
+              mode: input.mode,
+              path: null,
+              lifetime: new AbortController()
+            }
+            fileSelections.set(sender, selection)
+            const result = await windowManager.withBlurHideSuppressed(() =>
+              dialog.showOpenDialog(owner, {
+                title: selection.mode === 'encrypt' ? '选择要加密的文件' : '选择要解密的文件',
+                properties: ['openFile'],
+                ...(selection.mode === 'decrypt'
+                  ? {
+                      filters: [
+                        { name: 'CAI 加密文件', extensions: [ENCRYPTED_FILE_EXTENSION.slice(1)] },
+                        { name: '所有文件', extensions: ['*'] }
+                      ]
+                    }
+                  : {})
+              })
+            )
+            // 始终由系统选择器发放路径授权，渲染层只收到用于显示的名称。
+            if (result.canceled || !result.filePaths[0] || selection.lifetime.signal.aborted) {
+              if (fileSelections.get(sender) === selection) cancelFileSelection(sender)
+              return { success: true, cancelled: true }
+            }
+            requireVisibleOwner(sender)
+            selection.path = result.filePaths[0]
+            return { success: true, name: path.basename(selection.path) }
+          }
+          case 'runFileEncryption': {
+            if (!service.isUnlocked()) throw new PasswordVaultError('请先解锁密码箱')
+            const sender = event.sender
+            const owner = requireVisibleOwner(sender)
+            const selection = fileSelections.get(sender)
+            const source = selection?.path
+            if (!selection || !source) throw new PasswordVaultError('请先选择要处理的文件。')
+            if (activeFileJob) throw new PasswordVaultError('已有文件正在处理，请稍后重试。')
+            const password = validateFilePassword(
+              selection.mode,
+              input.password,
+              input.confirmation
+            )
+            activeFileJob = selection
+            try {
+              const result = await windowManager.withBlurHideSuppressed(() =>
+                dialog.showSaveDialog(owner, {
+                  title: selection.mode === 'encrypt' ? '保存加密副本' : '保存解密后的文件',
+                  defaultPath: getFileOutputSuggestion(selection.mode, source),
+                  ...(selection.mode === 'encrypt'
+                    ? {
+                        filters: [
+                          { name: 'CAI 加密文件', extensions: [ENCRYPTED_FILE_EXTENSION.slice(1)] }
+                        ]
+                      }
+                    : {})
+                })
+              )
+              if (result.canceled || !result.filePath || selection.lifetime.signal.aborted) {
+                return { success: true, cancelled: true }
+              }
+              requireVisibleOwner(sender)
+              const target =
+                selection.mode === 'encrypt' &&
+                !result.filePath.toLowerCase().endsWith(ENCRYPTED_FILE_EXTENSION)
+                  ? result.filePath + ENCRYPTED_FILE_EXTENSION
+                  : result.filePath
+              await transformVaultFile(
+                selection.mode,
+                source,
+                target,
+                password,
+                selection.lifetime.signal
+              )
+              return { success: true, name: path.basename(target) }
+            } finally {
+              activeFileJob = null
+            }
+          }
+          case 'cancelFileEncryption':
+            cancelFileSelection(event.sender)
+            return { success: true }
           case 'copyField':
             return {
               success: true,
@@ -689,7 +855,6 @@ export function registerPasswordVaultIPC(
               entries: service.getAuditLog()
             }
           case 'resetVault':
-            clearAllContentProtection()
             return {
               success: true,
               status: await service.resetVault(String(input.confirmText ?? ''))
@@ -702,6 +867,12 @@ export function registerPasswordVaultIPC(
           return { success: false, reason: error.message, code: error.code }
         }
         // 解析库的异常可能包含输入片段，剪贴板或文本解析路径只返回固定提示。
+        if (operation === 'selectEncryptionFile' || operation === 'runFileEncryption') {
+          return { success: false, reason: '无法处理文件，请检查路径和权限。' }
+        }
+        if (operation === 'convertDatabaseDraft' || operation === 'testConnection') {
+          return { success: false, reason: '无法处理当前连接，请检查填写的字段后重试' }
+        }
         if (operation === 'parseClipboard' || operation === 'parseText') {
           return { success: false, reason: '读取或识别连接配置失败，请检查内容后重试' }
         }
@@ -712,7 +883,7 @@ export function registerPasswordVaultIPC(
   )
 
   activeCleanup = () => {
-    clearAllContentProtection()
+    clearContentProtection()
     unsubscribeLocked()
     unsubscribeHidden()
     powerMonitor?.off?.('lock-screen', handleSystemLock)
@@ -721,6 +892,8 @@ export function registerPasswordVaultIPC(
     for (const detach of devToolsCleanupByView.values()) detach()
     devToolsCleanupByView.clear()
     for (const sender of pendingPastes.keys()) clearPendingPaste(sender)
+    for (const sender of connectionTests.keys()) cancelConnectionTest(sender)
+    for (const sender of fileSelections.keys()) cancelFileSelection(sender)
     authorizedViews.clear()
     service.cleanup()
   }

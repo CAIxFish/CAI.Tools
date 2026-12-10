@@ -1,3 +1,5 @@
+import { setupFileEncryption } from './fileEncryption.mjs'
+
 const CATEGORY_LABELS = {
   database: '数据库',
   middleware: '中间件',
@@ -212,9 +214,6 @@ const AUDIT_ACTION_LABELS = {
 
 const REVEAL_TIMEOUT_MS = 30_000
 const MAX_IMPORT_FILE_BYTES = 64 * 1024
-const WINDOWS_UNLOCK_NOTICE =
-  'Windows 快捷解锁会保存与当前账户绑定的备用密钥。同一 Windows 账户下运行的程序也可能解封这把密钥。'
-
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
   month: '2-digit',
@@ -242,16 +241,9 @@ const setupPassword = $('#setup-password')
 const setupConfirm = $('#setup-confirm')
 const setupStrengthBar = $('#setup-strength-bar')
 const setupStrengthText = $('#setup-strength-text')
-const setupWindowsOption = $('#setup-windows-option')
-const setupEnableWindows = $('#setup-enable-windows')
-const setupWindowsNote = $('#setup-windows-note')
 const setupError = $('#setup-error')
 const setupSubmit = $('#setup-submit')
 
-const windowsUnlockBox = $('#windows-unlock-box')
-const unlockWindowsBtn = $('#unlock-windows-btn')
-const unlockWindowsLabel = $('#unlock-windows-label')
-const windowsUnlockHint = $('#windows-unlock-hint')
 const unlockForm = $('#unlock-form')
 const unlockPassword = $('#unlock-password')
 const unlockError = $('#unlock-error')
@@ -268,6 +260,9 @@ const importBtn = $('#import-btn')
 const emptyNewBtn = $('#empty-new-btn')
 const emptyImportBtn = $('#empty-import-btn')
 const pasteFillFeedback = $('#paste-fill-feedback')
+const masterPasswordReminder = $('#master-password-reminder')
+const masterPasswordReminderMessage = $('#master-password-reminder-message')
+const masterPasswordUpdateBtn = $('#master-password-update-btn')
 const openSettingsBtn = $('#open-settings-btn')
 const lockNowBtn = $('#lock-now-btn')
 const itemList = $('#item-list')
@@ -281,6 +276,7 @@ const detailEnvPill = $('#detail-env-pill')
 const detailTlsPill = $('#detail-tls-pill')
 const detailTitle = $('#detail-title')
 const detailFavoriteBtn = $('#detail-favorite-btn')
+const detailPinBtn = $('#detail-pin-btn')
 const detailEditBtn = $('#detail-edit-btn')
 const detailDeleteBtn = $('#detail-delete-btn')
 const detailEndpointStrip = $('#detail-endpoint-strip')
@@ -311,13 +307,18 @@ const detailTags = $('#detail-tags')
 const detailNotesRow = $('#detail-notes-row')
 const detailNotes = $('#detail-notes')
 const detailTimestamps = $('#detail-timestamps')
-const footerWindowsStatus = $('#footer-windows-status')
 const toastStatus = $('#toast-status')
 
 const pasteFillDialog = $('#paste-fill-dialog')
 const pasteFillCandidateList = $('#paste-fill-candidate-list')
 const pasteFillCandidateError = $('#paste-fill-candidate-error')
 const pasteFillImportAllBtn = $('#paste-fill-import-all-btn')
+const pasteUpdateDialog = $('#paste-update-dialog')
+const pasteUpdateForm = $('#paste-update-form')
+const pasteUpdateTargets = $('#paste-update-targets')
+const pasteUpdateError = $('#paste-update-error')
+const pasteUpdateConfirmBtn = $('#paste-update-confirm-btn')
+const pasteUpdateCreateBtn = $('#paste-update-create-btn')
 
 const importDialog = $('#import-dialog')
 const importReadClipboardBtn = $('#import-read-clipboard-btn')
@@ -338,8 +339,16 @@ const itemForm = $('#item-form')
 const itemQuickPasteBar = $('#item-quick-paste-bar')
 const itemQuickPasteBtn = $('#item-quick-paste-btn')
 const itemTitle = $('#item-title')
+const itemTitleRequired = $('#item-title-required')
 const itemCategory = $('#item-category')
+const itemMoreCategoryOption = $('#item-more-category-option')
+const itemEditCategories = $('#item-edit-categories')
+const itemMoreCategoryField = $('#item-more-category-field')
+const itemMoreCategory = $('#item-more-category')
 const itemConnectionFieldset = $('#item-connection-fieldset')
+const itemConnectionTest = $('#item-connection-test')
+const itemTestConnectionBtn = $('#item-test-connection-btn')
+const itemConnectionStatus = $('#item-connection-status')
 const itemEngine = $('#item-engine')
 const itemEnv = $('#item-env')
 const itemHost = $('#item-host')
@@ -374,9 +383,6 @@ const genApplyBtn = $('#gen-apply-btn')
 
 const settingsDialog = $('#settings-dialog')
 const settingsForm = $('#settings-form')
-const settingWindowsEnabled = $('#setting-windows-enabled')
-const settingWindowsReason = $('#setting-windows-reason')
-const settingWindowsAutoprompt = $('#setting-windows-autoprompt')
 const settingLockOnHide = $('#setting-lock-on-hide')
 const settingAutolock = $('#setting-autolock')
 const settingClipboardClear = $('#setting-clipboard-clear')
@@ -416,9 +422,12 @@ let totpTimer = null
 let revealTimer = null
 let revealDeadline = 0
 let searchTimer = null
-let windowsUnlockInFlight = false
+let listRequest = 0
+let loadedListViewRevision = -1
+let quickCopyInFlight = false
 let statusRequest = 0
 let viewRevision = 0
+let viewNeedsRefresh = false
 let itemDialogRevision = 0
 let pasteFillRevision = 0
 let pasteFillRequestId = null
@@ -426,6 +435,12 @@ let importRevision = 0
 let importRequestId = null
 let importTitle = null
 let urlAutoSynced = true
+let previousItemCategory = ''
+let categoryChangeRevision = 0
+let databaseConversionPending = false
+let connectionTestRevision = 0
+let connectionTestPending = false
+const TESTABLE_ENGINES = new Set(['redis', 'mysql', 'sqlserver'])
 
 /**
  * 调用主进程密码箱安全通道。
@@ -559,6 +574,7 @@ function syncEngineHints(updatePortIfDefault = false, previousEngine = '') {
   itemDatabaseLabel.textContent = meta.dbLabel
   itemDatabase.placeholder = meta.dbPlaceholder
   itemPort.placeholder = meta.port || '可选'
+  itemConnectionTest.hidden = !TESTABLE_ENGINES.has(itemEngine.value)
   if (updatePortIfDefault && previousEngine) {
     const prevMeta = getEngineMeta(previousEngine)
     if (itemPort.value && itemPort.value === prevMeta.port) {
@@ -568,13 +584,148 @@ function syncEngineHints(updatePortIfDefault = false, previousEngine = '') {
 }
 
 /**
- * 切换表单中数据库/中间件结构化连接区块的可见性。
+ * 按当前分类显示具体分类选择或结构化连接参数。
  * @returns {void} 无返回值。
  */
-function toggleConnectionFieldset() {
-  const cat = itemCategory.value
-  const showConn = cat === 'database' || cat === 'middleware'
-  itemConnectionFieldset.hidden = !showConn
+function syncItemCategoryFields() {
+  const category = itemCategory.value
+  itemMoreCategoryField.hidden = category !== itemMoreCategoryOption.value
+  itemConnectionFieldset.hidden = category !== 'database' && category !== 'middleware'
+}
+
+/**
+ * 设置条目的分类，在新建表单中把较少使用的分类放入二级下拉。
+ * @param {string} category 条目或当前筛选栏使用的分类。
+ * @returns {void} 无返回值。
+ */
+function setItemCategory(category) {
+  // 编辑时可直接选择已有分类，新建时通过「更多分类」进入同一组选项。
+  const isEditing = Boolean(editingItemId)
+  itemMoreCategoryOption.hidden = itemMoreCategoryOption.disabled = isEditing
+  itemEditCategories.hidden = itemEditCategories.disabled = !isEditing
+  itemMoreCategory.value = isEditing ? '' : category
+  if (itemMoreCategory.selectedIndex === -1) itemMoreCategory.value = ''
+  itemCategory.value = itemMoreCategory.value ? itemMoreCategoryOption.value : category
+  previousItemCategory = category
+  syncItemCategoryFields()
+}
+
+/**
+ * 切换到数据库时解析当前密钥编辑草稿并回填。
+ * @returns {Promise<void>} 解析和回填完成后的 Promise。
+ */
+async function changeItemCategory() {
+  const previous = previousItemCategory
+  const category = itemCategory.value
+  const revision = ++categoryChangeRevision
+  previousItemCategory = category
+  databaseConversionPending = false
+  resetConnectionTest()
+  syncItemCategoryFields()
+  if (previous !== 'api-key' || category !== 'database') return
+
+  const fields = {
+    secret: itemPassword,
+    url: itemUrl,
+    username: itemUsername,
+    notes: itemNotes,
+    title: itemTitle
+  }
+  const values = Object.fromEntries(
+    Object.entries(fields).map(([key, input]) => [key, input.value])
+  )
+  databaseConversionPending = true
+  setFormError(itemImportNotice, '')
+  try {
+    const res = await invokeVault('convertDatabaseDraft', values)
+    if (revision !== categoryChangeRevision || !itemDialog.open) return
+    if (!res.success) {
+      setFormError(itemImportNotice, res.reason || '无法解析原密钥，请核对后手动填写。')
+      return
+    }
+    // 用户继续输入时保留手动编辑的内容。
+    if (Object.entries(fields).some(([key, input]) => input.value !== values[key])) return
+    const { connection, url, username, password, notes, movedToNotes } = res.draft
+    itemEngine.value = connection?.engine || 'other'
+    itemHost.value = connection?.host || ''
+    itemPort.value = connection?.port || ''
+    itemDatabase.value = connection?.database || ''
+    itemTls.checked = Boolean(connection?.tls)
+    itemExtraParams.value = ''
+    itemUrl.value = url
+    itemUsername.value = username
+    itemPassword.value = password
+    itemNotes.value = notes
+    urlAutoSynced = Boolean(connection) || !url
+    syncEngineHints()
+    setFormError(itemImportNotice, movedToNotes ? '原密钥已移入备注，请核对连接参数后保存。' : '')
+  } catch {
+    if (revision === categoryChangeRevision)
+      setFormError(itemImportNotice, '无法解析原密钥，请手动核对。')
+  } finally {
+    if (revision === categoryChangeRevision) databaseConversionPending = false
+  }
+}
+
+/**
+ * 在编辑字段变化或表单关闭时作废当前测试与结果。
+ * @returns {void} 无返回值。
+ */
+function resetConnectionTest() {
+  connectionTestRevision++
+  if (connectionTestPending) void invokeVault('cancelConnectionTest').catch(() => {})
+  connectionTestPending = false
+  itemTestConnectionBtn.disabled = false
+  itemConnectionStatus.textContent = ''
+  delete itemConnectionStatus.dataset.result
+}
+
+/**
+ * 使用表单当前字段发起一次数据库登录测试，结果与本次草稿绑定。
+ * @returns {Promise<void>} 测试结束后的 Promise。
+ */
+async function runConnectionTest() {
+  if (
+    !itemDialog.open ||
+    connectionTestPending ||
+    databaseConversionPending ||
+    itemConnectionFieldset.hidden ||
+    !TESTABLE_ENGINES.has(itemEngine.value)
+  )
+    return
+  const revision = ++connectionTestRevision
+  connectionTestPending = true
+  itemTestConnectionBtn.disabled = true
+  delete itemConnectionStatus.dataset.result
+  itemConnectionStatus.textContent = '正在验证登录…'
+  try {
+    const result = await invokeVault('testConnection', {
+      engine: itemEngine.value,
+      host: itemHost.value,
+      port: itemPort.value,
+      database: itemDatabase.value,
+      username: itemUsername.value,
+      password: itemPassword.value,
+      tls: itemTls.checked
+    })
+    if (revision !== connectionTestRevision || !itemDialog.open) return
+    itemConnectionStatus.dataset.result = result.success ? 'success' : 'error'
+    itemConnectionStatus.textContent = result.success
+      ? result.databaseChecked
+        ? '登录成功，指定库可访问。'
+        : '登录成功。'
+      : result.reason || '无法完成连通测试。'
+  } catch {
+    if (revision === connectionTestRevision && itemDialog.open) {
+      itemConnectionStatus.dataset.result = 'error'
+      itemConnectionStatus.textContent = '无法完成连通测试，请重试。'
+    }
+  } finally {
+    if (revision === connectionTestRevision) {
+      connectionTestPending = false
+      itemTestConnectionBtn.disabled = false
+    }
+  }
 }
 
 /**
@@ -618,6 +769,9 @@ function syncDisplayUrlFromConnection() {
  */
 function clearItemDraft() {
   itemDialogRevision++
+  categoryChangeRevision++
+  databaseConversionPending = false
+  resetConnectionTest()
   editingItemId = null
   for (const input of [
     itemTitle,
@@ -634,13 +788,12 @@ function clearItemDraft() {
   ]) {
     input.value = ''
   }
-  itemCategory.value = 'database'
+  setItemCategory('database')
   itemEngine.value = 'postgresql'
   itemEnv.value = ''
   itemTls.checked = false
   itemFavorite.checked = false
   urlAutoSynced = true
-  toggleConnectionFieldset()
   syncEngineHints(false)
   setPasswordVisibility(itemPassword, itemPasswordToggle, false)
   setFormError(itemFormError, '')
@@ -666,6 +819,9 @@ function resetPasteFill() {
   setFormError(pasteFillFeedback, '')
   setFormError(pasteFillCandidateError, '')
   if (pasteFillDialog.open) pasteFillDialog.close()
+  pasteUpdateTargets.replaceChildren()
+  setFormError(pasteUpdateError, '')
+  if (pasteUpdateDialog.open) pasteUpdateDialog.close()
 
   // 只取消当前请求，避免异步清理误撤销新一轮候选。
   if (requestId) void invokeVault('cancelClipboardCandidates', { requestId }).catch(() => {})
@@ -747,6 +903,7 @@ function wipeClientSecrets() {
   resetPasteFill()
   resetImportModal()
   clearItemDraft()
+  clearFileEncryption()
   stopTotpTimer()
   stopRevealTimer()
   items = []
@@ -793,10 +950,9 @@ function wipeClientSecrets() {
 /**
  * 根据密码箱当前状态切换到初始化、解锁门禁或工作台视图。
  * @param {object} status 从主进程读取的状态快照。
- * @param {boolean} allowAutoPrompt 是否由明确的插件进入动作触发。
  * @returns {Promise<void>} 视图切换及数据加载完成后的 Promise。
  */
-async function renderByStatus(status, allowAutoPrompt = false) {
+async function renderByStatus(status) {
   statusRequest++
   const previous = currentStatus
   currentStatus = status
@@ -809,7 +965,6 @@ async function renderByStatus(status, allowAutoPrompt = false) {
     setupScreen.hidden = false
     lockScreen.hidden = true
     vaultScreen.hidden = true
-    configureSetupWindowsOption(status.windowsAuth)
     if (previous?.initialized !== false) setupPassword.focus()
     return
   }
@@ -819,99 +974,130 @@ async function renderByStatus(status, allowAutoPrompt = false) {
     setupScreen.hidden = true
     lockScreen.hidden = false
     vaultScreen.hidden = true
-    configureLockScreen(status, allowAutoPrompt)
+    configureLockScreen(status)
     return
   }
 
   setupScreen.hidden = true
   lockScreen.hidden = true
   vaultScreen.hidden = false
-  updateFooterWindowsBadge(status.windowsAuth)
+  renderMasterPasswordReminder(status.masterPasswordReminder)
   await loadItems()
 }
 
 /**
- * 配置初始化页中的 Windows 认证复选框可用性。
- * @param {object} windowsAuth Windows 认证状态。
+ * 在工作台显示与已验证状态一致的主密码升级提醒。
+ * @param {boolean|undefined} reminder 主密码是否需要更新。
  * @returns {void} 无返回值。
  */
-function configureSetupWindowsOption(windowsAuth) {
-  if (windowsAuth?.available) {
-    setupWindowsOption.hidden = false
-    setupEnableWindows.disabled = false
-    setupWindowsNote.hidden = false
-    setupWindowsNote.textContent = [WINDOWS_UNLOCK_NOTICE, windowsAuth.reason]
-      .filter(Boolean)
-      .join(' ')
-    return
-  }
-
-  setupEnableWindows.checked = false
-  setupEnableWindows.disabled = true
-  setupWindowsOption.hidden = true
-  setupWindowsNote.hidden = false
-  setupWindowsNote.textContent = windowsAuth?.reason || '当前设备暂不支持 Windows 认证解锁'
+function renderMasterPasswordReminder(reminder) {
+  // 锁定后工作台隐藏，只有已验证的旧密码才会显示提醒。
+  masterPasswordReminderMessage.textContent = reminder ? '当前主密码不足 15 个字符，建议更新。' : ''
+  masterPasswordReminder.hidden = !reminder
 }
 
 /**
- * 渲染锁定门禁界面的 Windows 认证按钮与提示文案，并在开启自动唤起时触发一次验证。
+ * 显示主密码解锁界面及仍然有效的尝试次数限制。
  * @param {object} status 当前状态快照。
- * @param {boolean} allowAutoPrompt 是否允许主动显示认证窗口。
  * @returns {void} 无返回值。
  */
-function configureLockScreen(status, allowAutoPrompt) {
-  setFormError(unlockError, '')
-  const win = status.windowsAuth
-  if (win?.enabled && win?.available) {
-    windowsUnlockBox.hidden = false
-    unlockWindowsLabel.textContent =
-      win.method === 'windows-hello' ? '使用 Windows Hello 解锁' : '使用 Windows 账户认证解锁'
-    windowsUnlockHint.textContent = win.reason || '验证系统身份后将自动解密密码箱'
-  } else {
-    windowsUnlockBox.hidden = true
-    windowsUnlockHint.textContent = ''
-  }
-
-  if (status.lockout?.remainingSeconds) {
-    setFormError(unlockError, `密码尝试次数过多，请 ${status.lockout.remainingSeconds} 秒后再试`)
-  }
-
-  if (allowAutoPrompt && win?.enabled && win?.available && win?.autoPrompt) {
-    void triggerWindowsUnlock()
-  } else {
-    unlockPassword.focus()
-  }
+function configureLockScreen(status) {
+  const waitSeconds = status.lockout?.remainingSeconds
+  // 保留锁定退避提示，并把焦点交给主密码输入框。
+  setFormError(unlockError, waitSeconds ? `密码尝试次数过多，请 ${waitSeconds} 秒后再试` : '')
+  unlockPassword.focus()
 }
 
 /**
- * 更新工作台底部的 Windows 认证状态标签。
- * @param {object} windowsAuth Windows 认证状态。
- * @returns {void} 无返回值。
+ * 检查已显示的结果是否属于当前可见的解锁会话。
+ * @returns {boolean} 结果可以用于键盘操作时为 true。
  */
-function updateFooterWindowsBadge(windowsAuth) {
-  if (!windowsAuth?.supported) {
-    footerWindowsStatus.textContent = '仅支持主密码解锁'
-    return
-  }
-  if (windowsAuth.enabled && windowsAuth.available) {
-    footerWindowsStatus.textContent = 'Windows 认证解锁已启用'
-    return
-  }
-  footerWindowsStatus.textContent = 'Windows 认证解锁未启用'
+function isItemListReady() {
+  return (
+    currentStatus?.unlocked === true &&
+    !vaultScreen.hidden &&
+    !document.hidden &&
+    loadedListViewRevision === viewRevision
+  )
 }
 
 /**
- * 拉取最新条目列表并刷新列表与当前选中详情。
+ * 从已选条目及当前格式取得安全复制动作。
+ * @returns {{operation: string, payload: object, label: string}|null} 当前可执行的动作。
+ */
+function getQuickCopyAction() {
+  if (!isItemListReady()) return null
+  const item = items.find((entry) => entry.id === activeId)
+  if (!item) return null
+
+  // 有连接地址的数据库或中间件须等预览就绪，才能确认所用格式可复制。
+  if (
+    (item.category === 'database' || item.category === 'middleware') &&
+    (item.connection?.host || item.url)
+  ) {
+    const snippet = activeConnectionPreviews.find(
+      (preview) => preview.format === activeCopyFormat && preview.code
+    )
+    return snippet
+      ? {
+          operation: 'copyConnection',
+          payload: { id: item.id, format: snippet.format },
+          label: `复制 ${snippet.label}`
+        }
+      : null
+  }
+
+  return item.hasPassword
+    ? {
+        operation: 'copyField',
+        payload: { id: item.id, field: 'password' },
+        label: '复制密码'
+      }
+    : null
+}
+
+/**
+ * 在当前高亮的条目上更新回车键执行的操作。
+ * @returns {void} 无返回值。
+ */
+function renderQuickCopyHint() {
+  // 切换选择或发起新查询后，立即撤销旧条目的动作提示。
+  const previous = itemList.querySelector('.vault-row-action:not([hidden])')
+  if (previous) previous.hidden = true
+  const action = getQuickCopyAction()
+  if (!action) return
+  const hint = itemList.querySelector('.vault-row[aria-selected="true"] .vault-row-action')
+  if (!hint) return
+  hint.textContent = `回车 · ${action.label}`
+  hint.hidden = false
+}
+
+/**
+ * 作废先前的查询响应和键盘复制目标。
+ * @returns {number} 新的列表请求序号。
+ */
+function invalidateItemList() {
+  // 输入变化时即刻禁用旧结果，覆盖防抖期间尚未发出下一次请求的间隙。
+  loadedListViewRevision = -1
+  renderQuickCopyHint()
+  return ++listRequest
+}
+
+/**
+ * 拉取当前筛选条件的条目摘要，并以最新响应刷新选中详情。
  * @returns {Promise<void>} 列表渲染完成后结束的 Promise。
  */
 async function loadItems() {
+  // 其他入口立即查询时，取消尚未触发的防抖查询。
+  clearTimeout(searchTimer)
   const revision = viewRevision
+  const request = invalidateItemList()
   const res = await invokeVault('list', {
     query: searchQuery,
     category: activeCategory,
     environment: activeEnvironment
   })
-  if (revision !== viewRevision) return
+  if (revision !== viewRevision || request !== listRequest) return
   if (!res.success) {
     if (res.code === 'VAULT_LOCKED') {
       await refreshStatus()
@@ -921,6 +1107,7 @@ async function loadItems() {
     return
   }
 
+  loadedListViewRevision = revision
   items = res.items || []
   vaultCountBadge.textContent = String(res.total ?? items.length)
   for (const [key, count] of Object.entries(res.counts || {})) {
@@ -946,7 +1133,7 @@ async function loadItems() {
 }
 
 /**
- * 渲染左侧密码条目列表（包含引擎徽标与环境标签）。
+ * 渲染条目列表及用于区分结果的环境、主机和回车操作。
  * @returns {void} 无返回值。
  */
 function renderItemList() {
@@ -967,7 +1154,12 @@ function renderItemList() {
       const { shortCode, avatarKind } = resolveItemBadge(item)
       const env = item.connection?.environment || ''
       const envLabel = ENVIRONMENT_LABELS[env] || ''
-      const subtitle = item.url || item.username || CATEGORY_LABELS[item.category] || '密码条目'
+      const subtitle =
+        item.connection?.host ||
+        item.url ||
+        item.username ||
+        CATEGORY_LABELS[item.category] ||
+        '密码条目'
       return `
         <button
           type="button"
@@ -982,10 +1174,12 @@ function renderItemList() {
               <span class="vault-row-title">${escapeHtml(item.title)}</span>
               <span class="vault-row-badges">
                 ${envLabel ? `<span class="env-pill" data-env="${escapeHtml(env)}">${escapeHtml(envLabel)}</span>` : ''}
+                ${item.pinned ? '<span class="env-pill" aria-label="已置顶">置顶</span>' : ''}
                 ${item.favorite ? '<span class="star-mark" aria-label="已收藏">★</span>' : ''}
               </span>
             </span>
             <span class="vault-row-sub">${escapeHtml(subtitle)}</span>
+            <span class="vault-row-action" hidden></span>
           </span>
         </button>
       `
@@ -999,9 +1193,10 @@ function renderItemList() {
  * @returns {Promise<void>} 预览渲染完成后的 Promise。
  */
 async function refreshConnectionPreviews(id) {
-  const revision = viewRevision
+  // 切换查询后，旧预览不能重新启用当前行的安全复制。
+  const request = listRequest
   const res = await invokeVault('getConnectionPreviews', { id })
-  if (revision !== viewRevision || activeId !== id) return
+  if (!isItemListReady() || request !== listRequest || activeId !== id) return
   if (res.success && Array.isArray(res.previews) && res.previews.length > 0) {
     const summary = items.find((item) => item.id === id)
     if (summary && !summary.connection?.host && !summary.url) {
@@ -1032,6 +1227,7 @@ function renderConnectionPreviewCard(summary) {
   if (!snippets.length || !hasEndpoint) {
     detailConnectCard.hidden = true
     detailConnectPreview.textContent = ''
+    renderQuickCopyHint()
     return
   }
 
@@ -1045,6 +1241,7 @@ function renderConnectionPreviewCard(summary) {
     tab.setAttribute('aria-selected', isActive ? 'true' : 'false')
   }
   detailConnectPreview.textContent = current.code
+  renderQuickCopyHint()
 }
 
 /**
@@ -1056,6 +1253,7 @@ async function selectItem(id) {
   const summary = items.find((item) => item.id === id)
   if (!summary) return
 
+  // 先撤销上一个条目的预览和明文，再按当前选中项展示动作。
   activeId = id
   activeConnectionPreviews = []
   stopTotpTimer()
@@ -1127,6 +1325,9 @@ function renderDetail(summary, secret = null) {
   detailTitle.textContent = summary.title
   detailFavoriteBtn.setAttribute('aria-pressed', summary.favorite ? 'true' : 'false')
   detailFavoriteBtn.textContent = summary.favorite ? '已收藏 ★' : '收藏'
+  detailPinBtn.hidden = summary.category !== 'database'
+  detailPinBtn.setAttribute('aria-pressed', summary.pinned ? 'true' : 'false')
+  detailPinBtn.textContent = summary.pinned ? '取消置顶' : '置顶'
 
   if (conn && (conn.host || conn.port || conn.database)) {
     detailEndpointStrip.hidden = false
@@ -1269,43 +1470,14 @@ function startTotpRefresh(id) {
 }
 
 /**
- * 触发 Windows 认证解锁流程。
- * @returns {Promise<void>} 认证完成后结束的 Promise。
- */
-async function triggerWindowsUnlock() {
-  if (windowsUnlockInFlight) return
-  windowsUnlockInFlight = true
-  unlockWindowsBtn.disabled = true
-  setFormError(unlockError, '')
-
-  try {
-    const res = await invokeVault('unlockWindows')
-    if (!res.success) {
-      setFormError(unlockError, res.reason || 'Windows 认证未通过')
-      unlockPassword.focus()
-      return
-    }
-    await renderByStatus(res.status)
-    if (!res.status.unlocked) return
-    showToast(
-      res.method === 'windows-hello' ? '已通过 Windows Hello 解锁' : '已通过 Windows 账户验证解锁'
-    )
-  } finally {
-    windowsUnlockInFlight = false
-    unlockWindowsBtn.disabled = false
-  }
-}
-
-/**
  * 重新向主进程查询密码箱状态并刷新界面。
- * @param {boolean} allowAutoPrompt 是否由插件进入事件请求自动认证。
  * @returns {Promise<void>} 状态同步完成后结束的 Promise。
  */
-async function refreshStatus(allowAutoPrompt = false) {
+async function refreshStatus() {
   const request = ++statusRequest
   const res = await invokeVault('status')
   if (request === statusRequest && res.success && res.status) {
-    await renderByStatus(res.status, allowAutoPrompt)
+    await renderByStatus(res.status)
   }
 }
 
@@ -1335,8 +1507,12 @@ function openItemModal(item = null, draft = null) {
 
   const defaultNewCategory =
     activeCategory === 'all' || activeCategory === 'favorites' ? 'database' : activeCategory
+  // 新建时可在保存时自动补齐名称，编辑仍要求用户明确填写名称。
+  itemTitle.required = Boolean(item)
+  itemTitleRequired.hidden = !item
+  itemTitle.placeholder = item ? '例如：生产订单库 MySQL、测试 Redis' : '留空时可自动起名'
   itemTitle.value = item?.title ?? draft?.name ?? ''
-  itemCategory.value = item?.category ?? draft?.suggestedCategory ?? defaultNewCategory
+  setItemCategory(item?.category ?? draft?.suggestedCategory ?? defaultNewCategory)
   itemUsername.value = item?.username ?? draft?.username ?? ''
   itemUrl.value = item?.url ?? draft?.url ?? ''
   itemTags.value = item?.tags?.join(', ') ?? ''
@@ -1353,7 +1529,6 @@ function openItemModal(item = null, draft = null) {
     itemExtraParams.value = conn.extraParams || ''
   }
   urlAutoSynced = !itemUrl.value || Boolean(conn)
-  toggleConnectionFieldset()
   syncEngineHints(false)
 
   if (item && activeSecret && activeSecret.id === item.id) {
@@ -1465,6 +1640,103 @@ function openPasteFillCandidates(candidates, requestId) {
 }
 
 /**
+ * 显示匹配到的旧条目和脱敏的密码变化状态。
+ * @param {object} result 宿主分发的换密确认请求。
+ * @returns {void} 无返回值。
+ */
+function openPasteUpdate(result) {
+  pasteFillRequestId = result.requestId
+  const { targets, suggestedId } = result.rotation
+  const list = document.createDocumentFragment()
+
+  // 已知环境且匹配唯一时才能预选，其他情况由用户明确选择。
+  for (const target of targets) {
+    const row = document.createElement('li')
+    row.className = 'import-candidate-row'
+    const label = document.createElement('label')
+    label.className = 'import-candidate-check'
+
+    const radio = document.createElement('input')
+    radio.type = 'radio'
+    radio.name = 'paste-update-target'
+    radio.value = target.id
+    radio.disabled = !target.passwordChanged
+    radio.checked = target.passwordChanged && target.id === suggestedId
+
+    const name = document.createElement('strong')
+    name.className = 'import-candidate-title'
+    name.textContent = target.title
+    label.append(radio, name)
+
+    const meta = document.createElement('div')
+    meta.className = 'candidate-meta'
+    const environment = document.createElement('span')
+    environment.className = 'env-pill'
+    environment.dataset.env = target.environment
+    environment.textContent = ENVIRONMENT_LABELS[target.environment] || '未指定'
+    const change = document.createElement('span')
+    change.className = 'pill subtle-pill'
+    change.textContent = target.passwordChanged ? '密码有变化' : '密码未变化'
+    radio.setAttribute(
+      'aria-label',
+      [target.title, environment.textContent, change.textContent].join(' · ')
+    )
+    meta.append(environment, change)
+    row.append(label, meta)
+    list.append(row)
+  }
+  pasteUpdateTargets.replaceChildren(list)
+  pasteUpdateTargets.inert = false
+  setFormError(pasteUpdateError, '')
+  pasteUpdateConfirmBtn.disabled = !pasteUpdateTargets.querySelector('input:checked')
+  pasteUpdateCreateBtn.disabled = false
+  pasteUpdateDialog.showModal()
+}
+
+/**
+ * 完成当前换密确认，或打开由同一识别结果生成的新建草稿。
+ * @param {boolean} asNew 用户选择打开新建草稿时为 true。
+ * @returns {Promise<void>} 请求结果处理完成后结束。
+ */
+async function finishPasteUpdate(asNew) {
+  const requestId = pasteFillRequestId
+  const id = pasteUpdateTargets.querySelector('input:checked')?.value
+  if (!requestId || !pasteUpdateDialog.open || pasteUpdateCreateBtn.disabled || (!asNew && !id)) {
+    return
+  }
+
+  // 宿主只接受一次确认；请求期间禁止切换密码目标。
+  const revision = pasteFillRevision
+  pasteUpdateTargets.inert = true
+  pasteUpdateConfirmBtn.disabled = true
+  pasteUpdateCreateBtn.disabled = true
+  try {
+    const result = asNew
+      ? await invokeVault('openClipboardUpdateAsNew', { requestId })
+      : await invokeVault('updateClipboardPassword', { requestId, id })
+    if (revision !== pasteFillRevision || !pasteUpdateDialog.open) return
+    if (!result.success) {
+      setFormError(pasteUpdateError, result.reason || '操作未完成，请重新粘贴')
+      return
+    }
+
+    pasteFillRequestId = null
+    pasteUpdateDialog.close()
+    if (asNew) {
+      openItemModal(null, result.draft)
+    } else {
+      activeId = result.item.id
+      await loadItems()
+      if (revision === pasteFillRevision) showToast('已更新条目密码')
+    }
+  } catch {
+    if (revision === pasteFillRevision && pasteUpdateDialog.open) {
+      setFormError(pasteUpdateError, '操作未完成，请重新粘贴')
+    }
+  }
+}
+
+/**
  * 请求读取剪贴板，按识别结果打开草稿或选择对话框。
  * @returns {Promise<void>} 完成本次请求处理后结束的 Promise。
  */
@@ -1473,6 +1745,7 @@ async function readClipboardForFill() {
     !currentStatus?.unlocked ||
     pasteFillBtn.disabled ||
     pasteFillDialog.open ||
+    pasteUpdateDialog.open ||
     itemDialog.open ||
     importDialog.open ||
     settingsDialog.open ||
@@ -1498,6 +1771,8 @@ async function readClipboardForFill() {
       setFormError(pasteFillFeedback, result.reason || '无法识别剪贴板中的凭据')
     } else if (result.draft) {
       openItemModal(null, result.draft)
+    } else if (result.rotation && result.requestId) {
+      openPasteUpdate(result)
     } else if (result.candidates?.length && result.requestId) {
       openPasteFillCandidates(result.candidates, result.requestId)
     }
@@ -1526,14 +1801,26 @@ async function selectPasteFillCandidate(event) {
       requestId,
       index: Number(button.dataset.pasteFillIndex)
     })
-    if (revision !== pasteFillRevision || !pasteFillDialog.open) return
-    if (!result.success || !result.draft) {
+    if (revision !== pasteFillRevision || !pasteFillDialog.open) {
+      if (result.requestId) {
+        void invokeVault('cancelClipboardCandidates', { requestId: result.requestId }).catch(
+          () => {}
+        )
+      }
+      return
+    }
+    if (!result.success) {
       setFormError(pasteFillCandidateError, result.reason || '无法打开条目，请重新粘贴')
       return
     }
 
     pasteFillRequestId = null
-    openItemModal(null, result.draft)
+    if (result.rotation && result.requestId) {
+      pasteFillDialog.close()
+      openPasteUpdate(result)
+    } else {
+      openItemModal(null, result.draft)
+    }
   } catch {
     if (revision === pasteFillRevision && pasteFillDialog.open) {
       setFormError(pasteFillCandidateError, '无法打开条目，请重新粘贴')
@@ -1777,16 +2064,6 @@ function openSettingsModal() {
   cpNew.value = ''
   cpConfirm.value = ''
 
-  const win = currentStatus.windowsAuth
-  settingWindowsEnabled.checked = !!win.enabled
-  settingWindowsEnabled.disabled = !win.available && !win.enabled
-  settingWindowsReason.textContent = [win.supported ? WINDOWS_UNLOCK_NOTICE : '', win.reason]
-    .filter(Boolean)
-    .join(' ')
-
-  settingWindowsAutoprompt.checked = !!win.autoPrompt
-  settingWindowsAutoprompt.disabled = !settingWindowsEnabled.checked
-
   settingLockOnHide.checked = currentStatus.settings.lockOnHide
   settingAutolock.value = String(currentStatus.settings.autoLockMinutes)
   settingClipboardClear.value = String(currentStatus.settings.clipboardClearSeconds)
@@ -1857,7 +2134,7 @@ function openConfirmModal(mode) {
     confirmOkBtn.textContent = '确认删除'
   } else {
     confirmDialogTitle.textContent = '重置密码箱'
-    confirmMessage.textContent = '此操作将永久删除本机所有密码箱条目、主密码与 Windows 解锁绑定。'
+    confirmMessage.textContent = '此操作将永久删除本机所有密码箱条目和主密码。'
     confirmInputWrap.hidden = false
     confirmTextInput.required = true
     confirmOkBtn.textContent = '确认清空重置'
@@ -1884,6 +2161,8 @@ for (const closeBtn of document.querySelectorAll('[data-close-dialog]')) {
   })
 }
 
+const clearFileEncryption = setupFileEncryption(invokeVault, () => currentStatus?.unlocked === true)
+
 for (const dialog of [itemDialog, settingsDialog, confirmDialog, importDialog]) {
   dialog.addEventListener('close', () => {
     dialog.returnValue = ''
@@ -1899,9 +2178,17 @@ itemDialog.addEventListener('close', () => {
   }
 })
 
-pasteFillDialog.addEventListener('close', () => {
-  if (!pasteFillDialog.open && pasteFillRequestId) resetPasteFill()
-})
+/**
+ * 关闭最后一个粘贴对话框时撤销尚未消费的请求。
+ * @returns {void} 无返回值。
+ */
+function cancelClosedPasteRequest() {
+  // 从多候选选择跳转换密时，前一对话框的关闭事件不能撤销新确认。
+  if (!pasteFillDialog.open && !pasteUpdateDialog.open && pasteFillRequestId) resetPasteFill()
+}
+
+pasteFillDialog.addEventListener('close', cancelClosedPasteRequest)
+pasteUpdateDialog.addEventListener('close', cancelClosedPasteRequest)
 
 importDialog.addEventListener('close', () => {
   if (!importDialog.open) resetImportModal()
@@ -1916,44 +2203,44 @@ setupPassword.addEventListener('input', () => {
 
 setupConfirm.addEventListener('input', () => setFormError(setupError, ''))
 
-setupForm.addEventListener('submit', async (event) => {
-  event.preventDefault()
-  setFormError(setupError, '')
+setupForm.addEventListener(
+  'submit',
+  /**
+   * 提交初次设置的主密码，并展示主进程统一的密码规则校验结果。
+   * @param {SubmitEvent} event 初始化表单提交事件。
+   * @returns {Promise<void>} 初始化操作完成后的 Promise。
+   */ async (event) => {
+    event.preventDefault()
+    setFormError(setupError, '')
 
-  const masterPassword = setupPassword.value
-  const confirmPassword = setupConfirm.value
-  if (masterPassword.length < 6) {
-    setFormError(setupError, '主密码至少需要 6 个字符')
-    setupPassword.focus()
-    return
-  }
-  if (masterPassword !== confirmPassword) {
-    setFormError(setupError, '两次输入的主密码不一致')
-    setupConfirm.focus()
-    return
-  }
-
-  setupSubmit.disabled = true
-  try {
-    const res = await invokeVault('initialize', {
-      masterPassword,
-      confirmPassword,
-      enableWindowsAuth: !setupEnableWindows.disabled && setupEnableWindows.checked
-    })
-    if (!res.success) {
-      setFormError(setupError, res.reason || '初始化密码箱失败')
+    const masterPassword = setupPassword.value
+    const confirmPassword = setupConfirm.value
+    if (masterPassword !== confirmPassword) {
+      setFormError(setupError, '两次输入的主密码不一致')
+      setupConfirm.focus()
       return
     }
-    await renderByStatus(res.status)
-    showToast('密码箱已初始化并加密保存')
-  } finally {
-    setupSubmit.disabled = false
-  }
-})
 
-unlockWindowsBtn.addEventListener('click', () => {
-  void triggerWindowsUnlock()
-})
+    // 按主进程规则校验，避免表单与改密入口采用不同的字符计数。
+    setupSubmit.disabled = true
+    const revision = viewRevision
+    try {
+      const res = await invokeVault('initialize', {
+        masterPassword,
+        confirmPassword
+      })
+      if (revision !== viewRevision) return
+      if (!res.success) {
+        setFormError(setupError, res.reason || '初始化密码箱失败')
+        return
+      }
+      await renderByStatus(res.status)
+      showToast('密码箱已初始化并加密保存')
+    } finally {
+      setupSubmit.disabled = false
+    }
+  }
+)
 
 unlockPassword.addEventListener('input', () => setFormError(unlockError, ''))
 
@@ -1968,8 +2255,10 @@ unlockForm.addEventListener('submit', async (event) => {
   }
 
   unlockSubmit.disabled = true
+  const revision = viewRevision
   try {
     const res = await invokeVault('unlockPassword', { masterPassword })
+    if (revision !== viewRevision) return
     if (!res.success) {
       setFormError(unlockError, res.reason || '主密码错误')
       unlockPassword.select()
@@ -2003,8 +2292,27 @@ importBtn.addEventListener('click', openImportModal)
 emptyImportBtn.addEventListener('click', openImportModal)
 pasteFillCandidateList.addEventListener('click', selectPasteFillCandidate)
 pasteFillImportAllBtn.addEventListener('click', importAllPasteCandidates)
+pasteUpdateTargets.addEventListener('change', () => {
+  pasteUpdateConfirmBtn.disabled = !pasteUpdateTargets.querySelector('input:checked')
+})
+pasteUpdateForm.addEventListener('submit', (event) => {
+  event.preventDefault()
+  void finishPasteUpdate(false)
+})
+pasteUpdateCreateBtn.addEventListener('click', () => void finishPasteUpdate(true))
 itemImportKind.addEventListener('change', applyImportKind)
 openSettingsBtn.addEventListener('click', () => openSettingsModal())
+masterPasswordUpdateBtn.addEventListener(
+  'click',
+  /**
+   * 从升级提醒直接定位到修改主密码表单。
+   * @returns {void} 无返回值。
+   */
+  () => {
+    openSettingsModal()
+    cpCurrent.focus()
+  }
+)
 
 itemQuickPasteBtn.addEventListener('click', async () => {
   if (itemDialog.open) itemDialog.close('switch-to-paste')
@@ -2013,11 +2321,16 @@ itemQuickPasteBtn.addEventListener('click', async () => {
 
 // 表单连接字段联动控制。
 let previousEngineVal = itemEngine.value
-itemCategory.addEventListener('change', toggleConnectionFieldset)
+// 二级下拉复用编辑表单的分类选项，避免两个入口保存不同的分类值。
+for (const option of itemEditCategories.children) {
+  itemMoreCategory.append(option.cloneNode(true))
+}
+itemCategory.addEventListener('change', changeItemCategory)
 itemEngine.addEventListener('focus', () => {
   previousEngineVal = itemEngine.value
 })
 itemEngine.addEventListener('change', () => {
+  resetConnectionTest()
   syncEngineHints(true, previousEngineVal)
   previousEngineVal = itemEngine.value
 })
@@ -2027,6 +2340,10 @@ for (const input of [itemHost, itemPort, itemDatabase]) {
 itemUrl.addEventListener('input', () => {
   urlAutoSynced = !itemUrl.value.trim()
 })
+for (const input of [itemHost, itemPort, itemDatabase, itemUsername, itemPassword, itemTls]) {
+  input.addEventListener('input', resetConnectionTest)
+}
+itemTestConnectionBtn.addEventListener('click', runConnectionTest)
 
 // 批量导入事件监听。
 importReadClipboardBtn.addEventListener('click', async () => {
@@ -2104,14 +2421,23 @@ importCandidateList.addEventListener('click', async (event) => {
   }
 })
 
-vaultSearch.addEventListener('input', () => {
-  searchQuery = vaultSearch.value
-  clearSearchBtn.hidden = !searchQuery
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => {
-    void loadItems()
-  }, 120)
-})
+vaultSearch.addEventListener(
+  'input',
+  /**
+   * 输入变化时立即撤销上一批结果的复制动作，防抖后查询。
+   * @returns {void} 无返回值。
+   */
+  () => {
+    searchQuery = vaultSearch.value
+    clearSearchBtn.hidden = !searchQuery
+    invalidateItemList()
+    const revision = viewRevision
+    clearTimeout(searchTimer)
+    searchTimer = setTimeout(() => {
+      if (revision === viewRevision && !document.hidden) void loadItems()
+    }, 120)
+  }
+)
 
 clearSearchBtn.addEventListener('click', () => {
   searchQuery = ''
@@ -2136,25 +2462,85 @@ for (const catBtn of document.querySelectorAll('.cat-btn')) {
   })
 }
 
-itemList.addEventListener('click', (event) => {
-  const row = event.target.closest('.vault-row')
-  if (!row) return
-  void selectItem(row.dataset.itemId)
-})
-
-itemList.addEventListener('keydown', (event) => {
-  if (items.length === 0) return
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-  event.preventDefault()
-  const idx = items.findIndex((item) => item.id === activeId)
-  const nextIdx =
-    event.key === 'ArrowDown'
-      ? Math.min(items.length - 1, idx + 1)
-      : Math.max(0, idx <= 0 ? 0 : idx - 1)
-  if (items[nextIdx]) {
-    void selectItem(items[nextIdx].id)
+itemList.addEventListener(
+  'click',
+  /**
+   * 选中已完成查询的结果行，避免选择上一组筛选结果。
+   * @param {MouseEvent} event 列表的点击事件。
+   * @returns {void} 无返回值。
+   */
+  (event) => {
+    if (!isItemListReady()) return
+    const row = event.target.closest('.vault-row')
+    if (row) void selectItem(row.dataset.itemId)
   }
-})
+)
+
+/**
+ * 从搜索框或条目列表移动选择，回车执行高亮结果标示的安全复制操作。
+ * @param {KeyboardEvent} event 搜索框或列表的键盘事件。
+ * @returns {Promise<void>} 导航或复制动作处理完成后的 Promise。
+ */
+async function handleItemListKeydown(event) {
+  // 输入法确认、修饰组合键和弹窗中的按键保留本来的含义。
+  if (
+    !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key) ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.shiftKey ||
+    document.querySelector('dialog[open]')
+  ) {
+    return
+  }
+
+  const focusedRow = event.target.closest('.vault-row')
+  if (
+    event.key === 'Enter' &&
+    !event.repeat &&
+    focusedRow &&
+    focusedRow.dataset.itemId !== activeId &&
+    isItemListReady()
+  ) {
+    // 焦点移动到未高亮的按钮时，先交给原生点击来选中该条目。
+    return
+  }
+
+  event.preventDefault()
+  if (!isItemListReady() || !items.length) return
+
+  if (event.key !== 'Enter') {
+    const id = focusedRow?.dataset.itemId || activeId
+    const index = items.findIndex((item) => item.id === id)
+    const offset = event.key === 'ArrowDown' ? 1 : -1
+    const next = items[Math.max(0, Math.min(items.length - 1, index + offset))]
+    if (next.id !== activeId) void selectItem(next.id)
+    const row = itemList.querySelector('.vault-row[aria-selected="true"]')
+    row?.scrollIntoView({ block: 'nearest' })
+    if (event.currentTarget === itemList) row?.focus({ preventScroll: true })
+    return
+  }
+
+  // 复制使用已经渲染的选择与明确的动作，按键长按或在途复制不会重复写入。
+  if (event.repeat || quickCopyInFlight) return
+  const action = getQuickCopyAction()
+  if (!action) return
+  const revision = viewRevision
+  quickCopyInFlight = true
+  try {
+    const res = await invokeVault(action.operation, action.payload)
+    if (revision === viewRevision) await reportCopyResult(res)
+  } catch {
+    if (revision === viewRevision) showToast('复制失败，请重试')
+  } finally {
+    quickCopyInFlight = false
+  }
+}
+
+vaultSearch.addEventListener('keydown', handleItemListKeydown)
+itemList.addEventListener('keydown', handleItemListKeydown)
 
 detailRevealBtn.addEventListener('click', async () => {
   if (!activeId) return
@@ -2208,6 +2594,29 @@ detailFavoriteBtn.addEventListener('click', async () => {
   await loadItems()
 })
 
+detailPinBtn.addEventListener(
+  'click',
+  /**
+   * 切换所选数据库条目的置顶状态并刷新排序。
+   * @returns {Promise<void>} 置顶操作完成后的 Promise。
+   */
+  async () => {
+    const current = items.find((item) => item.id === activeId)
+    if (current?.category !== 'database' || detailPinBtn.disabled) return
+    detailPinBtn.disabled = true
+    try {
+      const res = await invokeVault('setDatabasePinned', {
+        id: current.id,
+        pinned: !current.pinned
+      })
+      if (res.success) await loadItems()
+      else showToast(res.reason || '保存置顶失败')
+    } finally {
+      detailPinBtn.disabled = false
+    }
+  }
+)
+
 detailEditBtn.addEventListener('click', async () => {
   const current = items.find((item) => item.id === activeId)
   if (!current) return
@@ -2259,9 +2668,9 @@ for (const copyBtn of document.querySelectorAll('[data-copy-field]')) {
 /**
  * 拦截浏览器对敏感字段的原生复制，并将工作台选中的文本交给保护适配器。
  * @param {ClipboardEvent} event 浏览器发出的复制或剪切事件。
- * @returns {void} 无返回值。
+ * @returns {Promise<void>} 复制或剪切处理完成后的 Promise。
  */
-function protectClipboardSelection(event) {
+async function protectClipboardSelection(event) {
   const target = event.target
   if ([setupPassword, setupConfirm, unlockPassword, cpCurrent, cpNew, cpConfirm].includes(target)) {
     event.preventDefault()
@@ -2275,16 +2684,39 @@ function protectClipboardSelection(event) {
   if (!fromDetail && !fromEditor) return
 
   event.preventDefault()
-  if (event.type === 'cut') {
-    showToast('请先复制选中的内容，再删除原文')
-    return
-  }
-  if (target instanceof HTMLInputElement && target.type === 'password') return
-  const text =
+  const editor =
     fromEditor && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
-      ? target.value.slice(target.selectionStart ?? 0, target.selectionEnd ?? 0)
-      : selection?.toString()
-  if (text) void invokeVault('copySelection', { text }).then(reportCopyResult)
+  const cutting = event.type === 'cut'
+  if (cutting && (!editor || target.readOnly || target.disabled)) return
+  if (!cutting && target instanceof HTMLInputElement && target.type === 'password') return
+
+  const snapshot = editor ? target.value : ''
+  const start = editor ? (target.selectionStart ?? 0) : 0
+  const end = editor ? (target.selectionEnd ?? 0) : 0
+  const text = editor ? snapshot.slice(start, end) : selection?.toString()
+  if (!text) return
+  const revision = itemDialogRevision
+  try {
+    const res = await invokeVault('copySelection', { text })
+    // 仅在受保护的剪贴板写入成功且选择未变化时，删除当前编辑框中的原文。
+    if (
+      res.success &&
+      cutting &&
+      editor &&
+      revision === itemDialogRevision &&
+      itemDialog.open &&
+      document.activeElement === target &&
+      target.value === snapshot &&
+      target.selectionStart === start &&
+      target.selectionEnd === end
+    ) {
+      target.setRangeText('', start, end, 'start')
+      target.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    if (!editor || revision === itemDialogRevision) await reportCopyResult(res)
+  } catch {
+    if (!editor || revision === itemDialogRevision) showToast('剪贴板写入失败')
+  }
 }
 
 document.addEventListener('copy', protectClipboardSelection)
@@ -2325,15 +2757,70 @@ async function generateItemPassword() {
 }
 
 /**
- * 保存当前已核对的表单数据，成功后销毁草稿。
+ * 从网址或连接地址中读取主机名，作为名称的一部分。
+ * @param {string} address 已去掉首尾空白的地址。
+ * @returns {string} 主机名，地址无效时为空。
+ */
+function getTitleHostname(address) {
+  if (!address) return ''
+  // 统一解析带协议和不带协议的地址，只取主机名，排除账号、路径和查询参数。
+  try {
+    const url = /^[a-z][a-z\d+.-]*:\/\//i.test(address) ? address : `https://${address}`
+    const { hostname } = new URL(url)
+    return /^(?:[\p{L}\p{N}_.-]+|\[[\da-f:.]+\])$/iu.test(hostname) ? hostname : ''
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 根据新建表单的库名、主机或网址生成条目名称。
+ * @param {boolean} isConnection 是否属于数据库或中间件分类。
+ * @returns {string} 可以写入条目的名称，信息不足时为空。
+ */
+function suggestNewItemTitle(isConnection) {
+  // 地址可能是结构化字段同步出来的展示值，只有手填网址才作为独立来源。
+  const urlHost = urlAutoSynced ? '' : getTitleHostname(itemUrl.value.trim())
+  if (!isConnection) return urlHost.slice(0, itemTitle.maxLength)
+
+  // 库名只采用简单标识，避免误将粘贴到字段里的原始连接串作为标题。
+  const database = itemDatabase.value.trim()
+  const databaseName = /^[\p{L}\p{N} _.$-]+$/u.test(database) ? database : ''
+  const host = itemHost.value.trim()
+  const endpoint = databaseName || getTitleHostname(host) || urlHost
+  if (!endpoint) return ''
+
+  const environment = ENVIRONMENT_LABELS[itemEnv.value]
+  const engine = getEngineMeta(itemEngine.value).label
+  const prefix = environment ? `${environment} ${engine}` : engine
+  return `${prefix} · ${endpoint}`.slice(0, itemTitle.maxLength).trimEnd()
+}
+
+/**
+ * 保存已核对的表单数据，必要时为新条目补齐名称，成功后销毁草稿。
  * @param {SubmitEvent} event 条目表单提交事件。
  * @returns {Promise<void>} 保存结果已处理时结束的 Promise。
  */
 async function submitItem(event) {
   event.preventDefault()
+  if (databaseConversionPending) return
   if (!itemDialog.open || !currentStatus?.unlocked || itemSubmitBtn.disabled) return
   setFormError(itemFormError, '')
-  const title = itemTitle.value.trim()
+
+  // 保存时使用具体分类，「更多分类」只是展开入口。
+  const category =
+    itemCategory.value === itemMoreCategoryOption.value
+      ? itemMoreCategory.value
+      : itemCategory.value
+  if (!category) {
+    setFormError(itemFormError, '请选择具体分类')
+    itemMoreCategory.focus()
+    return
+  }
+
+  // 只在新建且名称为空时起名，手填名称和现有条目的名称由用户决定。
+  const isConnCategory = category === 'database' || category === 'middleware'
+  const title = itemTitle.value.trim() || (editingItemId ? '' : suggestNewItemTitle(isConnCategory))
   if (!title) {
     setFormError(itemFormError, '请输入条目名称')
     itemTitle.focus()
@@ -2345,7 +2832,6 @@ async function submitItem(event) {
     .map((tag) => tag.trim())
     .filter(Boolean)
 
-  const category = itemCategory.value
   const url = itemUrl.value.trim()
   const host = itemHost.value.trim()
   const port = itemPort.value.trim()
@@ -2354,7 +2840,6 @@ async function submitItem(event) {
   const extraParams = itemExtraParams.value.trim()
   const tls = itemTls.checked
 
-  const isConnCategory = category === 'database' || category === 'middleware'
   const hasConnFields = Boolean(
     host || port || database || environment || extraParams || tls || url
   )
@@ -2417,19 +2902,10 @@ async function submitItem(event) {
 genApplyBtn.addEventListener('click', generateItemPassword)
 itemForm.addEventListener('submit', submitItem)
 
-settingWindowsEnabled.addEventListener('change', () => {
-  settingWindowsAutoprompt.disabled = !settingWindowsEnabled.checked
-  if (!settingWindowsEnabled.checked) {
-    settingWindowsAutoprompt.checked = false
-  }
-})
-
 settingsForm.addEventListener('submit', async (event) => {
   event.preventDefault()
   setFormError(settingsError, '')
   const res = await invokeVault('updateSettings', {
-    windowsUnlockEnabled: settingWindowsEnabled.checked,
-    autoPromptWindowsUnlock: settingWindowsAutoprompt.checked,
     lockOnHide: settingLockOnHide.checked,
     autoLockMinutes: Number(settingAutolock.value),
     clipboardClearSeconds: Number(settingClipboardClear.value)
@@ -2439,31 +2915,42 @@ settingsForm.addEventListener('submit', async (event) => {
     return
   }
   currentStatus = res.status
-  updateFooterWindowsBadge(res.status.windowsAuth)
   settingsDialog.close('saved')
   showToast('安全策略已更新')
 })
 
-changePasswordForm.addEventListener('submit', async (event) => {
-  event.preventDefault()
-  setFormError(cpError, '')
-  cpSuccess.hidden = true
+changePasswordForm.addEventListener(
+  'submit',
+  /**
+   * 提交主密码更新并在当前会话刷新升级提醒。
+   * @param {SubmitEvent} event 改密表单提交事件。
+   * @returns {Promise<void>} 主密码更新完成后的 Promise。
+   */ async (event) => {
+    event.preventDefault()
+    setFormError(cpError, '')
+    cpSuccess.hidden = true
 
-  const res = await invokeVault('changeMasterPassword', {
-    currentPassword: cpCurrent.value,
-    newPassword: cpNew.value,
-    confirmPassword: cpConfirm.value
-  })
-  if (!res.success) {
-    setFormError(cpError, res.reason || '修改主密码失败')
-    return
+    const revision = viewRevision
+    const res = await invokeVault('changeMasterPassword', {
+      currentPassword: cpCurrent.value,
+      newPassword: cpNew.value,
+      confirmPassword: cpConfirm.value
+    })
+    // 锁定时已清空表单，迟到的改密结果不得回填界面状态。
+    if (revision !== viewRevision) return
+    if (!res.success) {
+      setFormError(cpError, res.reason || '修改主密码失败')
+      return
+    }
+    currentStatus = res.status
+    renderMasterPasswordReminder(res.status.masterPasswordReminder)
+    cpCurrent.value = ''
+    cpNew.value = ''
+    cpConfirm.value = ''
+    cpSuccess.textContent = '主密码已更新'
+    cpSuccess.hidden = false
   }
-  cpCurrent.value = ''
-  cpNew.value = ''
-  cpConfirm.value = ''
-  cpSuccess.textContent = '主密码已更新'
-  cpSuccess.hidden = false
-})
+)
 
 confirmForm.addEventListener('submit', async (event) => {
   event.preventDefault()
@@ -2526,20 +3013,35 @@ document.addEventListener('keydown', (event) => {
 // 监听宿主广播锁定事件，立即清空所有页面明文。
 window.passwordVault.onLocked(() => {
   wipeClientSecrets()
-  void refreshStatus(false)
+  void refreshStatus()
 })
 
-// 密码箱离开前台时，撤销尚未处理的粘贴识别与候选选择。
+// 离开前台时清理当前视图的明文与草稿，设备会话由主进程按安全策略管理。
 window.passwordVault.onPasteHidden(() => {
-  resetPasteFill()
-  resetImportModal()
+  viewNeedsRefresh = true
+  statusRequest++
+  wipeClientSecrets()
 })
+
+/**
+ * 宿主窗口恢复后，重新核对密码箱状态并加载最新条目。
+ * @returns {void} 无返回值。
+ */
+function resumeVisibleVault() {
+  // 同一缓存视图恢复显示时只恢复一次，由宿主验证窗口与视图确实可见。
+  if (!viewNeedsRefresh) return
+  viewNeedsRefresh = false
+  void refreshStatus()
+}
+
+window.passwordVault.onViewShown(resumeVisibleVault)
 
 // 若宿主环境暴露了 ztools 插件进入事件，则在进入插件时同步状态。
 if (window.ztools && typeof window.ztools.onPluginEnter === 'function') {
   window.ztools.onPluginEnter(() => {
-    void refreshStatus(true)
+    viewNeedsRefresh = false
+    void refreshStatus()
   })
 }
 
-void refreshStatus(true)
+void refreshStatus()

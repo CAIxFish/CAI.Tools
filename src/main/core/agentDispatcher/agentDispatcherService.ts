@@ -4,10 +4,7 @@ import {
   type AgentQuotaId,
   type AgentQuotaState
 } from '../../../shared/agentQuota'
-import type {
-  AgentDispatchResult,
-  AgentDispatchTarget
-} from '../../../shared/hybridFlow/hybridFlowTypes'
+import type { AgentDispatchResult, AgentDispatchTarget } from '../../../shared/agentDispatch'
 import { manageAgentQuota } from '../agentQuota/agentQuota'
 import agentUpdates from '../agentUpdates/agentUpdatesMonitor'
 import { AGENT_CATALOG } from '../agentUpdates/agentCatalog'

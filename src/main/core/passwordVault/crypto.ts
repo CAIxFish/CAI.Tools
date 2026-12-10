@@ -382,6 +382,7 @@ export function decryptVaultItem(
       notes: typeof parsed.notes === 'string' ? parsed.notes : '',
       totpSecret: typeof parsed.totpSecret === 'string' ? parsed.totpSecret : '',
       favorite: parsed.favorite === true,
+      ...(parsed.category === 'database' && parsed.pinned === true ? { pinned: true } : {}),
       ...(rawConn
         ? {
             connection: {

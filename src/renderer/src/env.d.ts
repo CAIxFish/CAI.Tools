@@ -7,13 +7,7 @@ import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { AfdianPaymentMethod, AfdianPaymentWindowState } from '@shared/afdianPaymentWindow'
 import type { AgentQuotaId } from '@shared/agentQuota'
-import type {
-  AgentDispatchResult,
-  AgentDispatchTarget,
-  HybridFlowPreset,
-  HybridFlowRunResult,
-  HybridFlowStep
-} from '@shared/hybridFlow/hybridFlowTypes'
+import type { AgentDispatchResult, AgentDispatchTarget } from '@shared/agentDispatch'
 
 /**
  * 上次匹配状态接口
@@ -450,20 +444,6 @@ declare global {
         callback: (data: { requestId: number; windowInfo: SuperPanelWindowInfo }) => void
       ) => void
       sendSuperPanelWindowCommandsResult: (data: { requestId: number; results: any[] }) => void
-      superPanelHybridFlowsList: () => Promise<{
-        success: boolean
-        data?: HybridFlowPreset[]
-        error?: string
-      }>
-      superPanelHybridFlowRun: (params: {
-        text: string
-        presetId?: string
-        steps?: HybridFlowStep[]
-      }) => Promise<{
-        success: boolean
-        data?: HybridFlowRunResult
-        error?: string
-      }>
       superPanelAgentDispatchTargets: () => Promise<{
         success: boolean
         data?: AgentDispatchTarget[]

@@ -25,7 +25,6 @@ import { registerIconProtocolForSession } from '../core/iconProtocol'
 import lmdbInstance from '../core/lmdb/lmdbInstance'
 import databaseAPI from '../api/shared/database'
 import proxyManager from './proxyManager'
-import { keyVaultService } from '../core/keyVault/service'
 import { passwordVaultService } from '../core/passwordVault/service'
 import {
   EnterPayload,
@@ -502,6 +501,24 @@ export class PluginManager {
     const onWindowHidden = (): void => this.lockVaultForCurrentView()
     mainWindow.on('hide', onWindowHidden)
     mainWindow.on('minimize', onWindowHidden)
+
+    /**
+     * 恢复窗口时通知仍挂载的密码箱视图重新读取会话。
+     * @returns 无返回值。
+     */
+    const onWindowShown = (): void => {
+      // 主窗口的 WebContentsView 恢复显示时可能没有页面级焦点或可见性事件。
+      const current = this.pluginViews.find((entry) => entry.path === this.currentPluginPath)
+      if (
+        current?.name === 'password-vault' &&
+        mainWindow.contentView.children.includes(current.view) &&
+        !current.view.webContents.isDestroyed()
+      ) {
+        current.view.webContents.send('password-vault:shown')
+      }
+    }
+    mainWindow.on('show', onWindowShown)
+    mainWindow.on('restore', onWindowShown)
   }
 
   /**
@@ -515,8 +532,6 @@ export class PluginManager {
     }
     if (current.name === 'password-vault') {
       passwordVaultService.handlePluginHidden(current.view.webContents.id)
-    } else if (current.name === 'key-vault') {
-      keyVaultService.handlePluginHidden()
     }
   }
 

@@ -25,8 +25,7 @@
             </div>
           </div>
           <p class="gate-desc">
-            数据库、中间件与各类凭据均在本地通过 AES-256-GCM 加密保存，仅支持主密码或本机 Windows
-            身份认证解锁。
+            数据库、中间件与各类凭据均在本地通过 AES-256-GCM 加密保存，使用主密码解锁。
           </p>
           <form id="setup-form" class="gate-form" novalidate>
             <div class="field-group">
@@ -42,7 +41,7 @@
                   autocorrect="off"
                   autocapitalize="none"
                   spellcheck="false"
-                  minlength="6"
+                  minlength="15"
                   maxlength="256"
                   required
                   aria-describedby="setup-strength-text setup-password-hint"
@@ -62,7 +61,7 @@
               </div>
               <div class="field-meta">
                 <span id="setup-password-hint" class="hint"
-                  >至少 6 位字符，建议包含字母、数字与符号</span
+                  >至少 15 个字符，可以用一句容易记住的长口令</span
                 >
                 <span id="setup-strength-text" class="strength-label">强度：极弱</span>
               </div>
@@ -81,7 +80,7 @@
                   autocorrect="off"
                   autocapitalize="none"
                   spellcheck="false"
-                  minlength="6"
+                  minlength="15"
                   maxlength="256"
                   required
                 />
@@ -97,13 +96,6 @@
               </div>
             </div>
 
-            <div id="setup-windows-option" class="checkbox-row">
-              <input id="setup-enable-windows" name="enableWindowsAuth" type="checkbox" />
-              <label for="setup-enable-windows">
-                启用 Windows 认证直接解锁（Windows Hello / 系统账户验证）
-              </label>
-            </div>
-            <p id="setup-windows-note" class="hint" hidden></p>
             <p id="setup-error" class="form-error" role="alert" hidden></p>
 
             <button id="setup-submit" type="submit" class="primary-btn full-width">
@@ -120,22 +112,9 @@
             <img src="logo.svg" alt="" class="gate-logo" width="42" height="42" />
             <div>
               <p class="eyebrow">CAI.Tools · 密码箱已锁定</p>
-              <h1 id="lock-title">验证身份以解锁</h1>
+              <h1 id="lock-title">输入主密码解锁</h1>
             </div>
           </div>
-          <p id="lock-subtitle" class="gate-desc">
-            输入主密码，或使用本机 Windows 身份认证快速解锁。
-          </p>
-
-          <div id="windows-unlock-box" class="windows-unlock-box" hidden>
-            <button id="unlock-windows-btn" type="button" class="windows-btn full-width">
-              <span class="windows-badge" aria-hidden="true">⊞</span>
-              <span id="unlock-windows-label">使用 Windows 认证解锁</span>
-            </button>
-            <p id="windows-unlock-hint" class="hint"></p>
-            <div class="divider"><span>或使用主密码解锁</span></div>
-          </div>
-
           <form id="unlock-form" class="gate-form" novalidate>
             <div class="field-group">
               <label for="unlock-password">主密码</label>
@@ -210,10 +189,17 @@
             <button id="new-item-btn" type="button" class="primary-btn">+ 新建</button>
             <button id="paste-fill-btn" type="button" class="subtle-btn">粘贴识别</button>
             <button id="import-btn" type="button" class="subtle-btn">批量导入</button>
+            <button id="file-encryption-btn" type="button" class="subtle-btn">文件加密</button>
             <button id="open-settings-btn" type="button" class="subtle-btn">设置</button>
             <button id="lock-now-btn" type="button" class="subtle-btn">锁定</button>
           </div>
         </header>
+        <div id="master-password-reminder" class="master-password-reminder" hidden>
+          <p id="master-password-reminder-message" role="status"></p>
+          <button id="master-password-update-btn" type="button" class="subtle-btn compact">
+            更新主密码
+          </button>
+        </div>
         <p id="paste-fill-feedback" class="form-error paste-fill-feedback" role="status" hidden></p>
 
         <div class="filter-toolbar">
@@ -312,6 +298,15 @@
                     收藏
                   </button>
                   <button id="detail-edit-btn" type="button" class="subtle-btn">编辑</button>
+                  <button
+                    id="detail-pin-btn"
+                    type="button"
+                    class="subtle-btn"
+                    aria-pressed="false"
+                    hidden
+                  >
+                    置顶
+                  </button>
                   <button id="detail-delete-btn" type="button" class="danger-outline-btn">
                     删除
                   </button>
@@ -480,7 +475,6 @@
           <div class="footer-status">
             <span class="security-dot" aria-hidden="true"></span>
             <span>AES-256-GCM 本机加密</span>
-            <span id="footer-windows-status" class="footer-chip"></span>
           </div>
           <div class="footer-right">
             <span id="toast-status" class="toast-status" role="status" aria-live="polite"></span>
@@ -521,6 +515,33 @@
           </button>
         </footer>
       </div>
+    </dialog>
+
+    <dialog id="paste-update-dialog" aria-labelledby="paste-update-title">
+      <form id="paste-update-form" class="modal-form">
+        <header class="modal-header">
+          <h1 id="paste-update-title">更新已有条目的密码</h1>
+          <button
+            type="button"
+            class="close-btn"
+            data-close-dialog="paste-update-dialog"
+            aria-label="关闭窗口"
+          >
+            ×
+          </button>
+        </header>
+        <div class="modal-body">
+          <p class="hint">确认目标条目的环境。保存时只更新密码。</p>
+          <ul id="paste-update-targets" class="import-candidate-list"></ul>
+          <p id="paste-update-error" class="form-error" role="alert" hidden></p>
+        </div>
+        <footer class="modal-footer">
+          <button type="button" class="subtle-btn" id="paste-update-create-btn">新建条目</button>
+          <button id="paste-update-confirm-btn" type="submit" class="primary-btn" disabled>
+            更新密码
+          </button>
+        </footer>
+      </form>
     </dialog>
 
     <!-- 批量导入与配置文件识别对话框 -->
@@ -638,16 +659,18 @@
           <div class="form-row-2">
             <div class="field-group">
               <label for="item-title"
-                >名称 <span class="required-mark" aria-hidden="true">*</span></label
+                >名称
+                <span id="item-title-required" class="required-mark" aria-hidden="true" hidden
+                  >*</span
+                ></label
               >
               <input
                 id="item-title"
                 name="title"
                 type="text"
                 maxlength="120"
-                required
                 autofocus
-                placeholder="例如：生产订单库 MySQL、测试 Redis"
+                placeholder="留空时可自动起名"
               />
             </div>
             <div class="field-group">
@@ -657,10 +680,19 @@
                 <option value="middleware">中间件</option>
                 <option value="login">网站登录</option>
                 <option value="api-key">密钥 / Token</option>
-                <option value="card">银行卡</option>
-                <option value="note">安全笔记</option>
-                <option value="other">其他</option>
+                <option id="item-more-category-option" value="more">更多分类</option>
+                <optgroup id="item-edit-categories" label="其他分类" hidden disabled>
+                  <option value="card">银行卡</option>
+                  <option value="note">安全笔记</option>
+                  <option value="other">其他</option>
+                </optgroup>
               </select>
+              <div id="item-more-category-field" class="field-group" hidden>
+                <label for="item-more-category">具体分类</label>
+                <select id="item-more-category">
+                  <option value="">请选择</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -777,6 +809,12 @@
             <div class="checkbox-row">
               <input id="item-tls" name="tls" type="checkbox" />
               <label for="item-tls">启用 TLS / SSL 加密传输</label>
+            </div>
+            <div id="item-connection-test" class="connection-test" hidden>
+              <button id="item-test-connection-btn" type="button" class="subtle-btn">
+                测试连接
+              </button>
+              <span id="item-connection-status" class="hint" role="status"></span>
             </div>
           </fieldset>
 
@@ -938,19 +976,6 @@
           <form id="settings-form" class="settings-block" novalidate>
             <h2>解锁与安全策略</h2>
             <div class="checkbox-row">
-              <input id="setting-windows-enabled" type="checkbox" autofocus />
-              <label for="setting-windows-enabled">允许使用 Windows 认证直接解锁</label>
-            </div>
-            <p id="setting-windows-reason" class="hint"></p>
-
-            <div class="checkbox-row">
-              <input id="setting-windows-autoprompt" type="checkbox" />
-              <label for="setting-windows-autoprompt"
-                >打开已锁定的密码箱时自动唤起 Windows 认证</label
-              >
-            </div>
-
-            <div class="checkbox-row">
               <input id="setting-lock-on-hide" type="checkbox" />
               <label for="setting-lock-on-hide">离开或隐藏密码箱视图时立即锁定</label>
             </div>
@@ -1007,9 +1032,10 @@
                   autocorrect="off"
                   autocapitalize="none"
                   spellcheck="false"
-                  minlength="6"
+                  minlength="15"
                   maxlength="256"
                   required
+                  aria-describedby="cp-password-hint"
                 />
               </div>
               <div class="field-group">
@@ -1021,12 +1047,13 @@
                   autocorrect="off"
                   autocapitalize="none"
                   spellcheck="false"
-                  minlength="6"
+                  minlength="15"
                   maxlength="256"
                   required
                 />
               </div>
             </div>
+            <p id="cp-password-hint" class="hint">至少 15 个字符，可以用一句容易记住的长口令</p>
             <p id="cp-error" class="form-error" role="alert" hidden></p>
             <p id="cp-success" class="form-success" role="status" hidden></p>
             <div class="inline-right">
@@ -1092,6 +1119,63 @@
             取消
           </button>
           <button id="confirm-ok-btn" type="submit" class="danger-btn">确认</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="file-encryption-dialog" aria-labelledby="file-encryption-title">
+      <form id="file-encryption-form" class="modal-form" method="dialog">
+        <header class="modal-header">
+          <h1 id="file-encryption-title">文件加密与解密</h1>
+        </header>
+        <div class="modal-body">
+          <p class="hint">在本机加密或解密，结果另存为新文件。</p>
+          <div class="field-group">
+            <label for="file-encryption-mode">操作</label>
+            <select id="file-encryption-mode" autofocus>
+              <option value="encrypt">加密文件</option>
+              <option value="decrypt">解密文件</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <span class="field-label">源文件</span>
+            <div class="file-encryption-source">
+              <button id="file-encryption-choose" type="button" class="subtle-btn">选择文件</button>
+              <span id="file-encryption-name" class="hint" aria-live="polite">尚未选择文件</span>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="file-encryption-password">文件密码</label>
+            <input
+              id="file-encryption-password"
+              type="password"
+              autocomplete="new-password"
+              maxlength="1024"
+              aria-describedby="file-encryption-password-hint"
+              required
+            />
+            <span id="file-encryption-password-hint" class="hint"
+              >文件密码单独设置，换设备后也可以用它解密。</span
+            >
+          </div>
+          <div id="file-encryption-confirm-field" class="field-group">
+            <label for="file-encryption-confirm">确认文件密码</label>
+            <input
+              id="file-encryption-confirm"
+              type="password"
+              autocomplete="new-password"
+              maxlength="1024"
+              required
+            />
+          </div>
+          <p id="file-encryption-message" class="hint file-encryption-message" role="status"></p>
+        </div>
+        <footer class="modal-footer">
+          <button type="button" class="subtle-btn" data-close-dialog="file-encryption-dialog">
+            关闭
+          </button>
+          <button id="file-encryption-submit" type="submit" class="primary-btn" disabled>
+            加密并保存
+          </button>
         </footer>
       </form>
     </dialog>
