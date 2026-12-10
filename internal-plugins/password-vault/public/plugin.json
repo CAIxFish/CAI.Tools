@@ -2,7 +2,7 @@
   "name": "password-vault",
   "title": "密码箱",
   "version": "1.0.0",
-  "description": "本地加密密码箱，支持主密码与 Windows 认证直接解锁",
+  "description": "使用主密码解锁的本地加密密码箱",
   "author": "CAI",
   "main": "index.html",
   "preload": "preload.js",

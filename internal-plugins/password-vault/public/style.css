@@ -229,27 +229,6 @@ button.compact {
   background: var(--surface);
 }
 
-.windows-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 38px;
-  background: var(--selected);
-  border-color: var(--selected-border);
-  color: var(--text);
-  font-weight: 600;
-}
-
-.windows-btn:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-
-.windows-badge {
-  font-size: 15px;
-  color: var(--accent);
-}
-
 .danger-btn {
   background: var(--danger);
   border-color: var(--danger);
@@ -413,29 +392,6 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.windows-unlock-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 11.5px;
-}
-
-.divider::before,
-.divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border);
 }
 
 .gate-footer-actions {
@@ -636,6 +592,23 @@ kbd {
   margin: 8px 14px 0;
 }
 
+.master-password-reminder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 14px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.master-password-reminder p {
+  margin: 0;
+}
+
 @media (max-width: 660px) {
   .vault-header {
     flex-wrap: wrap;
@@ -746,6 +719,7 @@ kbd {
 
 .vault-row {
   width: 100%;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -837,7 +811,40 @@ kbd {
 .vault-row-action {
   color: var(--accent);
   font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connection-test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.connection-test [data-result='success'] {
+  color: var(--good);
+}
+
+.connection-test [data-result='error'] {
+  color: var(--danger);
+}
+
+.file-encryption-source {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.file-encryption-source .hint,
+.file-encryption-message {
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.file-encryption-message:empty {
+  display: none;
 }
 
 .env-pill {
@@ -1265,13 +1272,6 @@ kbd {
   height: 7px;
   border-radius: 50%;
   background: var(--good);
-}
-
-.footer-chip {
-  padding: 1px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
 }
 
 .toast-status {

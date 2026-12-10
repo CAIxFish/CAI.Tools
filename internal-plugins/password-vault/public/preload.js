@@ -2,7 +2,7 @@ const { ipcRenderer } = require('electron')
 
 window.passwordVault = Object.freeze({
   /**
-   * 调用宿主的密码箱安全操作。所有加解密与 Windows 认证均在主进程完成。
+   * 调用宿主的密码箱安全操作。加解密与主密码验证均在主进程完成。
    * @param {string} operation 操作名称。
    * @param {object} payload 操作参数。
    * @returns {Promise<object>} 操作结果。

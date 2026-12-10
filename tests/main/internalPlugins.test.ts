@@ -37,29 +37,30 @@ describe('internal plugin privilege split', () => {
     expect(canPluginUseInternalApi('password-vault')).toBe(false)
   })
 
-  it.each(['companion', 'windows-context-menu'])('升级时清理内置 %s，保留同名用户插件', (name) => {
-    const userPlugin = { name, path: `/home/user/.cai-tools/plugins/${name}` }
-    db.dbGet.mockReturnValueOnce([
-      {
-        name,
-        path: `C:\\CAI\\resources\\app.asar.unpacked\\internal-plugins\\${name}`
-      },
-      { name, path: `/repo/internal-plugins/${name}/public` },
-      userPlugin
-    ])
+  it.each(['companion', 'windows-context-menu', 'key-vault'])(
+    '升级时清理内置 %s，保留同名用户插件',
+    (name) => {
+      const userPlugin = { name, path: `/home/user/.cai-tools/plugins/${name}` }
+      db.dbGet.mockReturnValueOnce([
+        {
+          name,
+          path: `C:\\CAI\\resources\\app.asar.unpacked\\internal-plugins\\${name}`
+        },
+        { name, path: `/repo/internal-plugins/${name}/public` },
+        userPlugin
+      ])
 
-    loadInternalPlugins()
+      loadInternalPlugins()
 
-    const [key, plugins] = db.dbPut.mock.lastCall!
-    expect(key).toBe('plugins')
-    expect(plugins.filter((plugin: { name: string }) => plugin.name === name)).toEqual([userPlugin])
-    expect(canPluginUseInternalApi(name)).toBe(false)
-  })
-
-  it('随包内置离线密钥保险箱并使用专用接口且不授予内部管理 API 权限', () => {
-    expect(isBundledInternalPlugin('key-vault')).toBe(true)
-    expect(canPluginUseInternalApi('key-vault')).toBe(false)
-  })
+      const [key, plugins] = db.dbPut.mock.lastCall!
+      expect(key).toBe('plugins')
+      expect(plugins.filter((plugin: { name: string }) => plugin.name === name)).toEqual([
+        userPlugin
+      ])
+      expect(isBundledInternalPlugin(name)).toBe(false)
+      expect(canPluginUseInternalApi(name)).toBe(false)
+    }
+  )
 
   it('应归一化用户自定义内部 API 授权插件名称', () => {
     expect(

@@ -1,6 +1,13 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { open } from 'lmdb'
+import {
+  createKeyCheck,
+  generateVaultKey,
+  wrapVaultKeyWithPassword
+} from '../../src/main/core/passwordVault/crypto'
+import { HOST_STORAGE_KEYS, toHostDocId } from '../../src/shared/storageKeys'
 
 const projectRoot = path.resolve(__dirname, '../..')
 const pluginEntry = '/password-vault/public/index.html'
@@ -147,7 +154,196 @@ async function captureVaultView(app: ElectronApplication, filePath: string): Pro
   await fs.writeFile(filePath, Buffer.from(base64, 'base64'))
 }
 
-test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授权调用', async () => {
+test('文件加密与解密使用独立文件密码，并保留原文件' /**
+ * 通过密码箱的真实页面和主进程执行一次完整文件往返。
+ * @returns 文件校验和测试环境清理后的 Promise。
+ */, async () => {
+  const info = test.info()
+  const root = info.outputPath('isolated-file-encryption')
+  const legacy = path.join(root, 'legacy')
+  await fs.mkdir(legacy, { recursive: true })
+  const source = path.join(root, '测试文件.bin')
+  const encrypted = path.join(root, '加密副本.cai-enc')
+  const restored = path.join(root, '解密结果.bin')
+  const payload = Buffer.from([0, 1, 73, 255, 28, 2])
+  await fs.writeFile(source, payload)
+
+  const app = await electron.launch({
+    args: [projectRoot],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      ZTOOLS_DATA_ROOT: path.join(root, 'data'),
+      ZTOOLS_LEGACY_USER_DATA_PATH: legacy,
+      ZTOOLS_E2E: '1',
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+    }
+  })
+  try {
+    // 由测试替代系统对话框，其余读盘、加解密、校验和保存均走实际应用。
+    await app.evaluate(
+      /**
+       * 为原生文件打开与保存提供测试路径。
+       * @param electronApi Electron 主进程 API。
+       * @param paths 隔离的输入和输出文件。
+       * @returns 无返回值。
+       */
+      ({ dialog }, paths) => {
+        const sources = [paths.source, paths.encrypted]
+        const targets = [paths.encrypted, paths.restored, paths.restored]
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [sources.shift()!] })
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath: targets.shift()! })
+      },
+      { source, encrypted, restored }
+    )
+    const host = await app.firstWindow()
+    const search = host.locator('.search-input')
+    await expect(search).toBeVisible()
+    await search.fill('密码箱')
+    await host.locator('.app-item, .list-item').filter({ hasText: '密码箱' }).first().click()
+    await fillVaultInput(app, '#setup-password', 'VaultFixtureMaster1!')
+    await fillVaultInput(app, '#setup-confirm', 'VaultFixtureMaster1!')
+    await clickVault(app, '#setup-submit')
+    await clickVault(app, '#file-encryption-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-dialog").open'))
+      .toBe(true)
+    await clickVault(app, '#file-encryption-choose')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-name").textContent'))
+      .toBe('测试文件.bin')
+    await captureVaultView(app, info.outputPath('password-vault-file-encryption.png'))
+
+    const password = '独立的文件密码 Fixture 2026'
+    await fillVaultInput(app, '#file-encryption-password', password)
+    await fillVaultInput(app, '#file-encryption-confirm', password)
+    await clickVault(app, '#file-encryption-submit')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-message").textContent'))
+      .toContain('已保存加密副本')
+    expect(await fs.readFile(source)).toEqual(payload)
+    expect(await fs.readFile(encrypted)).not.toEqual(payload)
+    expect(await inVault(app, 'document.querySelector("#file-encryption-password").value')).toBe('')
+
+    await fillVaultInput(app, '#file-encryption-mode', 'decrypt')
+    await clickVault(app, '#file-encryption-choose')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-name").textContent'))
+      .toBe('加密副本.cai-enc')
+    await fillVaultInput(app, '#file-encryption-password', 'wrong-fixture-password')
+    await clickVault(app, '#file-encryption-submit')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-message").textContent'))
+      .toContain('文件密码不正确')
+    await expect(fs.stat(restored)).rejects.toMatchObject({ code: 'ENOENT' })
+
+    await fillVaultInput(app, '#file-encryption-password', password)
+    await clickVault(app, '#file-encryption-submit')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-message").textContent'))
+      .toContain('已保存解密文件')
+    expect(await fs.readFile(restored)).toEqual(payload)
+  } finally {
+    await closeVaultTestApp(app)
+  }
+})
+
+test('旧主密码可以解锁，更新达标后移除提醒', /**
+ * 验证旧密码箱通过真实页面和设备库完成改密。
+ * @returns 迁移场景验证和测试实例清理后的 Promise。
+ */ async () => {
+  const root = test.info().outputPath('isolated-legacy-master-password')
+  const device = path.join(root, 'lmdb', 'device')
+  const legacy = path.join(root, 'legacy')
+  const oldPassword = 'OldPass#1'
+  const newPassword = 'vault fixture new phrase'
+  await Promise.all([fs.mkdir(device, { recursive: true }), fs.mkdir(legacy, { recursive: true })])
+
+  // 旧版配置没有密码规则状态，使用真实密钥槽重现升级前的数据。
+  const vaultKey = generateVaultKey()
+  const db = open({ path: device, maxDbs: 6, encoding: 'binary' })
+  try {
+    const data = {
+      version: 1,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      keyCheck: createKeyCheck(vaultKey),
+      passwordSlot: await wrapVaultKeyWithPassword(vaultKey, oldPassword),
+      windowsUnlockEnabled: true,
+      windowsSlot: 'legacy-fixture-windows-key',
+      settings: {
+        autoLockMinutes: 5,
+        lockOnHide: true,
+        clipboardClearSeconds: 30,
+        autoPromptWindowsUnlock: true
+      }
+    }
+    const id = toHostDocId(HOST_STORAGE_KEYS.passwordVaultConfig)
+    const rev = '1-e2e'
+    const main = db.openDB({ name: 'main', encoding: 'string' })
+    const meta = db.openDB({ name: 'meta', encoding: 'string' })
+    await main.put(id, JSON.stringify({ _id: id, _rev: rev, data }))
+    await meta.put(id, rev)
+  } finally {
+    vaultKey.fill(0)
+    await db.close()
+  }
+
+  const app = await electron.launch({
+    args: [projectRoot],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      ZTOOLS_DATA_ROOT: root,
+      ZTOOLS_LEGACY_USER_DATA_PATH: legacy,
+      ZTOOLS_E2E: '1',
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+    }
+  })
+  try {
+    const host = await app.firstWindow()
+    await host.locator('.search-input').fill('密码箱')
+    await host.locator('.app-item, .list-item').filter({ hasText: '密码箱' }).first().click()
+    await fillVaultInput(app, '#unlock-password', oldPassword)
+    await clickVault(app, '#unlock-submit')
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('当前主密码不足 15')
+
+    await clickVault(app, '#master-password-update-btn')
+    await expect.poll(() => inVault(app, 'document.activeElement?.id')).toBe('cp-current')
+    await fillVaultInput(app, '#cp-current', oldPassword)
+    await fillVaultInput(app, '#cp-new', newPassword)
+    await fillVaultInput(app, '#cp-confirm', newPassword)
+    await clickVault(app, '#change-password-form button[type="submit"]')
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('主密码已更新')
+    await clickVault(app, '#settings-dialog [data-close-dialog="settings-dialog"]')
+    await clickVault(app, '#lock-now-btn')
+    await fillVaultInput(app, '#unlock-password', newPassword)
+    await clickVault(app, '#unlock-submit')
+    await expect
+      .poll(() => inVault(app, 'document.body.innerText'))
+      .toContain('AES-256-GCM 本机加密')
+    expect(await inVault(app, 'document.querySelector("#master-password-reminder").hidden')).toBe(
+      true
+    )
+  } finally {
+    await closeVaultTestApp(app)
+  }
+
+  // 退出后从设备库复核清理结果，确认迁移已写入磁盘。
+  const persisted = open({ path: device, maxDbs: 6, encoding: 'binary', readOnly: true })
+  try {
+    const main = persisted.openDB({ name: 'main', encoding: 'string' })
+    const id = toHostDocId(HOST_STORAGE_KEYS.passwordVaultConfig)
+    const config = JSON.parse(main.get(id)!).data
+    expect(config).not.toHaveProperty('windowsSlot')
+    expect(config).not.toHaveProperty('windowsUnlockEnabled')
+    expect(config.settings).not.toHaveProperty('autoPromptWindowsUnlock')
+  } finally {
+    await persisted.close()
+  }
+})
+
+test('密码箱使用主密码解锁，并隔离未授权调用', async () => {
   const info = test.info()
   const root = info.outputPath('isolated-data')
   await Promise.all([
@@ -163,8 +359,7 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
       ZTOOLS_DATA_ROOT: root,
       ZTOOLS_LEGACY_USER_DATA_PATH: path.join(root, 'legacy'),
       ZTOOLS_E2E: '1',
-      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177',
-      ZTOOLS_PASSWORD_VAULT_TEST_WINDOWS_AUTH: 'available-verify'
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
     }
   })
 
@@ -200,13 +395,19 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
 
     // 等待首次初始化界面稳定渲染。
     await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('创建你的密码箱')
+    expect(await inVault(app, 'document.querySelector("#setup-enable-windows") === null')).toBe(
+      true
+    )
+
+    await fillVaultInput(app, '#setup-password', 'TooShort#1')
+    await fillVaultInput(app, '#setup-confirm', 'TooShort#1')
+    await clickVault(app, '#setup-submit')
     await expect
-      .poll(() => inVault(app, 'document.querySelector("#setup-enable-windows")?.checked'))
-      .toBe(false)
+      .poll(() => inVault(app, 'document.querySelector("#setup-error")?.textContent'))
+      .toContain('主密码至少需要 15 个字符')
 
     await fillVaultInput(app, '#setup-password', 'MasterPass#2026')
     await fillVaultInput(app, '#setup-confirm', 'MasterPass#2026')
-    await clickVault(app, '#setup-enable-windows')
     await clickVault(app, '#setup-submit')
 
     // 进入已解锁工作台并新建一条密码记录。
@@ -255,10 +456,8 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
 
     // 锁定密码箱，先校验错误主密码被拦截，再校验正确主密码解锁。
     await clickVault(app, '#lock-now-btn')
-    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
-    await expect
-      .poll(() => inVault(app, 'document.body.innerText'))
-      .toContain('使用 Windows Hello 解锁')
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('输入主密码解锁')
+    expect(await inVault(app, 'document.querySelector("#unlock-windows-btn") === null')).toBe(true)
 
     // 截取锁屏门禁视图。
     await captureVaultView(
@@ -275,18 +474,6 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
     await fillVaultInput(app, '#unlock-password', 'MasterPass#2026')
     await clickVault(app, '#unlock-submit')
     await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
-
-    // 再次锁定并直接点击 Windows 认证按钮解锁。
-    await clickVault(app, '#lock-now-btn')
-    await expect
-      .poll(() => inVault(app, 'document.body.innerText'))
-      .toContain('使用 Windows Hello 解锁')
-    await clickVault(app, '#unlock-windows-btn')
-
-    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
-    await expect
-      .poll(() => inVault(app, 'document.body.innerText'))
-      .toContain('vault-tester@example.com')
 
     if (process.platform === 'win32') {
       // Windows 普通切窗保留会话，但隐藏会清掉刚展开的明文。
@@ -312,8 +499,9 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
         powerMonitor.emit('lock-screen')
         powerMonitor.emit('unlock-screen')
       })
-      await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
-      await clickVault(app, '#unlock-windows-btn')
+      await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('输入主密码解锁')
+      await fillVaultInput(app, '#unlock-password', 'MasterPass#2026')
+      await clickVault(app, '#unlock-submit')
       await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
 
       // 确认用户仍可选择离开即锁定，供下方分离窗口的场景继续验证。
@@ -330,9 +518,10 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
 
     // 选择离开即锁定后，重新打开主窗口需要重新认证。
     await mainWindow.evaluate((win) => win.hide())
-    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('输入主密码解锁')
     await mainWindow.evaluate((win) => win.show())
-    await clickVault(app, '#unlock-windows-btn')
+    await fillVaultInput(app, '#unlock-password', 'MasterPass#2026')
+    await clickVault(app, '#unlock-submit')
     await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
 
     // 关闭独立窗口后重新进入，验证宿主清理了全局明文会话。
@@ -355,7 +544,8 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
       )
       .toBe(true)
     if (await inVault(app, '!document.querySelector("#lock-screen").hidden')) {
-      await clickVault(app, '#unlock-windows-btn')
+      await fillVaultInput(app, '#unlock-password', 'MasterPass#2026')
+      await clickVault(app, '#unlock-submit')
     }
     await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('GitHub 测试账号')
     const detachedViewId = await app.evaluate(
@@ -438,7 +628,7 @@ test('密码箱支持主密码与 Windows 认证直接解锁，并隔离未授�
           ),
         { message: '重新启动后，主窗口中的新密码箱视图必须显示锁屏', timeout: 15_000 }
       )
-      .toContain('验证身份以解锁')
+      .toContain('输入主密码解锁')
   } finally {
     await closeVaultTestApp(app)
   }
@@ -530,6 +720,96 @@ test('新建密码条目可自动起名，并从更多分类保存', async () =>
     await expect
       .poll(() => inVault(app, 'document.querySelector("#detail-title").textContent'))
       .toBe('重命名后的笔记')
+
+    // 密钥切换分类时保留已有备注，并从当前表单结构化连接串。
+    await clickVault(app, '#new-item-btn')
+    await fillVaultInput(app, '#item-title', '待迁移连接')
+    await fillVaultInput(app, '#item-category', 'api-key')
+    await fillVaultInput(
+      app,
+      '#item-password',
+      'Server=fixture.example,1433;Database=Orders;User Id=reader;Password=sample-only;'
+    )
+    await clickVault(app, '#item-submit-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-title").textContent'))
+      .toBe('待迁移连接')
+    await clickVault(app, '#detail-edit-btn')
+    await fillVaultInput(app, '#item-category', 'database')
+    await expect
+      .poll(() =>
+        inVault(
+          app,
+          "['#item-engine','#item-host','#item-port','#item-database','#item-username'].map(id => document.querySelector(id).value)"
+        )
+      )
+      .toEqual(['sqlserver', 'fixture.example', '1433', 'Orders', 'reader'])
+
+    // 校验编辑器实际走宿主测试 IPC，输入错误无需尝试网络连接。
+    await fillVaultInput(app, '#item-host', 'invalid host')
+    await clickVault(app, '#item-test-connection-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#item-connection-status").textContent'))
+      .toContain('请检查主机')
+    await fillVaultInput(app, '#item-host', 'fixture.example')
+
+    // 用隔离的剪贴板替身验证 Ctrl+X 的剪切处理与写入失败边界。
+    await fillVaultInput(app, '#item-notes', 'keep cut')
+    await inVault(
+      app,
+      `(() => {
+      const vault = window.passwordVault
+      window.vaultCutSuccess = false
+      window.passwordVault = {
+        ...vault,
+        invoke(operation, input) {
+          if (operation !== 'copySelection') return vault.invoke(operation, input)
+          window.vaultCutText = input.text
+          return Promise.resolve({ success: window.vaultCutSuccess, copied: window.vaultCutSuccess })
+        }
+      }
+      const field = document.querySelector('#item-notes')
+      field.focus()
+      field.setSelectionRange(5, 8)
+      field.dispatchEvent(new ClipboardEvent('cut', { bubbles: true, cancelable: true }))
+    })()`
+    )
+    await expect.poll(() => inVault(app, 'window.vaultCutText')).toBe('cut')
+    expect(await inVault(app, 'document.querySelector("#item-notes").value')).toBe('keep cut')
+    await inVault(
+      app,
+      `window.vaultCutSuccess = true;
+      document.querySelector('#item-notes').dispatchEvent(new ClipboardEvent('cut', { bubbles: true, cancelable: true }))`
+    )
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#item-notes").value'))
+      .toBe('keep ')
+
+    // 保存后验证置顶排序，以及列表空间紧张时三行仍在选择边框内。
+    await clickVault(app, '#item-submit-btn')
+    await clickVault(app, '#detail-pin-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector(".vault-row").textContent'))
+      .toContain('待迁移连接')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-pin-btn").textContent'))
+      .toBe('取消置顶')
+    await expect
+      .poll(() =>
+        inVault(
+          app,
+          `(() => {
+      const row = document.querySelector('.vault-row[aria-selected="true"]')
+      const hint = row?.querySelector('.vault-row-action:not([hidden])')
+      if (!hint) return false
+      document.querySelector('#item-list').style.maxHeight = '80px'
+      return hint.getBoundingClientRect().bottom <= row.getBoundingClientRect().bottom
+    })()`
+        )
+      )
+      .toBe(true)
+    await inVault(app, 'document.querySelector("#item-list").style.maxHeight = ""')
+    await captureVaultView(app, test.info().outputPath('password-vault-database-workflow.png'))
   } finally {
     await closeVaultTestApp(app)
   }
@@ -852,7 +1132,7 @@ test('粘贴并填充可选择连接、核对明文并只保存确认后的条�
     expect(await inVault(app, 'window.passwordVault.invoke("lock")')).toMatchObject({
       success: true
     })
-    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('验证身份以解锁')
+    await expect.poll(() => inVault(app, 'document.body.innerText')).toContain('输入主密码解锁')
     expect(await inVault(app, 'document.querySelector("#paste-fill-dialog").open')).toBe(false)
     await fillVaultInput(app, '#unlock-password', 'PasteFixtureMaster1!')
     await clickVault(app, '#unlock-submit')

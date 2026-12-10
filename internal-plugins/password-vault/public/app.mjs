@@ -1,3 +1,5 @@
+import { setupFileEncryption } from './fileEncryption.mjs'
+
 const CATEGORY_LABELS = {
   database: '数据库',
   middleware: '中间件',
@@ -212,9 +214,6 @@ const AUDIT_ACTION_LABELS = {
 
 const REVEAL_TIMEOUT_MS = 30_000
 const MAX_IMPORT_FILE_BYTES = 64 * 1024
-const WINDOWS_UNLOCK_NOTICE =
-  'Windows 快捷解锁会保存与当前账户绑定的备用密钥。同一 Windows 账户下运行的程序也可能解封这把密钥。'
-
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
   month: '2-digit',
@@ -242,16 +241,9 @@ const setupPassword = $('#setup-password')
 const setupConfirm = $('#setup-confirm')
 const setupStrengthBar = $('#setup-strength-bar')
 const setupStrengthText = $('#setup-strength-text')
-const setupWindowsOption = $('#setup-windows-option')
-const setupEnableWindows = $('#setup-enable-windows')
-const setupWindowsNote = $('#setup-windows-note')
 const setupError = $('#setup-error')
 const setupSubmit = $('#setup-submit')
 
-const windowsUnlockBox = $('#windows-unlock-box')
-const unlockWindowsBtn = $('#unlock-windows-btn')
-const unlockWindowsLabel = $('#unlock-windows-label')
-const windowsUnlockHint = $('#windows-unlock-hint')
 const unlockForm = $('#unlock-form')
 const unlockPassword = $('#unlock-password')
 const unlockError = $('#unlock-error')
@@ -268,6 +260,9 @@ const importBtn = $('#import-btn')
 const emptyNewBtn = $('#empty-new-btn')
 const emptyImportBtn = $('#empty-import-btn')
 const pasteFillFeedback = $('#paste-fill-feedback')
+const masterPasswordReminder = $('#master-password-reminder')
+const masterPasswordReminderMessage = $('#master-password-reminder-message')
+const masterPasswordUpdateBtn = $('#master-password-update-btn')
 const openSettingsBtn = $('#open-settings-btn')
 const lockNowBtn = $('#lock-now-btn')
 const itemList = $('#item-list')
@@ -281,6 +276,7 @@ const detailEnvPill = $('#detail-env-pill')
 const detailTlsPill = $('#detail-tls-pill')
 const detailTitle = $('#detail-title')
 const detailFavoriteBtn = $('#detail-favorite-btn')
+const detailPinBtn = $('#detail-pin-btn')
 const detailEditBtn = $('#detail-edit-btn')
 const detailDeleteBtn = $('#detail-delete-btn')
 const detailEndpointStrip = $('#detail-endpoint-strip')
@@ -311,7 +307,6 @@ const detailTags = $('#detail-tags')
 const detailNotesRow = $('#detail-notes-row')
 const detailNotes = $('#detail-notes')
 const detailTimestamps = $('#detail-timestamps')
-const footerWindowsStatus = $('#footer-windows-status')
 const toastStatus = $('#toast-status')
 
 const pasteFillDialog = $('#paste-fill-dialog')
@@ -351,6 +346,9 @@ const itemEditCategories = $('#item-edit-categories')
 const itemMoreCategoryField = $('#item-more-category-field')
 const itemMoreCategory = $('#item-more-category')
 const itemConnectionFieldset = $('#item-connection-fieldset')
+const itemConnectionTest = $('#item-connection-test')
+const itemTestConnectionBtn = $('#item-test-connection-btn')
+const itemConnectionStatus = $('#item-connection-status')
 const itemEngine = $('#item-engine')
 const itemEnv = $('#item-env')
 const itemHost = $('#item-host')
@@ -385,9 +383,6 @@ const genApplyBtn = $('#gen-apply-btn')
 
 const settingsDialog = $('#settings-dialog')
 const settingsForm = $('#settings-form')
-const settingWindowsEnabled = $('#setting-windows-enabled')
-const settingWindowsReason = $('#setting-windows-reason')
-const settingWindowsAutoprompt = $('#setting-windows-autoprompt')
 const settingLockOnHide = $('#setting-lock-on-hide')
 const settingAutolock = $('#setting-autolock')
 const settingClipboardClear = $('#setting-clipboard-clear')
@@ -430,7 +425,6 @@ let searchTimer = null
 let listRequest = 0
 let loadedListViewRevision = -1
 let quickCopyInFlight = false
-let windowsUnlockInFlight = false
 let statusRequest = 0
 let viewRevision = 0
 let viewNeedsRefresh = false
@@ -441,6 +435,12 @@ let importRevision = 0
 let importRequestId = null
 let importTitle = null
 let urlAutoSynced = true
+let previousItemCategory = ''
+let categoryChangeRevision = 0
+let databaseConversionPending = false
+let connectionTestRevision = 0
+let connectionTestPending = false
+const TESTABLE_ENGINES = new Set(['redis', 'mysql', 'sqlserver'])
 
 /**
  * 调用主进程密码箱安全通道。
@@ -574,6 +574,7 @@ function syncEngineHints(updatePortIfDefault = false, previousEngine = '') {
   itemDatabaseLabel.textContent = meta.dbLabel
   itemDatabase.placeholder = meta.dbPlaceholder
   itemPort.placeholder = meta.port || '可选'
+  itemConnectionTest.hidden = !TESTABLE_ENGINES.has(itemEngine.value)
   if (updatePortIfDefault && previousEngine) {
     const prevMeta = getEngineMeta(previousEngine)
     if (itemPort.value && itemPort.value === prevMeta.port) {
@@ -605,7 +606,126 @@ function setItemCategory(category) {
   itemMoreCategory.value = isEditing ? '' : category
   if (itemMoreCategory.selectedIndex === -1) itemMoreCategory.value = ''
   itemCategory.value = itemMoreCategory.value ? itemMoreCategoryOption.value : category
+  previousItemCategory = category
   syncItemCategoryFields()
+}
+
+/**
+ * 切换到数据库时解析当前密钥编辑草稿并回填。
+ * @returns {Promise<void>} 解析和回填完成后的 Promise。
+ */
+async function changeItemCategory() {
+  const previous = previousItemCategory
+  const category = itemCategory.value
+  const revision = ++categoryChangeRevision
+  previousItemCategory = category
+  databaseConversionPending = false
+  resetConnectionTest()
+  syncItemCategoryFields()
+  if (previous !== 'api-key' || category !== 'database') return
+
+  const fields = {
+    secret: itemPassword,
+    url: itemUrl,
+    username: itemUsername,
+    notes: itemNotes,
+    title: itemTitle
+  }
+  const values = Object.fromEntries(
+    Object.entries(fields).map(([key, input]) => [key, input.value])
+  )
+  databaseConversionPending = true
+  setFormError(itemImportNotice, '')
+  try {
+    const res = await invokeVault('convertDatabaseDraft', values)
+    if (revision !== categoryChangeRevision || !itemDialog.open) return
+    if (!res.success) {
+      setFormError(itemImportNotice, res.reason || '无法解析原密钥，请核对后手动填写。')
+      return
+    }
+    // 用户继续输入时保留手动编辑的内容。
+    if (Object.entries(fields).some(([key, input]) => input.value !== values[key])) return
+    const { connection, url, username, password, notes, movedToNotes } = res.draft
+    itemEngine.value = connection?.engine || 'other'
+    itemHost.value = connection?.host || ''
+    itemPort.value = connection?.port || ''
+    itemDatabase.value = connection?.database || ''
+    itemTls.checked = Boolean(connection?.tls)
+    itemExtraParams.value = ''
+    itemUrl.value = url
+    itemUsername.value = username
+    itemPassword.value = password
+    itemNotes.value = notes
+    urlAutoSynced = Boolean(connection) || !url
+    syncEngineHints()
+    setFormError(itemImportNotice, movedToNotes ? '原密钥已移入备注，请核对连接参数后保存。' : '')
+  } catch {
+    if (revision === categoryChangeRevision)
+      setFormError(itemImportNotice, '无法解析原密钥，请手动核对。')
+  } finally {
+    if (revision === categoryChangeRevision) databaseConversionPending = false
+  }
+}
+
+/**
+ * 在编辑字段变化或表单关闭时作废当前测试与结果。
+ * @returns {void} 无返回值。
+ */
+function resetConnectionTest() {
+  connectionTestRevision++
+  if (connectionTestPending) void invokeVault('cancelConnectionTest').catch(() => {})
+  connectionTestPending = false
+  itemTestConnectionBtn.disabled = false
+  itemConnectionStatus.textContent = ''
+  delete itemConnectionStatus.dataset.result
+}
+
+/**
+ * 使用表单当前字段发起一次数据库登录测试，结果与本次草稿绑定。
+ * @returns {Promise<void>} 测试结束后的 Promise。
+ */
+async function runConnectionTest() {
+  if (
+    !itemDialog.open ||
+    connectionTestPending ||
+    databaseConversionPending ||
+    itemConnectionFieldset.hidden ||
+    !TESTABLE_ENGINES.has(itemEngine.value)
+  )
+    return
+  const revision = ++connectionTestRevision
+  connectionTestPending = true
+  itemTestConnectionBtn.disabled = true
+  delete itemConnectionStatus.dataset.result
+  itemConnectionStatus.textContent = '正在验证登录…'
+  try {
+    const result = await invokeVault('testConnection', {
+      engine: itemEngine.value,
+      host: itemHost.value,
+      port: itemPort.value,
+      database: itemDatabase.value,
+      username: itemUsername.value,
+      password: itemPassword.value,
+      tls: itemTls.checked
+    })
+    if (revision !== connectionTestRevision || !itemDialog.open) return
+    itemConnectionStatus.dataset.result = result.success ? 'success' : 'error'
+    itemConnectionStatus.textContent = result.success
+      ? result.databaseChecked
+        ? '登录成功，指定库可访问。'
+        : '登录成功。'
+      : result.reason || '无法完成连通测试。'
+  } catch {
+    if (revision === connectionTestRevision && itemDialog.open) {
+      itemConnectionStatus.dataset.result = 'error'
+      itemConnectionStatus.textContent = '无法完成连通测试，请重试。'
+    }
+  } finally {
+    if (revision === connectionTestRevision) {
+      connectionTestPending = false
+      itemTestConnectionBtn.disabled = false
+    }
+  }
 }
 
 /**
@@ -649,6 +769,9 @@ function syncDisplayUrlFromConnection() {
  */
 function clearItemDraft() {
   itemDialogRevision++
+  categoryChangeRevision++
+  databaseConversionPending = false
+  resetConnectionTest()
   editingItemId = null
   for (const input of [
     itemTitle,
@@ -780,6 +903,7 @@ function wipeClientSecrets() {
   resetPasteFill()
   resetImportModal()
   clearItemDraft()
+  clearFileEncryption()
   stopTotpTimer()
   stopRevealTimer()
   items = []
@@ -826,10 +950,9 @@ function wipeClientSecrets() {
 /**
  * 根据密码箱当前状态切换到初始化、解锁门禁或工作台视图。
  * @param {object} status 从主进程读取的状态快照。
- * @param {boolean} allowAutoPrompt 是否由明确的插件进入动作触发。
  * @returns {Promise<void>} 视图切换及数据加载完成后的 Promise。
  */
-async function renderByStatus(status, allowAutoPrompt = false) {
+async function renderByStatus(status) {
   statusRequest++
   const previous = currentStatus
   currentStatus = status
@@ -842,7 +965,6 @@ async function renderByStatus(status, allowAutoPrompt = false) {
     setupScreen.hidden = false
     lockScreen.hidden = true
     vaultScreen.hidden = true
-    configureSetupWindowsOption(status.windowsAuth)
     if (previous?.initialized !== false) setupPassword.focus()
     return
   }
@@ -852,85 +974,38 @@ async function renderByStatus(status, allowAutoPrompt = false) {
     setupScreen.hidden = true
     lockScreen.hidden = false
     vaultScreen.hidden = true
-    configureLockScreen(status, allowAutoPrompt)
+    configureLockScreen(status)
     return
   }
 
   setupScreen.hidden = true
   lockScreen.hidden = true
   vaultScreen.hidden = false
-  updateFooterWindowsBadge(status.windowsAuth)
+  renderMasterPasswordReminder(status.masterPasswordReminder)
   await loadItems()
 }
 
 /**
- * 配置初始化页中的 Windows 认证复选框可用性。
- * @param {object} windowsAuth Windows 认证状态。
+ * 在工作台显示与已验证状态一致的主密码升级提醒。
+ * @param {boolean|undefined} reminder 主密码是否需要更新。
  * @returns {void} 无返回值。
  */
-function configureSetupWindowsOption(windowsAuth) {
-  if (windowsAuth?.available) {
-    setupWindowsOption.hidden = false
-    setupEnableWindows.disabled = false
-    setupWindowsNote.hidden = false
-    setupWindowsNote.textContent = [WINDOWS_UNLOCK_NOTICE, windowsAuth.reason]
-      .filter(Boolean)
-      .join(' ')
-    return
-  }
-
-  setupEnableWindows.checked = false
-  setupEnableWindows.disabled = true
-  setupWindowsOption.hidden = true
-  setupWindowsNote.hidden = false
-  setupWindowsNote.textContent = windowsAuth?.reason || '当前设备暂不支持 Windows 认证解锁'
+function renderMasterPasswordReminder(reminder) {
+  // 锁定后工作台隐藏，只有已验证的旧密码才会显示提醒。
+  masterPasswordReminderMessage.textContent = reminder ? '当前主密码不足 15 个字符，建议更新。' : ''
+  masterPasswordReminder.hidden = !reminder
 }
 
 /**
- * 渲染锁定门禁界面的 Windows 认证按钮与提示文案，并在开启自动唤起时触发一次验证。
+ * 显示主密码解锁界面及仍然有效的尝试次数限制。
  * @param {object} status 当前状态快照。
- * @param {boolean} allowAutoPrompt 是否允许主动显示认证窗口。
  * @returns {void} 无返回值。
  */
-function configureLockScreen(status, allowAutoPrompt) {
-  setFormError(unlockError, '')
-  const win = status.windowsAuth
-  if (win?.enabled && win?.available) {
-    windowsUnlockBox.hidden = false
-    unlockWindowsLabel.textContent =
-      win.method === 'windows-hello' ? '使用 Windows Hello 解锁' : '使用 Windows 账户认证解锁'
-    windowsUnlockHint.textContent = win.reason || '验证系统身份后将自动解密密码箱'
-  } else {
-    windowsUnlockBox.hidden = true
-    windowsUnlockHint.textContent = ''
-  }
-
-  if (status.lockout?.remainingSeconds) {
-    setFormError(unlockError, `密码尝试次数过多，请 ${status.lockout.remainingSeconds} 秒后再试`)
-  }
-
-  if (allowAutoPrompt && win?.enabled && win?.available && win?.autoPrompt) {
-    void triggerWindowsUnlock()
-  } else {
-    unlockPassword.focus()
-  }
-}
-
-/**
- * 更新工作台底部的 Windows 认证状态标签。
- * @param {object} windowsAuth Windows 认证状态。
- * @returns {void} 无返回值。
- */
-function updateFooterWindowsBadge(windowsAuth) {
-  if (!windowsAuth?.supported) {
-    footerWindowsStatus.textContent = '仅支持主密码解锁'
-    return
-  }
-  if (windowsAuth.enabled && windowsAuth.available) {
-    footerWindowsStatus.textContent = 'Windows 认证解锁已启用'
-    return
-  }
-  footerWindowsStatus.textContent = 'Windows 认证解锁未启用'
+function configureLockScreen(status) {
+  const waitSeconds = status.lockout?.remainingSeconds
+  // 保留锁定退避提示，并把焦点交给主密码输入框。
+  setFormError(unlockError, waitSeconds ? `密码尝试次数过多，请 ${waitSeconds} 秒后再试` : '')
+  unlockPassword.focus()
 }
 
 /**
@@ -1099,6 +1174,7 @@ function renderItemList() {
               <span class="vault-row-title">${escapeHtml(item.title)}</span>
               <span class="vault-row-badges">
                 ${envLabel ? `<span class="env-pill" data-env="${escapeHtml(env)}">${escapeHtml(envLabel)}</span>` : ''}
+                ${item.pinned ? '<span class="env-pill" aria-label="已置顶">置顶</span>' : ''}
                 ${item.favorite ? '<span class="star-mark" aria-label="已收藏">★</span>' : ''}
               </span>
             </span>
@@ -1249,6 +1325,9 @@ function renderDetail(summary, secret = null) {
   detailTitle.textContent = summary.title
   detailFavoriteBtn.setAttribute('aria-pressed', summary.favorite ? 'true' : 'false')
   detailFavoriteBtn.textContent = summary.favorite ? '已收藏 ★' : '收藏'
+  detailPinBtn.hidden = summary.category !== 'database'
+  detailPinBtn.setAttribute('aria-pressed', summary.pinned ? 'true' : 'false')
+  detailPinBtn.textContent = summary.pinned ? '取消置顶' : '置顶'
 
   if (conn && (conn.host || conn.port || conn.database)) {
     detailEndpointStrip.hidden = false
@@ -1391,45 +1470,14 @@ function startTotpRefresh(id) {
 }
 
 /**
- * 触发 Windows 认证解锁流程。
- * @returns {Promise<void>} 认证完成后结束的 Promise。
- */
-async function triggerWindowsUnlock() {
-  if (windowsUnlockInFlight) return
-  const revision = viewRevision
-  windowsUnlockInFlight = true
-  unlockWindowsBtn.disabled = true
-  setFormError(unlockError, '')
-
-  try {
-    const res = await invokeVault('unlockWindows')
-    if (revision !== viewRevision) return
-    if (!res.success) {
-      setFormError(unlockError, res.reason || 'Windows 认证未通过')
-      unlockPassword.focus()
-      return
-    }
-    await renderByStatus(res.status)
-    if (!res.status.unlocked) return
-    showToast(
-      res.method === 'windows-hello' ? '已通过 Windows Hello 解锁' : '已通过 Windows 账户验证解锁'
-    )
-  } finally {
-    windowsUnlockInFlight = false
-    unlockWindowsBtn.disabled = false
-  }
-}
-
-/**
  * 重新向主进程查询密码箱状态并刷新界面。
- * @param {boolean} allowAutoPrompt 是否由插件进入事件请求自动认证。
  * @returns {Promise<void>} 状态同步完成后结束的 Promise。
  */
-async function refreshStatus(allowAutoPrompt = false) {
+async function refreshStatus() {
   const request = ++statusRequest
   const res = await invokeVault('status')
   if (request === statusRequest && res.success && res.status) {
-    await renderByStatus(res.status, allowAutoPrompt)
+    await renderByStatus(res.status)
   }
 }
 
@@ -2016,16 +2064,6 @@ function openSettingsModal() {
   cpNew.value = ''
   cpConfirm.value = ''
 
-  const win = currentStatus.windowsAuth
-  settingWindowsEnabled.checked = !!win.enabled
-  settingWindowsEnabled.disabled = !win.available && !win.enabled
-  settingWindowsReason.textContent = [win.supported ? WINDOWS_UNLOCK_NOTICE : '', win.reason]
-    .filter(Boolean)
-    .join(' ')
-
-  settingWindowsAutoprompt.checked = !!win.autoPrompt
-  settingWindowsAutoprompt.disabled = !settingWindowsEnabled.checked
-
   settingLockOnHide.checked = currentStatus.settings.lockOnHide
   settingAutolock.value = String(currentStatus.settings.autoLockMinutes)
   settingClipboardClear.value = String(currentStatus.settings.clipboardClearSeconds)
@@ -2096,7 +2134,7 @@ function openConfirmModal(mode) {
     confirmOkBtn.textContent = '确认删除'
   } else {
     confirmDialogTitle.textContent = '重置密码箱'
-    confirmMessage.textContent = '此操作将永久删除本机所有密码箱条目、主密码与 Windows 解锁绑定。'
+    confirmMessage.textContent = '此操作将永久删除本机所有密码箱条目和主密码。'
     confirmInputWrap.hidden = false
     confirmTextInput.required = true
     confirmOkBtn.textContent = '确认清空重置'
@@ -2122,6 +2160,8 @@ for (const closeBtn of document.querySelectorAll('[data-close-dialog]')) {
     if (dialog?.open) dialog.close('cancel')
   })
 }
+
+const clearFileEncryption = setupFileEncryption(invokeVault, () => currentStatus?.unlocked === true)
 
 for (const dialog of [itemDialog, settingsDialog, confirmDialog, importDialog]) {
   dialog.addEventListener('close', () => {
@@ -2163,46 +2203,44 @@ setupPassword.addEventListener('input', () => {
 
 setupConfirm.addEventListener('input', () => setFormError(setupError, ''))
 
-setupForm.addEventListener('submit', async (event) => {
-  event.preventDefault()
-  setFormError(setupError, '')
+setupForm.addEventListener(
+  'submit',
+  /**
+   * 提交初次设置的主密码，并展示主进程统一的密码规则校验结果。
+   * @param {SubmitEvent} event 初始化表单提交事件。
+   * @returns {Promise<void>} 初始化操作完成后的 Promise。
+   */ async (event) => {
+    event.preventDefault()
+    setFormError(setupError, '')
 
-  const masterPassword = setupPassword.value
-  const confirmPassword = setupConfirm.value
-  if (masterPassword.length < 6) {
-    setFormError(setupError, '主密码至少需要 6 个字符')
-    setupPassword.focus()
-    return
-  }
-  if (masterPassword !== confirmPassword) {
-    setFormError(setupError, '两次输入的主密码不一致')
-    setupConfirm.focus()
-    return
-  }
-
-  setupSubmit.disabled = true
-  const revision = viewRevision
-  try {
-    const res = await invokeVault('initialize', {
-      masterPassword,
-      confirmPassword,
-      enableWindowsAuth: !setupEnableWindows.disabled && setupEnableWindows.checked
-    })
-    if (revision !== viewRevision) return
-    if (!res.success) {
-      setFormError(setupError, res.reason || '初始化密码箱失败')
+    const masterPassword = setupPassword.value
+    const confirmPassword = setupConfirm.value
+    if (masterPassword !== confirmPassword) {
+      setFormError(setupError, '两次输入的主密码不一致')
+      setupConfirm.focus()
       return
     }
-    await renderByStatus(res.status)
-    showToast('密码箱已初始化并加密保存')
-  } finally {
-    setupSubmit.disabled = false
-  }
-})
 
-unlockWindowsBtn.addEventListener('click', () => {
-  void triggerWindowsUnlock()
-})
+    // 按主进程规则校验，避免表单与改密入口采用不同的字符计数。
+    setupSubmit.disabled = true
+    const revision = viewRevision
+    try {
+      const res = await invokeVault('initialize', {
+        masterPassword,
+        confirmPassword
+      })
+      if (revision !== viewRevision) return
+      if (!res.success) {
+        setFormError(setupError, res.reason || '初始化密码箱失败')
+        return
+      }
+      await renderByStatus(res.status)
+      showToast('密码箱已初始化并加密保存')
+    } finally {
+      setupSubmit.disabled = false
+    }
+  }
+)
 
 unlockPassword.addEventListener('input', () => setFormError(unlockError, ''))
 
@@ -2264,6 +2302,17 @@ pasteUpdateForm.addEventListener('submit', (event) => {
 pasteUpdateCreateBtn.addEventListener('click', () => void finishPasteUpdate(true))
 itemImportKind.addEventListener('change', applyImportKind)
 openSettingsBtn.addEventListener('click', () => openSettingsModal())
+masterPasswordUpdateBtn.addEventListener(
+  'click',
+  /**
+   * 从升级提醒直接定位到修改主密码表单。
+   * @returns {void} 无返回值。
+   */
+  () => {
+    openSettingsModal()
+    cpCurrent.focus()
+  }
+)
 
 itemQuickPasteBtn.addEventListener('click', async () => {
   if (itemDialog.open) itemDialog.close('switch-to-paste')
@@ -2276,11 +2325,12 @@ let previousEngineVal = itemEngine.value
 for (const option of itemEditCategories.children) {
   itemMoreCategory.append(option.cloneNode(true))
 }
-itemCategory.addEventListener('change', syncItemCategoryFields)
+itemCategory.addEventListener('change', changeItemCategory)
 itemEngine.addEventListener('focus', () => {
   previousEngineVal = itemEngine.value
 })
 itemEngine.addEventListener('change', () => {
+  resetConnectionTest()
   syncEngineHints(true, previousEngineVal)
   previousEngineVal = itemEngine.value
 })
@@ -2290,6 +2340,10 @@ for (const input of [itemHost, itemPort, itemDatabase]) {
 itemUrl.addEventListener('input', () => {
   urlAutoSynced = !itemUrl.value.trim()
 })
+for (const input of [itemHost, itemPort, itemDatabase, itemUsername, itemPassword, itemTls]) {
+  input.addEventListener('input', resetConnectionTest)
+}
+itemTestConnectionBtn.addEventListener('click', runConnectionTest)
 
 // 批量导入事件监听。
 importReadClipboardBtn.addEventListener('click', async () => {
@@ -2540,6 +2594,29 @@ detailFavoriteBtn.addEventListener('click', async () => {
   await loadItems()
 })
 
+detailPinBtn.addEventListener(
+  'click',
+  /**
+   * 切换所选数据库条目的置顶状态并刷新排序。
+   * @returns {Promise<void>} 置顶操作完成后的 Promise。
+   */
+  async () => {
+    const current = items.find((item) => item.id === activeId)
+    if (current?.category !== 'database' || detailPinBtn.disabled) return
+    detailPinBtn.disabled = true
+    try {
+      const res = await invokeVault('setDatabasePinned', {
+        id: current.id,
+        pinned: !current.pinned
+      })
+      if (res.success) await loadItems()
+      else showToast(res.reason || '保存置顶失败')
+    } finally {
+      detailPinBtn.disabled = false
+    }
+  }
+)
+
 detailEditBtn.addEventListener('click', async () => {
   const current = items.find((item) => item.id === activeId)
   if (!current) return
@@ -2591,9 +2668,9 @@ for (const copyBtn of document.querySelectorAll('[data-copy-field]')) {
 /**
  * 拦截浏览器对敏感字段的原生复制，并将工作台选中的文本交给保护适配器。
  * @param {ClipboardEvent} event 浏览器发出的复制或剪切事件。
- * @returns {void} 无返回值。
+ * @returns {Promise<void>} 复制或剪切处理完成后的 Promise。
  */
-function protectClipboardSelection(event) {
+async function protectClipboardSelection(event) {
   const target = event.target
   if ([setupPassword, setupConfirm, unlockPassword, cpCurrent, cpNew, cpConfirm].includes(target)) {
     event.preventDefault()
@@ -2607,16 +2684,39 @@ function protectClipboardSelection(event) {
   if (!fromDetail && !fromEditor) return
 
   event.preventDefault()
-  if (event.type === 'cut') {
-    showToast('请先复制选中的内容，再删除原文')
-    return
-  }
-  if (target instanceof HTMLInputElement && target.type === 'password') return
-  const text =
+  const editor =
     fromEditor && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
-      ? target.value.slice(target.selectionStart ?? 0, target.selectionEnd ?? 0)
-      : selection?.toString()
-  if (text) void invokeVault('copySelection', { text }).then(reportCopyResult)
+  const cutting = event.type === 'cut'
+  if (cutting && (!editor || target.readOnly || target.disabled)) return
+  if (!cutting && target instanceof HTMLInputElement && target.type === 'password') return
+
+  const snapshot = editor ? target.value : ''
+  const start = editor ? (target.selectionStart ?? 0) : 0
+  const end = editor ? (target.selectionEnd ?? 0) : 0
+  const text = editor ? snapshot.slice(start, end) : selection?.toString()
+  if (!text) return
+  const revision = itemDialogRevision
+  try {
+    const res = await invokeVault('copySelection', { text })
+    // 仅在受保护的剪贴板写入成功且选择未变化时，删除当前编辑框中的原文。
+    if (
+      res.success &&
+      cutting &&
+      editor &&
+      revision === itemDialogRevision &&
+      itemDialog.open &&
+      document.activeElement === target &&
+      target.value === snapshot &&
+      target.selectionStart === start &&
+      target.selectionEnd === end
+    ) {
+      target.setRangeText('', start, end, 'start')
+      target.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    if (!editor || revision === itemDialogRevision) await reportCopyResult(res)
+  } catch {
+    if (!editor || revision === itemDialogRevision) showToast('剪贴板写入失败')
+  }
 }
 
 document.addEventListener('copy', protectClipboardSelection)
@@ -2703,6 +2803,7 @@ function suggestNewItemTitle(isConnection) {
  */
 async function submitItem(event) {
   event.preventDefault()
+  if (databaseConversionPending) return
   if (!itemDialog.open || !currentStatus?.unlocked || itemSubmitBtn.disabled) return
   setFormError(itemFormError, '')
 
@@ -2801,19 +2902,10 @@ async function submitItem(event) {
 genApplyBtn.addEventListener('click', generateItemPassword)
 itemForm.addEventListener('submit', submitItem)
 
-settingWindowsEnabled.addEventListener('change', () => {
-  settingWindowsAutoprompt.disabled = !settingWindowsEnabled.checked
-  if (!settingWindowsEnabled.checked) {
-    settingWindowsAutoprompt.checked = false
-  }
-})
-
 settingsForm.addEventListener('submit', async (event) => {
   event.preventDefault()
   setFormError(settingsError, '')
   const res = await invokeVault('updateSettings', {
-    windowsUnlockEnabled: settingWindowsEnabled.checked,
-    autoPromptWindowsUnlock: settingWindowsAutoprompt.checked,
     lockOnHide: settingLockOnHide.checked,
     autoLockMinutes: Number(settingAutolock.value),
     clipboardClearSeconds: Number(settingClipboardClear.value)
@@ -2823,31 +2915,42 @@ settingsForm.addEventListener('submit', async (event) => {
     return
   }
   currentStatus = res.status
-  updateFooterWindowsBadge(res.status.windowsAuth)
   settingsDialog.close('saved')
   showToast('安全策略已更新')
 })
 
-changePasswordForm.addEventListener('submit', async (event) => {
-  event.preventDefault()
-  setFormError(cpError, '')
-  cpSuccess.hidden = true
+changePasswordForm.addEventListener(
+  'submit',
+  /**
+   * 提交主密码更新并在当前会话刷新升级提醒。
+   * @param {SubmitEvent} event 改密表单提交事件。
+   * @returns {Promise<void>} 主密码更新完成后的 Promise。
+   */ async (event) => {
+    event.preventDefault()
+    setFormError(cpError, '')
+    cpSuccess.hidden = true
 
-  const res = await invokeVault('changeMasterPassword', {
-    currentPassword: cpCurrent.value,
-    newPassword: cpNew.value,
-    confirmPassword: cpConfirm.value
-  })
-  if (!res.success) {
-    setFormError(cpError, res.reason || '修改主密码失败')
-    return
+    const revision = viewRevision
+    const res = await invokeVault('changeMasterPassword', {
+      currentPassword: cpCurrent.value,
+      newPassword: cpNew.value,
+      confirmPassword: cpConfirm.value
+    })
+    // 锁定时已清空表单，迟到的改密结果不得回填界面状态。
+    if (revision !== viewRevision) return
+    if (!res.success) {
+      setFormError(cpError, res.reason || '修改主密码失败')
+      return
+    }
+    currentStatus = res.status
+    renderMasterPasswordReminder(res.status.masterPasswordReminder)
+    cpCurrent.value = ''
+    cpNew.value = ''
+    cpConfirm.value = ''
+    cpSuccess.textContent = '主密码已更新'
+    cpSuccess.hidden = false
   }
-  cpCurrent.value = ''
-  cpNew.value = ''
-  cpConfirm.value = ''
-  cpSuccess.textContent = '主密码已更新'
-  cpSuccess.hidden = false
-})
+)
 
 confirmForm.addEventListener('submit', async (event) => {
   event.preventDefault()
@@ -2910,7 +3013,7 @@ document.addEventListener('keydown', (event) => {
 // 监听宿主广播锁定事件，立即清空所有页面明文。
 window.passwordVault.onLocked(() => {
   wipeClientSecrets()
-  void refreshStatus(false)
+  void refreshStatus()
 })
 
 // 离开前台时清理当前视图的明文与草稿，设备会话由主进程按安全策略管理。
@@ -2928,7 +3031,7 @@ function resumeVisibleVault() {
   // 同一缓存视图恢复显示时只恢复一次，由宿主验证窗口与视图确实可见。
   if (!viewNeedsRefresh) return
   viewNeedsRefresh = false
-  void refreshStatus(true)
+  void refreshStatus()
 }
 
 window.passwordVault.onViewShown(resumeVisibleVault)
@@ -2937,8 +3040,8 @@ window.passwordVault.onViewShown(resumeVisibleVault)
 if (window.ztools && typeof window.ztools.onPluginEnter === 'function') {
   window.ztools.onPluginEnter(() => {
     viewNeedsRefresh = false
-    void refreshStatus(true)
+    void refreshStatus()
   })
 }
 
-void refreshStatus(true)
+void refreshStatus()

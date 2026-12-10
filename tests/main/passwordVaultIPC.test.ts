@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   pluginInfo: vi.fn(),
   readClipboardText: vi.fn<() => string>(),
   withBlurHideSuppressed: vi.fn(async (fn: () => Promise<any>) => fn()),
-  getMainWindow: vi.fn((): unknown => null),
   getAllWindows: vi.fn((): unknown[] => []),
   isDevRuntime: true
 }))
@@ -67,8 +66,7 @@ vi.mock('../../src/main/managers/clipboardManager', () => ({
 
 vi.mock('../../src/main/managers/windowManager', () => ({
   default: {
-    withBlurHideSuppressed: mocks.withBlurHideSuppressed,
-    getMainWindow: mocks.getMainWindow
+    withBlurHideSuppressed: mocks.withBlurHideSuppressed
   }
 }))
 
@@ -77,7 +75,6 @@ import {
   registerPasswordVaultIPC
 } from '../../src/main/core/passwordVault/ipc'
 import { PasswordVaultService } from '../../src/main/core/passwordVault/service'
-import { PasswordVaultError } from '../../src/main/core/passwordVault/types'
 
 const pluginPath = path.join('/app/internal-plugins/password-vault', 'public')
 const entryUrl = pathToFileURL(path.join(pluginPath, 'index.html')).href
@@ -111,7 +108,6 @@ describe('passwordVault IPC authorization and lifecycle', () => {
     mocks.isDevRuntime = true
     mocks.readClipboardText.mockReset()
     mocks.getAllWindows.mockReturnValue([])
-    mocks.getMainWindow.mockReturnValue(null)
     mocks.withBlurHideSuppressed.mockClear()
   })
 
@@ -125,10 +121,6 @@ describe('passwordVault IPC authorization and lifecycle', () => {
       onLocked: vi.fn(() => () => {}),
       onViewHidden: vi.fn(() => () => {}),
       getStatus: vi.fn(async () => ({ initialized: false, unlocked: false })),
-      unlockWithWindowsAuth: vi.fn(async () => ({
-        status: { initialized: true, unlocked: true },
-        method: 'windows-hello'
-      })),
       lockSession: vi.fn(),
       cleanup: vi.fn()
     } as unknown as PasswordVaultService
@@ -161,7 +153,7 @@ describe('passwordVault IPC authorization and lifecycle', () => {
     const deniedSubframe = await handler!(subframeEvent, 'status', {})
     expect(deniedSubframe).toEqual({ success: false, reason: '此页面无权访问密码箱' })
 
-    // 仅密码箱主框架允许访问，且 Windows 解锁时抑制失焦隐藏主窗口。
+    // 仅密码箱主框架允许访问，旧版快捷解锁接口已移除。
     mocks.pluginInfo.mockReturnValue({
       isBundledInternal: true,
       name: 'password-vault',
@@ -181,14 +173,9 @@ describe('passwordVault IPC authorization and lifecycle', () => {
       focus: vi.fn(),
       contentView: { children: [{ webContents: vaultEvent.sender, getVisible: () => true }] }
     }
-    const hiddenUnlock = await handler!(vaultEvent, 'unlockWindows', {})
-    expect(hiddenUnlock).toMatchObject({ success: false, code: 'VAULT_VIEW_HIDDEN' })
-    expect(fakeService.unlockWithWindowsAuth).not.toHaveBeenCalled()
     mocks.getAllWindows.mockReturnValue([owner])
-    const winUnlock = await handler!(vaultEvent, 'unlockWindows', {})
-    expect(winUnlock.success).toBe(true)
-    expect(mocks.withBlurHideSuppressed).toHaveBeenCalledTimes(1)
-    expect(owner.focus).toHaveBeenCalledOnce()
+    const removedUnlock = await handler!(vaultEvent, 'unlockWindows', {})
+    expect(removedUnlock).toEqual({ success: false, reason: '不支持此密码箱操作' })
 
     // 系统锁屏事件到达时应触发密码箱锁定。
     const lockListeners = mocks.powerListeners.get('lock-screen')
@@ -342,129 +329,6 @@ describe('passwordVault IPC authorization and lifecycle', () => {
       })
     ).toMatchObject({ success: false })
     expect(commit).toHaveBeenCalledOnce()
-  })
-
-  it('temporarily lowers alwaysOnTop and passes parent HWND during Windows unlock', async () => {
-    mocks.pluginInfo.mockReturnValue({
-      isBundledInternal: true,
-      name: 'password-vault',
-      path: pluginPath
-    })
-
-    const callOrder: string[] = []
-    let capturedOptions: unknown
-    const fakeService = {
-      onLocked: vi.fn(() => () => {}),
-      onViewHidden: vi.fn(() => () => {}),
-      unlockWithWindowsAuth: vi.fn(async (options?: { parentWindowHandle?: Buffer }) => {
-        callOrder.push('auth')
-        capturedOptions = options
-        return {
-          status: { initialized: true, unlocked: true },
-          method: 'windows-hello' as const
-        }
-      }),
-      lockSession: vi.fn(),
-      cleanup: vi.fn()
-    } as unknown as PasswordVaultService
-
-    registerPasswordVaultIPC({ getPluginInfoByWebContents: mocks.pluginInfo }, fakeService)
-    const handler = mocks.handlers.get('password-vault:invoke')!
-    const vaultEvent = createAuthorizedEvent()
-    const handleBuffer = Buffer.alloc(8)
-    handleBuffer.writeBigInt64LE(0x123456n, 0)
-
-    let destroyed = false
-    let alwaysOnTop = true
-    const owner = {
-      isVisible: () => true,
-      isMinimized: () => false,
-      isDestroyed: () => destroyed,
-      isAlwaysOnTop: () => alwaysOnTop,
-      setAlwaysOnTop: vi.fn((flag: boolean) => {
-        callOrder.push(`owner.setAlwaysOnTop(${flag})`)
-        alwaysOnTop = flag
-      }),
-      setEnabled: vi.fn((enabled: boolean) => {
-        callOrder.push(`owner.setEnabled(${enabled})`)
-      }),
-      getNativeWindowHandle: () => handleBuffer,
-      focus: vi.fn(),
-      contentView: { children: [{ webContents: vaultEvent.sender, getVisible: () => true }] }
-    }
-    mocks.getAllWindows.mockReturnValue([owner])
-
-    // 1. 置顶宿主窗口：认证前降级置顶并传入父句柄，结束后先恢复可用态再恢复置顶。
-    const okRes = await handler(vaultEvent, 'unlockWindows', {})
-    expect(okRes.success).toBe(true)
-    expect(capturedOptions).toEqual({ parentWindowHandle: handleBuffer })
-    expect(callOrder).toEqual([
-      'owner.setAlwaysOnTop(false)',
-      'auth',
-      'owner.setEnabled(true)',
-      'owner.setAlwaysOnTop(true)'
-    ])
-    expect(alwaysOnTop).toBe(true)
-
-    // 2. 用户取消认证时同样必须恢复窗口可用态、置顶层级与输入焦点。
-    owner.focus.mockClear()
-    vi.mocked(vaultEvent.sender.focus).mockClear()
-    vi.mocked(fakeService.unlockWithWindowsAuth).mockRejectedValueOnce(
-      new PasswordVaultError('已取消 Windows Hello 认证', 'WINDOWS_AUTH_CANCELED')
-    )
-    const cancelRes = await handler(vaultEvent, 'unlockWindows', {})
-    expect(cancelRes).toMatchObject({ success: false, code: 'WINDOWS_AUTH_CANCELED' })
-    expect(alwaysOnTop).toBe(true)
-    expect(owner.setEnabled).toHaveBeenCalledWith(true)
-    expect(owner.focus).toHaveBeenCalledOnce()
-    expect(vaultEvent.sender.focus).toHaveBeenCalledOnce()
-
-    // 3. 分离窗口未置顶，但主窗口与额外悬浮窗口可见且置顶时，均降级并在结束后恢复置顶状态。
-    owner.setAlwaysOnTop.mockClear()
-    alwaysOnTop = false
-    let mainAlwaysOnTop = true
-    const mainWindow = {
-      isDestroyed: () => false,
-      isVisible: () => true,
-      isAlwaysOnTop: () => mainAlwaysOnTop,
-      setAlwaysOnTop: vi.fn((flag: boolean) => {
-        mainAlwaysOnTop = flag
-      })
-    }
-    let floatingAlwaysOnTop = true
-    const extraFloatingWindow = {
-      isDestroyed: () => false,
-      isVisible: () => true,
-      isAlwaysOnTop: () => floatingAlwaysOnTop,
-      setAlwaysOnTop: vi.fn((flag: boolean) => {
-        floatingAlwaysOnTop = flag
-      }),
-      contentView: { children: [] }
-    }
-    mocks.getMainWindow.mockReturnValue(mainWindow)
-    mocks.getAllWindows.mockReturnValue([owner, extraFloatingWindow])
-    const detachedRes = await handler(vaultEvent, 'unlockWindows', {})
-    expect(detachedRes.success).toBe(true)
-    expect(owner.setAlwaysOnTop).not.toHaveBeenCalled()
-    expect(mainWindow.setAlwaysOnTop).toHaveBeenNthCalledWith(1, false)
-    expect(mainWindow.setAlwaysOnTop).toHaveBeenNthCalledWith(2, true)
-    expect(extraFloatingWindow.setAlwaysOnTop).toHaveBeenNthCalledWith(1, false)
-    expect(extraFloatingWindow.setAlwaysOnTop).toHaveBeenNthCalledWith(2, true)
-    expect(floatingAlwaysOnTop).toBe(true)
-
-    // 4. 认证过程中宿主窗口被销毁时，finally 安全跳过不会二次抛错。
-    mocks.getMainWindow.mockReturnValue(null)
-    mocks.getAllWindows.mockReturnValue([owner])
-    alwaysOnTop = true
-    vi.mocked(fakeService.unlockWithWindowsAuth).mockImplementationOnce(async () => {
-      destroyed = true
-      return {
-        status: { initialized: true, unlocked: true },
-        method: 'windows-hello' as const
-      }
-    })
-    const destroyedRes = await handler(vaultEvent, 'unlockWindows', {})
-    expect(destroyedRes.success).toBe(true)
   })
 
   it('toggles window content protection, enforces production devtools lock, and returns audit logs', async () => {

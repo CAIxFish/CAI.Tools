@@ -652,9 +652,8 @@ function sqlServerDraft(
     ? ''
     : readProperty(properties, ['user', 'userid', 'user id', 'uid', 'username'], warnings)
   const password = integrated ? '' : readProperty(properties, ['password', 'pwd'], warnings)
-  return draft('SQL Server', url, username, password, target || dsn, warnings, {
-    hosts: host,
-    port,
+  // 结构化字段与已校验的定位地址共用同一来源，DSN 名称留在地址。
+  return draft('SQL Server', url, username, password, target, warnings, {
     tls: /^(?:true|yes)$/i.test(readProperty(properties, ['encrypt'], []))
   })
 }
@@ -693,7 +692,7 @@ function parseKeyValueDatabase(text: string): CredentialDraft | null {
     'network address',
     'unix_socket'
   ]
-  const targetKeys = ['dbname', 'database', 'initial catalog']
+  const targetKeys = ['dbname', 'database', 'databasename', 'initial catalog']
   const identityKeys = ['user', 'user id', 'username', 'uid', 'password', 'pwd']
   const sqlDriver = readProperty(properties, ['driver'], warnings)
   const server = readProperty(properties, ['server', 'data source'], warnings)
@@ -701,6 +700,7 @@ function parseKeyValueDatabase(text: string): CredentialDraft | null {
     explicit?.[1].toLowerCase() === 'sqlsrv' ||
     /sql server|sql native client/i.test(sqlDriver) ||
     /^(?:tcp:|\(localdb\))/i.test(server) ||
+    /^(?:\[[\da-f:.]+\]|[a-z\d_.-]+),\d{1,5}$/i.test(server) ||
     /\\/.test(server) ||
     hasAny([
       'initial catalog',

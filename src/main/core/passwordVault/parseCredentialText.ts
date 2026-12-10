@@ -64,6 +64,8 @@ const COMMON_KEYS = new Map<string, Field>([
   ['port', 'port'],
   ['database', 'target'],
   ['dbname', 'target'],
+  ['databasename', 'target'],
+  ['initialcatalog', 'target'],
   ['db', 'target'],
   ['defaultdatabase', 'target'],
   ['vhost', 'target'],

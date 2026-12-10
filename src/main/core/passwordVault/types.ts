@@ -104,7 +104,6 @@ export interface VaultSettings {
   autoLockMinutes: number
   lockOnHide: boolean
   clipboardClearSeconds: number
-  autoPromptWindowsUnlock: boolean
 }
 
 /**
@@ -134,8 +133,7 @@ export interface PersistedVaultConfig {
   updatedAt: number
   keyCheck: EncryptedBlob
   passwordSlot: PasswordKeySlot
-  windowsSlot?: string
-  windowsUnlockEnabled: boolean
+  masterPasswordPolicyV1?: 'meets-policy' | 'update-required'
   settings: VaultSettings
   windowsSessionPolicyMigrated?: true
   lockout?: PersistedVaultLockout
@@ -173,6 +171,7 @@ export interface VaultItemPayload {
   notes: string
   totpSecret: string
   favorite: boolean
+  pinned?: true
   connection?: VaultConnectionInfo
 }
 
@@ -196,6 +195,7 @@ export interface VaultItemSummary {
   category: VaultCategory
   tags: string[]
   favorite: boolean
+  pinned?: true
   hasPassword: boolean
   hasTotp: boolean
   hasNotes: boolean
@@ -246,37 +246,13 @@ export interface PasswordStrengthResult {
 }
 
 /**
- * Windows 认证可用性检测结果。
- */
-export interface WindowsAuthAvailability {
-  supported: boolean
-  available: boolean
-  method: 'windows-hello' | 'windows-credential' | 'none'
-  reason?: string
-}
-
-/**
- * Windows 身份认证结果。
- */
-export type WindowsAuthResult =
-  | { status: 'verified'; method: 'windows-hello' | 'windows-credential' }
-  | { status: 'canceled' | 'unavailable' | 'failed'; message: string }
-
-/**
  * 密码箱对外状态快照。
  */
 export interface VaultStatus {
   initialized: boolean
   unlocked: boolean
   itemCount: number
-  windowsAuth: {
-    supported: boolean
-    available: boolean
-    method: 'windows-hello' | 'windows-credential' | 'none'
-    enabled: boolean
-    autoPrompt: boolean
-    reason?: string
-  }
+  masterPasswordReminder?: true
   settings: VaultSettings
   lockout?: {
     lockedUntil: number

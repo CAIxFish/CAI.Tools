@@ -5,7 +5,7 @@ import api from '../api/index'
 import { BUNDLED_INTERNAL_PLUGIN_NAMES, getInternalPluginPath } from './internalPlugins'
 import { isDevelopmentRuntime } from './runtimeMode'
 
-const RETIRED_BUNDLED_PLUGINS = new Set(['companion', 'windows-context-menu'])
+const RETIRED_BUNDLED_PLUGINS = new Set(['companion', 'windows-context-menu', 'key-vault'])
 
 /**
  * 加载所有内置插件，并在应用启动时将插件信息写入数据库。
