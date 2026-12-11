@@ -39,18 +39,14 @@ interface McpClientItem {
   preset: McpPreset
   enabled: boolean
   toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
-  domainAllowlist: string[]
   createdAt: number
   lastSeenAt?: number
 }
 
 interface McpDataGuardState {
   redactSecrets: boolean
-  privacyAppBlacklist: string[]
-  allowFavoriteClipboardSearch: boolean
   maxTextResponseBytes: number
   rateLimitPerMinute: number
-  browserDomainAllowlist: string[]
 }
 
 interface McpAuditItem {
@@ -66,37 +62,6 @@ interface McpAuditItem {
   argSummary: string
 }
 
-type OnboardingAgentId = 'antigravity' | 'codex' | 'trae' | 'qoder'
-
-interface OnboardingAgentItem {
-  agentId: OnboardingAgentId
-  displayName: string
-  installed: boolean
-  configPath: string
-  configFormat: 'json' | 'toml'
-  configured: boolean
-  supportsAutoApply: boolean
-  hasBackup: boolean
-}
-
-interface OnboardingPreviewItem {
-  agentId: OnboardingAgentId
-  configPath: string
-  expectedHash: string | null
-  httpSnippet: string
-  stdioSnippet: string
-  mergedConfigPreview: string
-  supportsAutoApply: boolean
-}
-
-interface OnboardingProbeState {
-  ok: boolean
-  latencyMs: number
-  toolCount: number
-  protocolVersion?: string
-  error?: string
-}
-
 const enabled = ref(false)
 const apiKey = ref('')
 const allowLan = ref(false)
@@ -109,11 +74,8 @@ const clients = ref<McpClientItem[]>([])
 const auditLogs = ref<McpAuditItem[]>([])
 const dataGuard = ref<McpDataGuardState>({
   redactSecrets: true,
-  privacyAppBlacklist: [],
-  allowFavoriteClipboardSearch: false,
   maxTextResponseBytes: 32768,
-  rateLimitPerMinute: 30,
-  browserDomainAllowlist: []
+  rateLimitPerMinute: 30
 })
 
 const newClientName = ref('')
@@ -121,17 +83,7 @@ const newClientPreset = ref<McpPreset>('observer')
 const issuedSecretBanner = ref<{ clientName: string; plainToken: string } | null>(null)
 const creatingClient = ref(false)
 const savingGuard = ref(false)
-const browserAllowlistText = ref('')
-const builtinToolsExpanded = ref(false)
-
-const onboardingAgents = ref<OnboardingAgentItem[]>([])
-const onboardingPreview = ref<OnboardingPreviewItem | null>(null)
-const onboardingTokenInput = ref('')
-const onboardingBusy = ref(false)
-const probeResult = ref<OnboardingProbeState | null>(null)
-
 const expandedClientId = ref('')
-const clientDomainDrafts = ref<Record<string, string>>({})
 
 const expandedPluginPath = ref('')
 const savingPluginPath = ref('')
@@ -180,12 +132,6 @@ const pluginGroups = computed<McpPluginGroup[]>(() => {
   return [...groups.values()].sort((a, b) => a.pluginName.localeCompare(b.pluginName))
 })
 
-const builtinTools = computed<McpToolEntry[]>(() => {
-  return [...mcpTools.value]
-    .filter((tool) => tool.source === 'builtin')
-    .sort((a, b) => a.mcpName.localeCompare(b.mcpName))
-})
-
 /**
  * 复制指定文本到剪贴板并提示用户。
  * @param text 待复制内容。
@@ -207,23 +153,15 @@ async function copyText(text: string, message: string): Promise<void> {
  */
 async function loadConfig(): Promise<void> {
   try {
-    const [
-      configResult,
-      statusResult,
-      toolsResult,
-      clientsResult,
-      guardResult,
-      auditResult,
-      onboardingResult
-    ] = await Promise.all([
-      window.ztools.internal.mcpServerGetConfig(),
-      window.ztools.internal.mcpServerStatus(),
-      window.ztools.internal.mcpServerTools(),
-      window.ztools.internal.mcpClientsList(),
-      window.ztools.internal.mcpDataGuardGet(),
-      window.ztools.internal.mcpAuditList({ limit: 50 }),
-      window.ztools.internal.mcpOnboardingDetect()
-    ])
+    const [configResult, statusResult, toolsResult, clientsResult, guardResult, auditResult] =
+      await Promise.all([
+        window.ztools.internal.mcpServerGetConfig(),
+        window.ztools.internal.mcpServerStatus(),
+        window.ztools.internal.mcpServerTools(),
+        window.ztools.internal.mcpClientsList(),
+        window.ztools.internal.mcpDataGuardGet(),
+        window.ztools.internal.mcpAuditList({ limit: 50 })
+      ])
 
     if (configResult.success && configResult.config) {
       enabled.value = configResult.config.enabled
@@ -240,21 +178,12 @@ async function loadConfig(): Promise<void> {
     }
     if (clientsResult.success && clientsResult.data) {
       clients.value = clientsResult.data
-      const drafts: Record<string, string> = {}
-      for (const client of clientsResult.data) {
-        drafts[client.clientId] = (client.domainAllowlist || []).join(', ')
-      }
-      clientDomainDrafts.value = drafts
     }
     if (guardResult.success && guardResult.data) {
       dataGuard.value = guardResult.data
-      browserAllowlistText.value = (guardResult.data.browserDomainAllowlist || []).join(', ')
     }
     if (auditResult.success && auditResult.data) {
       auditLogs.value = auditResult.data
-    }
-    if (onboardingResult.success && onboardingResult.data) {
-      onboardingAgents.value = onboardingResult.data
     }
   } catch (err) {
     console.error('加载 MCP 服务配置失败:', err)
@@ -357,7 +286,6 @@ async function handleCreateClient(): Promise<void> {
       clientName: result.data.client.displayName,
       plainToken: result.data.plainToken
     }
-    onboardingTokenInput.value = result.data.plainToken
     newClientName.value = ''
     await loadConfig()
     success('客户端已创建，请立即保存 Token')
@@ -425,7 +353,6 @@ async function handleRotateToken(client: McpClientItem): Promise<void> {
     clientName: res.data.client.displayName,
     plainToken: res.data.plainToken
   }
-  onboardingTokenInput.value = res.data.plainToken
   await loadConfig()
   success('新 Token 已签发，旧 Token 已失效')
 }
@@ -449,7 +376,7 @@ async function handleDeleteClient(client: McpClientItem): Promise<void> {
 }
 
 /**
- * 展开或收起指定客户端的逐工具权限与专属域名面板。
+ * 展开或收起指定客户端的逐工具权限面板。
  * @param clientId 目标客户端 ID。
  * @returns 无返回值。
  */
@@ -458,7 +385,7 @@ function toggleClientPolicyDrawer(clientId: string): void {
 }
 
 /**
- * 更新指定客户端针对单个内置工具的细粒度权限覆写。
+ * 更新指定客户端针对单个插件工具的细粒度权限覆写。
  * @param client 目标客户端档案。
  * @param toolName 目标 MCP 工具名。
  * @param event 下拉选择事件。
@@ -491,139 +418,26 @@ async function handleClientToolPolicyChange(
 }
 
 /**
- * 保存指定客户端专属的 ZBrowser 域名白名单。
- * @param client 目标客户端档案。
- * @returns 操作完成后的 Promise。
- */
-async function handleSaveClientDomains(client: McpClientItem): Promise<void> {
-  const raw = clientDomainDrafts.value[client.clientId] || ''
-  const domains = raw
-    .split(/[\s,，]+/)
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean)
-  const res = await window.ztools.internal.mcpClientUpdate(client.clientId, {
-    domainAllowlist: domains
-  })
-  if (!res.success) {
-    error(`保存客户端白名单失败：${res.error}`)
-    return
-  }
-  await loadConfig()
-  success('客户端允许域名已保存')
-}
-
-/**
  * 保存 Data Guard 数据守卫配置。
  * @returns 操作完成后的 Promise。
  */
 async function saveDataGuard(): Promise<void> {
   try {
     savingGuard.value = true
-    const domains = browserAllowlistText.value
-      .split(/[\s,，]+/)
-      .map((item) => item.trim().toLowerCase())
-      .filter(Boolean)
     const res = await window.ztools.internal.mcpDataGuardSave({
       redactSecrets: dataGuard.value.redactSecrets,
-      allowFavoriteClipboardSearch: dataGuard.value.allowFavoriteClipboardSearch,
-      rateLimitPerMinute: Number(dataGuard.value.rateLimitPerMinute) || 30,
-      browserDomainAllowlist: domains
+      rateLimitPerMinute: Number(dataGuard.value.rateLimitPerMinute) || 30
     })
     if (!res.success || !res.data) {
       error(`保存数据守卫失败：${res.error}`)
       return
     }
     dataGuard.value = res.data
-    browserAllowlistText.value = (res.data.browserDomainAllowlist || []).join(', ')
     success('数据守卫策略已保存')
   } catch (err: unknown) {
     error(`保存数据守卫失败：${err instanceof Error ? err.message : '未知错误'}`)
   } finally {
     savingGuard.value = false
-  }
-}
-
-/**
- * 打开指定本机 AI 客户端的接入配置预览卡片。
- * @param agentId 目标客户端 ID。
- * @returns 操作完成后的 Promise。
- */
-async function handlePreviewOnboarding(agentId: OnboardingAgentId): Promise<void> {
-  const token = onboardingTokenInput.value.trim() || undefined
-  const res = await window.ztools.internal.mcpOnboardingPreview(agentId, token)
-  if (!res.success || !res.data) {
-    error(`生成配置预览失败：${res.error}`)
-    return
-  }
-  onboardingPreview.value = res.data
-}
-
-/**
- * 核对原文件哈希后安全备份并写入目标客户端配置文件。
- * @returns 操作完成后的 Promise。
- */
-async function handleApplyOnboarding(): Promise<void> {
-  if (!onboardingPreview.value) return
-  const token = onboardingTokenInput.value.trim()
-  if (!token) {
-    error('请先在上方创建客户端或填入有效 Bearer Token 再写入配置')
-    return
-  }
-  try {
-    onboardingBusy.value = true
-    const res = await window.ztools.internal.mcpOnboardingApply(
-      onboardingPreview.value.agentId,
-      token,
-      onboardingPreview.value.expectedHash
-    )
-    if (!res.success || !res.data) {
-      error(`写入配置失败：${res.error}`)
-      return
-    }
-    onboardingPreview.value = res.data
-    await loadConfig()
-    success('已安全备份原文件并写入 MCP 配置')
-  } finally {
-    onboardingBusy.value = false
-  }
-}
-
-/**
- * 从备份快照撤销写入目标客户端的 MCP 配置。
- * @param agentId 目标客户端 ID。
- * @returns 操作完成后的 Promise。
- */
-async function handleRollbackOnboarding(agentId: OnboardingAgentId): Promise<void> {
-  const res = await window.ztools.internal.mcpOnboardingRollback(agentId)
-  if (!res.success) {
-    error(`撤销失败：${res.error}`)
-    return
-  }
-  onboardingPreview.value = null
-  await loadConfig()
-  success('已从快照恢复原配置')
-}
-
-/**
- * 使用当前填入的 Bearer Token 向本机 MCP 服务发起真实连通性探测。
- * @returns 操作完成后的 Promise。
- */
-async function handleProbeOnboarding(): Promise<void> {
-  const token = onboardingTokenInput.value.trim()
-  if (!token) {
-    error('请先填入需要探测的 Bearer Token')
-    return
-  }
-  try {
-    onboardingBusy.value = true
-    const res = await window.ztools.internal.mcpOnboardingProbe(token)
-    if (!res.success || !res.data) {
-      error(`探测失败：${res.error}`)
-      return
-    }
-    probeResult.value = res.data
-  } finally {
-    onboardingBusy.value = false
   }
 }
 
@@ -715,16 +529,13 @@ onMounted(() => {
   <div class="content-panel">
     <Transition name="list-slide">
       <div v-show="!selectedTool" class="scrollable-content">
-        <h2 class="section-title">桌面 MCP 枢纽</h2>
-        <p class="section-desc">
-          默认仅监听本机回环端口 {{ MCP_PORT }}，通过独立客户端 Bearer
-          Token、权限策略与脱敏守卫暴露桌面与插件工具。
-        </p>
+        <h2 class="section-title">插件 MCP 服务</h2>
+        <p class="section-desc">通过 MCP 向外部客户端提供已安装插件声明的工具。</p>
 
         <div class="setting-item">
           <div class="setting-label">
             <span>启用 MCP 服务</span>
-            <span class="setting-desc">开启后本机 AI 客户端可通过 Bearer Token 连接此枢纽</span>
+            <span class="setting-desc">开启后，MCP 客户端可以使用 Bearer Token 连接</span>
           </div>
           <label class="toggle">
             <input
@@ -915,26 +726,8 @@ onMounted(() => {
               </div>
 
               <div v-if="expandedClientId === client.clientId" class="client-policy-drawer">
-                <div class="setting-item-inline">
-                  <div class="setting-label">
-                    <span>专属浏览器允许域名</span>
-                    <span class="setting-desc">与全局 Data Guard 白名单合并生效（逗号分隔）</span>
-                  </div>
-                  <div class="inline-number-row">
-                    <input
-                      v-model="clientDomainDrafts[client.clientId]"
-                      class="text-input"
-                      type="text"
-                      placeholder="internal.example.com"
-                    />
-                    <button class="btn btn-sm" @click="handleSaveClientDomains(client)">
-                      保存
-                    </button>
-                  </div>
-                </div>
-
                 <div class="policy-tool-list">
-                  <div v-for="tool in builtinTools" :key="tool.mcpName" class="policy-tool-row">
+                  <div v-for="tool in mcpTools" :key="tool.mcpName" class="policy-tool-row">
                     <div class="tool-names">
                       <code class="tool-mcp-name">{{ tool.mcpName }}</code>
                       <span class="decision-badge" :class="`risk-${tool.riskLevel || 'R1'}`">
@@ -955,6 +748,7 @@ onMounted(() => {
                     </select>
                   </div>
                 </div>
+                <p v-if="!mcpTools.length" class="setting-desc">当前没有插件声明 MCP 工具</p>
               </div>
             </div>
           </div>
@@ -963,9 +757,7 @@ onMounted(() => {
           </div>
 
           <h3 class="subsection-title section-gap">数据守卫（Data Guard）</h3>
-          <p class="subsection-desc">
-            在响应返回外部 Agent 前自动执行凭据脱敏、隐私保护与频率限制。
-          </p>
+          <p class="subsection-desc">限制工具调用频率，并对返回外部客户端的文本进行凭据脱敏。</p>
 
           <div class="guard-box">
             <div class="setting-item-inline">
@@ -983,23 +775,8 @@ onMounted(() => {
 
             <div class="setting-item-inline">
               <div class="setting-label">
-                <span>允许检索剪贴板收藏夹</span>
-                <span class="setting-desc">默认关闭，避免长期收藏的敏感文本被外部代理检索</span>
-              </div>
-              <label class="toggle">
-                <input
-                  v-model="dataGuard.allowFavoriteClipboardSearch"
-                  type="checkbox"
-                  @change="saveDataGuard"
-                />
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
-
-            <div class="setting-item-inline">
-              <div class="setting-label">
                 <span>单客户端限频（次/分钟）</span>
-                <span class="setting-desc">防止失控 Agent 高频轮询本地桌面接口</span>
+                <span class="setting-desc">限制每个客户端调用插件工具的频率</span>
               </div>
               <div class="inline-number-row">
                 <input
@@ -1013,150 +790,6 @@ onMounted(() => {
                   保存
                 </button>
               </div>
-            </div>
-
-            <div v-if="dataGuard.privacyAppBlacklist.length" class="blacklist-row">
-              <span class="setting-desc">隐私应用过滤：</span>
-              <code v-for="app in dataGuard.privacyAppBlacklist" :key="app" class="chip">{{
-                app
-              }}</code>
-            </div>
-
-            <div class="setting-item-inline domain-row">
-              <div class="setting-label">
-                <span>ZBrowser 全局允许域名</span>
-                <span class="setting-desc"
-                  >多个域名用逗号分隔（支持 *.example.com）；默认空列表拦截全部外网抓取</span
-                >
-              </div>
-              <div class="inline-number-row">
-                <input
-                  v-model="browserAllowlistText"
-                  class="text-input"
-                  type="text"
-                  placeholder="docs.example.com, *.github.com"
-                />
-                <button class="btn btn-sm" :disabled="savingGuard" @click="saveDataGuard">
-                  保存
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <h3 class="subsection-title section-gap">一键接入本机 Agent</h3>
-          <p class="subsection-desc">
-            自动探测已安装的 AI
-            客户端配置路径，支持非破坏性预览、哈希防冲突安全写入、快照撤销及连通性自检。
-          </p>
-
-          <div class="client-create-row">
-            <input
-              v-model="onboardingTokenInput"
-              class="text-input"
-              type="text"
-              placeholder="粘贴或使用刚签发的 Bearer Token（用于生成配置与自检探测）"
-            />
-            <button class="btn btn-sm" :disabled="onboardingBusy" @click="handleProbeOnboarding">
-              探测连通性
-            </button>
-          </div>
-
-          <div
-            v-if="probeResult"
-            class="notice-card"
-            :class="probeResult.ok ? 'secret-card' : 'warning-card'"
-          >
-            <div class="notice-body">
-              <strong>{{ probeResult.ok ? 'MCP 端点连通正常' : 'MCP 端点探测失败' }}</strong>
-              <p v-if="probeResult.ok">
-                协议 {{ probeResult.protocolVersion }} · 可见工具 {{ probeResult.toolCount }} 个 ·
-                延迟 {{ probeResult.latencyMs }}ms
-              </p>
-              <p v-else>{{ probeResult.error }}</p>
-            </div>
-          </div>
-
-          <div class="card-list">
-            <div v-for="agent in onboardingAgents" :key="agent.agentId" class="list-card">
-              <div class="list-card-main">
-                <div class="client-title-row">
-                  <span class="client-name">{{ agent.displayName }}</span>
-                  <span class="decision-badge">{{ agent.installed ? '已探测' : '未探测' }}</span>
-                  <span class="decision-badge">{{ agent.configured ? '已配置' : '未配置' }}</span>
-                </div>
-                <code class="token-prefix">{{ agent.configPath }}</code>
-              </div>
-              <div class="list-card-actions">
-                <button class="btn btn-sm" @click="handlePreviewOnboarding(agent.agentId)">
-                  预览配置
-                </button>
-                <button
-                  v-if="agent.hasBackup"
-                  class="btn btn-sm btn-danger"
-                  @click="handleRollbackOnboarding(agent.agentId)"
-                >
-                  撤销写入
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="onboardingPreview" class="notice-card preview-card">
-            <div class="notice-body">
-              <strong>{{ onboardingPreview.configPath }} 配置预览</strong>
-              <div class="notice-actions">
-                <button
-                  class="btn btn-sm"
-                  @click="copyText(onboardingPreview.httpSnippet, 'HTTP 配置片段已复制')"
-                >
-                  复制 HTTP 片段
-                </button>
-                <button
-                  class="btn btn-sm"
-                  @click="copyText(onboardingPreview.stdioSnippet, 'stdio 桥接配置已复制')"
-                >
-                  复制 stdio 桥接
-                </button>
-                <button
-                  v-if="onboardingPreview.supportsAutoApply"
-                  class="btn btn-primary btn-sm"
-                  :disabled="onboardingBusy"
-                  @click="handleApplyOnboarding"
-                >
-                  安全写入配置
-                </button>
-                <button class="btn btn-sm" @click="onboardingPreview = null">关闭</button>
-              </div>
-              <pre class="tool-json preview-json">{{ onboardingPreview.mergedConfigPreview }}</pre>
-            </div>
-          </div>
-
-          <div class="audit-header section-gap">
-            <h3 class="subsection-title">
-              内置桌面工具
-              <span class="count-badge">{{ builtinTools.length }}</span>
-            </h3>
-            <button class="btn btn-sm" @click="builtinToolsExpanded = !builtinToolsExpanded">
-              {{ builtinToolsExpanded ? '收起列表' : '展开全部' }}
-            </button>
-          </div>
-          <p class="subsection-desc">
-            由 CAI.Tools 原生提供的桌面感知、处理流、离线翻译、ZBrowser
-            与受控动作工具（受客户端预设与审批浮窗控制）。
-          </p>
-
-          <div v-if="builtinToolsExpanded && builtinTools.length" class="card-list">
-            <div v-for="tool in builtinTools" :key="tool.mcpName" class="tool-item">
-              <div class="tool-top">
-                <div class="tool-names">
-                  <code class="tool-mcp-name">{{ tool.mcpName }}</code>
-                  <span class="decision-badge" :class="`risk-${tool.riskLevel || 'R1'}`">
-                    {{ tool.riskLevel || 'R1' }}
-                  </span>
-                </div>
-                <button class="btn btn-sm" @click="openToolDetail(tool)">详情</button>
-              </div>
-              <p class="tool-desc">{{ tool.description }}</p>
             </div>
           </div>
 
@@ -1281,9 +914,7 @@ onMounted(() => {
           <div class="tool-detail-card">
             <div class="tool-detail-header">
               <code class="tool-mcp-name">{{ selectedTool.mcpName }}</code>
-              <p class="subsection-desc">
-                {{ selectedTool.pluginName || '内置桌面工具' }} 的 MCP 工具 JSON 描述
-              </p>
+              <p class="subsection-desc">{{ selectedTool.pluginName }} 的 MCP 工具 JSON 描述</p>
             </div>
             <pre class="tool-json">{{ selectedToolJson }}</pre>
           </div>
@@ -1616,33 +1247,6 @@ onMounted(() => {
   background: var(--card-bg);
 }
 
-.blacklist-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding-top: 8px;
-  border-top: 1px solid var(--divider-color);
-}
-
-.domain-row {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--divider-color);
-  margin-bottom: 0;
-}
-
-.preview-card {
-  margin-top: 12px;
-}
-
-.preview-json {
-  max-height: 220px;
-  overflow-y: auto;
-  background: var(--hover-bg);
-  border-radius: 6px;
-}
-
 .client-card-wrap {
   display: flex;
   flex-direction: column;
@@ -1675,14 +1279,6 @@ onMounted(() => {
   padding: 4px 6px;
   border-radius: 6px;
   background: var(--card-bg);
-}
-
-.chip {
-  font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--hover-bg);
-  color: var(--text-color);
 }
 
 .audit-header {

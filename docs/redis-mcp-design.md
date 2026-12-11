@@ -2,7 +2,7 @@
 
 状态为技术方案已收口，待实现与验收。开发任务拆解见 [redis-mcp-plan.md](redis-mcp-plan.md)。
 
-关联基线：[桌面 MCP 枢纽架构](desktop-mcp-hub-design.md) · [数据库 MCP 首版设计](database-mcp-design.md)
+关联基线：[桌面 MCP 枢纽架构](https://github.com/CAIxFish/CAI.Tools/blob/636dd758e445c46bdd9150e7ee4d85d8c38d1284/docs/desktop-mcp-hub-design.md) · [数据库 MCP 首版设计](database-mcp-design.md)
 
 ## 已确认的核心决策
 

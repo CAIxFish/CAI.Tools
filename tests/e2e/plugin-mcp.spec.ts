@@ -89,8 +89,48 @@ async function sendMcpHttp(options: {
   })
 }
 
-test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗拒绝与紧急熔断', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-mcp-hub-e2e-'))
+/**
+ * 创建声明并注册回显工具的测试插件。
+ * @param root 隔离的插件目录。
+ * @returns 插件清单路径。
+ */
+async function createMcpPlugin(root: string): Promise<string> {
+  await fs.mkdir(root)
+  await fs.copyFile(path.join(projectRoot, 'resources/icons/icon.png'), path.join(root, 'logo.png'))
+  const configPath = path.join(root, 'plugin.json')
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      name: 'mcp-echo',
+      title: 'MCP Echo',
+      version: '1.0.0',
+      main: 'index.html',
+      preload: 'preload.js',
+      logo: 'logo.png',
+      features: [{ code: 'mcp-echo', explain: 'MCP Echo', cmds: ['MCP Echo'] }],
+      tools: {
+        echo: {
+          description: 'Echo text',
+          inputSchema: { type: 'object', properties: { text: { type: 'string' } } }
+        }
+      }
+    })
+  )
+  await fs.writeFile(
+    path.join(root, 'index.html'),
+    '<!doctype html><html><body>MCP Echo</body></html>'
+  )
+  await fs.writeFile(
+    path.join(root, 'preload.js'),
+    'window.ztools.registerTool("echo", ({ text }) => ({ text }))'
+  )
+  return configPath
+}
+
+test('MCP 仅暴露插件工具，并保留审批、权限配置与紧急熔断', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-plugin-mcp-e2e-'))
+  const configPath = await createMcpPlugin(path.join(root, 'mcp-echo'))
+  const toolName = 'mcp_echo__dev_echo'
   let application: ElectronApplication | undefined
 
   try {
@@ -118,7 +158,18 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
       .poll(() => inSettings(instance, 'document.body.innerText'))
       .toContain('开机自动启动')
 
-    // 菜单加载完成后确认两个入口和对应的设置 API 均已移除。
+    // 通过正常的开发插件安装入口注册 MCP 工具。
+    expect(
+      await inSettings(
+        instance,
+        `window.ztools.internal.importDevPlugin(${JSON.stringify(configPath)})`
+      )
+    ).toMatchObject({ success: true })
+    expect(
+      await inSettings(instance, "window.ztools.internal.installDevPlugin('mcp-echo')")
+    ).toMatchObject({ success: true })
+
+    // MCP 服务设置继续存在，已移除的设置入口和 IPC 不再暴露。
     const menuLabels = await inSettings(
       instance,
       "Array.from(document.querySelectorAll('.menu-label'), node => node.textContent.trim())"
@@ -129,9 +180,9 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
     expect(
       await inSettings(
         instance,
-        '[typeof window.ztools.internal.hybridFlowsList, typeof window.ztools.internal.dshPluginList]'
+        '[typeof window.ztools.internal.hybridFlowsList, typeof window.ztools.internal.dshPluginList, typeof window.ztools.internal.mcpOnboardingDetect]'
       )
-    ).toEqual(['undefined', 'undefined'])
+    ).toEqual(['undefined', 'undefined', 'undefined'])
 
     await inSettings(
       instance,
@@ -141,7 +192,7 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
 
     await expect
       .poll(() => inSettings(instance, 'document.querySelector(".section-title")?.textContent'))
-      .toBe('桌面 MCP 枢纽')
+      .toBe('插件 MCP 服务')
 
     // 1. 开启 MCP 服务并等待回环端口监听就绪。
     await inSettings(
@@ -151,6 +202,9 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
     await expect
       .poll(() => inSettings(instance, 'Boolean(document.querySelector(".status-dot.active"))'))
       .toBe(true)
+    expect(await inSettings(instance, 'document.body.innerText')).not.toContain(
+      '一键接入本机 Agent'
+    )
 
     // 2. 创建 developer 预设客户端并读取一次性明文 Bearer Token。
     await inSettings(
@@ -192,80 +246,28 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
     })
     expect(evilOriginRes.statusCode).toBe(403)
 
-    // 4. tools/list 包含内置桌面工具，并可执行 R0 cai_flow_run。
+    // 工具列表只包含已安装插件声明的工具，旧桌面工具也不能直接调用。
+    const headers = { Authorization: `Bearer ${plainToken}` }
     const listRes = await sendMcpHttp({
       port: 36579,
-      headers: { Authorization: `Bearer ${plainToken}` },
+      headers,
       body: { jsonrpc: '2.0', id: 2, method: 'tools/list' }
     })
-    const toolNames = ((listRes.json.result as { tools: Array<{ name: string }> }).tools || []).map(
-      (t) => t.name
-    )
-    expect(toolNames).toContain('cai_flow_run')
-    expect(toolNames).not.toContain('cai_hybrid_flow_list')
-    expect(toolNames).not.toContain('cai_hybrid_flow_run')
-    expect(toolNames).toContain('cai_clipboard_write')
-    expect(toolNames.filter((name) => name.startsWith('cai_db_'))).toEqual([])
-
-    const flowRes = await sendMcpHttp({
+    expect(listRes.json.result).toMatchObject({ tools: [{ name: toolName }] })
+    expect((listRes.json.result as { tools: unknown[] }).tools).toHaveLength(1)
+    const removedToolRes = await sendMcpHttp({
       port: 36579,
-      headers: { Authorization: `Bearer ${plainToken}` },
+      headers,
       body: {
         jsonrpc: '2.0',
         id: 3,
         method: 'tools/call',
-        params: {
-          name: 'cai_flow_run',
-          arguments: {
-            text: 'alpha\nbeta\nalpha',
-            steps: [
-              { tool: 'lines', options: { unique: true } },
-              { tool: 'sql', options: { wrap: true } }
-            ]
-          }
-        }
+        params: { name: 'cai_flow_run', arguments: { text: 'removed' } }
       }
     })
-    expect(
-      (flowRes.json.result as { structuredContent?: { output?: string } }).structuredContent?.output
-    ).toBe("('alpha','beta')")
+    expect(removedToolRes.json.error).toMatchObject({ code: -32602 })
 
-    // 4.5 打开单客户端细粒度权限面板：校验 R3 工具无自动允许选项，并将 cai_flow_run 设为禁止暴露。
-    await inSettings(
-      instance,
-      `document.querySelector('[data-testid="mcp-client-policy-toggle"]').click(); true`
-    )
-    const r3Options = (await inSettings(
-      instance,
-      `[...document.querySelector('[data-testid="mcp-tool-policy-select-cai_input_paste_to_active"]').options].map(o => o.value)`
-    )) as string[]
-    expect(r3Options).not.toContain('allow')
-    expect(r3Options).not.toContain('ask_once')
-
-    await inSettings(
-      instance,
-      `(() => {
-        const sel = document.querySelector('[data-testid="mcp-tool-policy-select-cai_flow_run"]');
-        sel.value = 'deny';
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
-        return true;
-      })()`
-    )
-    await expect
-      .poll(async () => {
-        const res = await sendMcpHttp({
-          port: 36579,
-          headers: { Authorization: `Bearer ${plainToken}` },
-          body: { jsonrpc: '2.0', id: 31, method: 'tools/list' }
-        })
-        const names = ((res.json.result as { tools: Array<{ name: string }> }).tools || []).map(
-          (t) => t.name
-        )
-        return names.includes('cai_flow_run')
-      })
-      .toBe(false)
-
-    // 5. 触发 R2 Ask 工具 cai_clipboard_write，验证真实桌面审批浮窗弹出并点击拒绝。
+    // developer 预设下调用插件工具仍须审批。
     const pendingCall = sendMcpHttp({
       port: 36579,
       headers: { Authorization: `Bearer ${plainToken}` },
@@ -274,8 +276,8 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
         id: 4,
         method: 'tools/call',
         params: {
-          name: 'cai_clipboard_write',
-          arguments: { type: 'text', text: 'blocked-by-e2e' }
+          name: toolName,
+          arguments: { text: 'blocked-by-e2e' }
         }
       }
     })
@@ -290,7 +292,42 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
     const deniedRes = await pendingCall
     expect((deniedRes.json.result as { isError?: boolean }).isError).toBe(true)
 
-    // 6. 开启紧急熔断后，后续调用立即返回 -32003。
+    // 逐工具授权后，外部客户端可以执行插件的真实处理器。
+    await inSettings(
+      instance,
+      `document.querySelector('[data-testid="mcp-client-policy-toggle"]').click(); true`
+    )
+    await inSettings(
+      instance,
+      `(() => {
+        const policy = document.querySelector('[data-testid="mcp-tool-policy-select-${toolName}"]');
+        policy.value = 'allow';
+        policy.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      })()`
+    )
+    await expect
+      .poll(() =>
+        inSettings(
+          instance,
+          `window.ztools.internal.mcpClientsList().then(result => result.data[0].toolPolicies[${JSON.stringify(toolName)}])`
+        )
+      )
+      .toBe('allow')
+    const echoRes = await sendMcpHttp({
+      port: 36579,
+      headers,
+      body: {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: { name: toolName, arguments: { text: 'hello MCP' } }
+      }
+    })
+    expect(echoRes.json.result).toMatchObject({ structuredContent: { text: 'hello MCP' } })
+
+    // 紧急熔断继续阻止插件工具调用。
+
     await inSettings(
       instance,
       `document.querySelector('[data-testid="mcp-kill-switch-toggle"]').click(); true`
@@ -304,9 +341,9 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
       headers: { Authorization: `Bearer ${plainToken}` },
       body: {
         jsonrpc: '2.0',
-        id: 5,
+        id: 6,
         method: 'tools/call',
-        params: { name: 'cai_flow_list', arguments: {} }
+        params: { name: toolName, arguments: {} }
       }
     })
     expect((killRes.json.error as { code?: number })?.code).toBe(-32003)
@@ -320,7 +357,7 @@ test('通过设置页管理 MCP 枢纽并验证实时工具调用、审批浮窗
       .poll(() =>
         inSettings(instance, 'document.querySelector("[data-testid=mcp-audit-list]")?.innerText')
       )
-      .toContain('cai_clipboard_write')
+      .toContain(toolName)
   } finally {
     await application?.close()
     await fs.rm(root, { recursive: true, force: true })

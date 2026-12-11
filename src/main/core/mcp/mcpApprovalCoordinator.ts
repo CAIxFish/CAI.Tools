@@ -54,138 +54,29 @@ interface PendingApprovalEntry {
 }
 
 /**
- * 将工具调用参数翻译成人类可读的中文动作摘要与风险提示，避免用户面对原始 JSON。
+ * 生成包含客户端、插件与工具名称的审批摘要和风险提示。
  * @param clientDisplayName 发起调用的客户端展示名。
  * @param tool 目标工具描述符。
- * @param args 原始调用参数。
  * @returns 可读摘要与告警提示数组。
  */
 export function buildToolHumanSummary(
   clientDisplayName: string,
-  tool: McpToolDescriptor,
-  args: Record<string, unknown>
+  tool: McpToolDescriptor
 ): { humanSummary: string; warnings: string[] } {
   const warnings: string[] = []
   if (tool.riskLevel === 'R3') {
-    warnings.push('高危桌面交互，仅允许单次授权')
+    warnings.push('高风险工具，仅允许单次授权')
   }
 
-  switch (tool.mcpName) {
-    case 'cai_clipboard_get_latest': {
-      const includeImage = args.includeImageData === true ? '（含图片数据）' : ''
-      return {
-        humanSummary: `${clientDisplayName} 请求读取当前系统剪贴板最新内容${includeImage}`,
-        warnings
-      }
-    }
-    case 'cai_clipboard_search': {
-      const query =
-        typeof args.query === 'string' && args.query.trim() ? `“${args.query.trim()}”` : '全部记录'
-      const limit = typeof args.limit === 'number' ? Math.trunc(args.limit) : 10
-      const sinceHours = typeof args.sinceHours === 'number' ? Math.trunc(args.sinceHours) : 24
-      if (args.includeFavorites === true) {
-        warnings.push('包含剪贴板收藏夹检索请求')
-      }
-      return {
-        humanSummary: `${clientDisplayName} 请求搜索最近 ${sinceHours} 小时内 ${query} 的剪贴板摘要（最多 ${limit} 条）`,
-        warnings
-      }
-    }
-    case 'cai_clipboard_get_item':
-      return {
-        humanSummary: `${clientDisplayName} 请求读取单条剪贴板历史详情（ID: ${String(args.id || '')}）`,
-        warnings
-      }
-    case 'cai_clipboard_write': {
-      const writeType = args.type === 'file' ? '文件路径列表' : '文本内容'
-      return {
-        humanSummary: `${clientDisplayName} 请求向系统剪贴板写入${writeType}（不触发自动粘贴）`,
-        warnings
-      }
-    }
-    case 'cai_desktop_active_context':
-      return {
-        humanSummary: `${clientDisplayName} 请求获取当前桌面活动窗口与应用路径上下文`,
-        warnings
-      }
-    case 'cai_desktop_capture_region': {
-      const reason =
-        typeof args.reason === 'string' && args.reason.trim() ? `：${args.reason.trim()}` : ''
-      return {
-        humanSummary: `${clientDisplayName} 请求唤起桌面区域截图框（需由您手动框选出图）${reason}`,
-        warnings
-      }
-    }
-    case 'cai_flow_list':
-      return {
-        humanSummary: `${clientDisplayName} 请求读取已保存的字符串常用处理流列表`,
-        warnings
-      }
-    case 'cai_flow_run':
-      return {
-        humanSummary: `${clientDisplayName} 请求执行本地确定性字符串处理流`,
-        warnings
-      }
-    case 'cai_translate_offline':
-      return {
-        humanSummary: `${clientDisplayName} 请求使用本地离线引擎翻译文本`,
-        warnings
-      }
-    case 'cai_agents_status':
-      return {
-        humanSummary: `${clientDisplayName} 请求读取本机 AI 客户端版本与缓存额度状态`,
-        warnings
-      }
-    case 'cai_notify_user':
-      return {
-        humanSummary: `${clientDisplayName} 请求向桌面发送一条提醒通知`,
-        warnings
-      }
-    case 'cai_desktop_activate_window':
-      return {
-        humanSummary: `${clientDisplayName} 请求将指定桌面窗口前置激活`,
-        warnings
-      }
-    case 'cai_user_ask_confirm':
-      return {
-        humanSummary: `${clientDisplayName} 请求弹出桌面确认选择框：${String(args.title || '')}`,
-        warnings
-      }
-    case 'cai_browser_fetch_markdown':
-      return {
-        humanSummary: `${clientDisplayName} 请求通过隔离浏览器抓取白名单网页正文：${String(args.url || '')}`,
-        warnings
-      }
-    case 'cai_browser_open_interactive':
-      return {
-        humanSummary: `${clientDisplayName} 请求打开可见的隔离浏览器窗口：${String(args.url || '')}`,
-        warnings
-      }
-    case 'cai_browser_run_steps':
-      return {
-        humanSummary: `${clientDisplayName} 请求在隔离浏览器窗口 #${String(args.windowId || '')} 执行结构化页面交互`,
-        warnings
-      }
-    case 'cai_command_launch':
-      return {
-        humanSummary: `${clientDisplayName} 请求启动本机插件指令：${String(args.pluginName || '')}`,
-        warnings
-      }
-    case 'cai_input_paste_to_active':
-      return {
-        humanSummary: `${clientDisplayName} 请求向应用「${String(args.expectedApp || '')}」写入并自动粘贴文本`,
-        warnings
-      }
-    default:
-      return {
-        humanSummary: `${clientDisplayName} 请求调用${tool.source === 'plugin' ? `插件 ${tool.pluginName || ''} 的 ` : ''}工具 ${tool.mcpName}`,
-        warnings
-      }
+  const toolLabel = tool.pluginName ? `插件 ${tool.pluginName} 的工具` : '工具'
+  return {
+    humanSummary: `${clientDisplayName} 请求调用${toolLabel} ${tool.mcpName}`,
+    warnings
   }
 }
 
 /**
- * 串行管理桌面 MCP 交互审批队列，支持 30 秒 fail-closed 超时与客户端断连自动取消。
+ * 串行管理 MCP 工具交互审批队列，支持 30 秒 fail-closed 超时与客户端断连自动取消。
  */
 export class McpApprovalCoordinator {
   private readonly presenter: McpApprovalPresenter
@@ -222,7 +113,7 @@ export class McpApprovalCoordinator {
     }
 
     const createdAt = this.now()
-    const { humanSummary, warnings } = buildToolHumanSummary(client.displayName, tool, args)
+    const { humanSummary, warnings } = buildToolHumanSummary(client.displayName, tool)
     const request: McpApprovalRequest = {
       requestId: randomUUID(),
       clientId: client.clientId,

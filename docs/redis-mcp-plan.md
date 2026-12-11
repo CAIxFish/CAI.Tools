@@ -1,6 +1,6 @@
 # CAI.Tools Redis MCP 首版开发任务拆解
 
-关联文档：[首版技术设计](redis-mcp-design.md) · [数据库 MCP 开发任务拆解](database-mcp-plan.md) · [现有 MCP 架构](desktop-mcp-hub-design.md)
+关联文档：[首版技术设计](redis-mcp-design.md) · [数据库 MCP 开发任务拆解](database-mcp-plan.md) · [现有 MCP 架构](https://github.com/CAIxFish/CAI.Tools/blob/636dd758e445c46bdd9150e7ee4d85d8c38d1284/docs/desktop-mcp-hub-design.md)
 
 ## 总体推进顺序与并行策略
 

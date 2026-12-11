@@ -7,7 +7,7 @@ import { NativeLogger } from '../../core/native/index.js'
 import clipboardManager from '../../managers/clipboardManager.js'
 import detachedWindowManager from '../../core/detachedWindowManager.js'
 import httpServer from '../../core/httpServer.js'
-import mcpServer, { mcpOnboarding } from '../../core/mcpServer.js'
+import mcpServer from '../../core/mcpServer.js'
 import superPanelManager from '../../core/superPanelManager.js'
 import translationManager from '../../core/translationManager.js'
 import { localNeuralVoiceManager } from '../../core/voice/voiceProviderRegistry'
@@ -36,7 +36,6 @@ import type {
   McpClientCreateInput,
   McpClientUpdatePatch,
   McpDataGuardConfig,
-  McpOnboardingAgentId,
   McpServerConfig
 } from '../../../shared/mcp/mcpTypes'
 import agentUpdates from '../../core/agentUpdates/agentUpdatesMonitor'
@@ -2010,100 +2009,6 @@ export class InternalPluginAPI {
       }
       mcpServer.clearAuditLogs()
       return { success: true }
-    })
-
-    // 探测本机支持一键接入的 AI 客户端及配置状态
-    ipcMain.handle('internal:mcp-onboarding-detect', async (event) => {
-      if (!requireInternalPlugin(this.pluginManager, event)) {
-        throw new PermissionDeniedError('internal:mcp-onboarding-detect')
-      }
-      try {
-        const data = await mcpOnboarding.detect()
-        return { success: true, data }
-      } catch (error: unknown) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : '探测本机 Agent 失败'
-        }
-      }
-    })
-
-    // 生成指定客户端的 MCP 接入配置预览与原文件哈希
-    ipcMain.handle(
-      'internal:mcp-onboarding-preview',
-      async (event, agentId: McpOnboardingAgentId, plainToken?: string) => {
-        if (!requireInternalPlugin(this.pluginManager, event)) {
-          throw new PermissionDeniedError('internal:mcp-onboarding-preview')
-        }
-        try {
-          const data = await mcpOnboarding.preview(agentId, plainToken)
-          return { success: true, data }
-        } catch (error: unknown) {
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : '生成接入配置预览失败'
-          }
-        }
-      }
-    )
-
-    // 校验原文件哈希后安全备份并写入目标客户端配置
-    ipcMain.handle(
-      'internal:mcp-onboarding-apply',
-      async (
-        event,
-        agentId: McpOnboardingAgentId,
-        plainToken: string,
-        expectedHash: string | null
-      ) => {
-        if (!requireInternalPlugin(this.pluginManager, event)) {
-          throw new PermissionDeniedError('internal:mcp-onboarding-apply')
-        }
-        try {
-          const data = await mcpOnboarding.apply(agentId, plainToken, expectedHash)
-          return { success: true, data }
-        } catch (error: unknown) {
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : '写入配置失败'
-          }
-        }
-      }
-    )
-
-    // 从备份快照回滚目标客户端配置
-    ipcMain.handle(
-      'internal:mcp-onboarding-rollback',
-      async (event, agentId: McpOnboardingAgentId) => {
-        if (!requireInternalPlugin(this.pluginManager, event)) {
-          throw new PermissionDeniedError('internal:mcp-onboarding-rollback')
-        }
-        try {
-          await mcpOnboarding.rollback(agentId)
-          return { success: true }
-        } catch (error: unknown) {
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : '回滚配置失败'
-          }
-        }
-      }
-    )
-
-    // 向本机 MCP 服务发起真实连通性探测
-    ipcMain.handle('internal:mcp-onboarding-probe', async (event, plainToken: string) => {
-      if (!requireInternalPlugin(this.pluginManager, event)) {
-        throw new PermissionDeniedError('internal:mcp-onboarding-probe')
-      }
-      try {
-        const data = await mcpOnboarding.probe(plainToken)
-        return { success: true, data }
-      } catch (error: unknown) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : '连通性探测失败'
-        }
-      }
     })
   }
 }

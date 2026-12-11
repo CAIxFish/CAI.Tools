@@ -5,7 +5,9 @@ const token = (process.env.CAI_MCP_TOKEN || '').trim()
 const endpointUrl = (process.env.CAI_MCP_URL || 'http://127.0.0.1:36579/mcp').trim()
 
 if (!token) {
-  process.stderr.write('[cai-mcp-bridge] 缺少环境变量 CAI_MCP_TOKEN，无法连接 CAI MCP 枢纽。\n')
+  process.stderr.write(
+    '[cai-mcp-bridge] 缺少环境变量 CAI_MCP_TOKEN，无法连接 CAI.Tools 插件 MCP 服务。\n'
+  )
   process.exit(1)
 }
 

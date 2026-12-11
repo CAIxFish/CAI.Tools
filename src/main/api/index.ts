@@ -174,8 +174,7 @@ class APIManager {
     httpServer.init().catch((error) => {
       console.error('[API] HTTP 服务初始化失败:', error)
     })
-    // 初始化 MCP 服务，并共享统一插件启动链路。
-    mcpServer.setPluginLauncher((options) => this.launchPlugin(options))
+    // 初始化第三方插件 MCP 服务。
     mcpServer.init().catch((error) => {
       console.error('[API] MCP 服务初始化失败:', error)
     })

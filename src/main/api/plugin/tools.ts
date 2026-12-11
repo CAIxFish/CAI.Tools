@@ -338,7 +338,7 @@ class PluginToolsAPI {
         .join('__')
         .replace(/^_+|_+$/g, '') || 'plugin'
     const candidate = `${safePluginName}_${toolName}`
-    // 保留 `cai_` 前缀专供内置桌面工具使用，插件不得抢占该命名空间。
+    // 继续保留 `cai_` 前缀，使既有插件工具的对外名称保持兼容。
     return candidate.startsWith('cai_') ? `plugin_${candidate}` : candidate
   }
 }

@@ -37,7 +37,7 @@ Start CAI and press `Alt+Z` on Windows or `Option+Z` on macOS. You can change th
 - **String workflows and offline translation.** Chain text transformations such as JSON formatting, decoding, and SQL `IN` lists. Save frequently used workflows as launcher commands. Translate locally once the language models are downloaded.
 - **Password Vault.** Store credentials and TOTP secrets in a local encrypted vault. **Paste and fill** extracts fields from supported connection text for you to review before saving. Windows authentication is optional.
 - **AI Apps.** Check quotas and client updates for supported apps.
-- **Desktop MCP and HTTP API.** Enable local integrations in Settings. MCP supports per-client tool permissions, confirmation prompts, and read-only database tools. The HTTP API can launch plugins and control the launcher.
+- **Plugin MCP and HTTP API.** Enable local integrations in Settings. MCP exposes tools declared by installed plugins, with per-client permissions and confirmation prompts. The HTTP API can launch plugins and control the launcher.
 
 ## 📸 Preview
 
@@ -185,7 +185,6 @@ CAI.Tools/
 - [CONTRIBUTING.md](./CONTRIBUTING.md) - Contribution workflow and commit conventions
 - [changelog.md](./changelog.md) - Version history
 - [docs/releasing.md](./docs/releasing.md) - Stable and preview release channels
-- [docs/desktop-mcp-hub-design.md](./docs/desktop-mcp-hub-design.md) - Desktop MCP design
 - [docs/http-api.md](./docs/http-api.md) - HTTP API reference
 - [docs/provider-development-guide.md](./docs/provider-development-guide.md) - AI provider development guide
 - [internal-plugins/string-tools/README.md](./internal-plugins/string-tools/README.md) - String tools plugin guide

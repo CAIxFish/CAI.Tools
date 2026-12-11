@@ -37,7 +37,7 @@ Windows 安装版默认自动检查更新，下载和安装前会请你确认。
 - **字符串工作流与离线翻译。** 将 JSON 格式化、解码、SQL `IN` 拼接等动作串成流程，常用流程可保存为启动器指令。下载语言模型后可在本机离线翻译。
 - **密码箱。** 在本地加密保存凭据和 TOTP 密钥。「粘贴并填充」可从支持的连接信息中识别字段，核对后再保存。Windows 上可选用系统身份验证解锁。
 - **AI 应用。** 查看受支持应用的额度与客户端更新。
-- **桌面 MCP 与 HTTP API。** 在设置中开启本地集成。MCP 提供按客户端分配工具权限、操作确认和只读数据库工具。HTTP API 支持调用启动器和启动插件。
+- **插件 MCP 与 HTTP API。** 在设置中开启本地集成。MCP 提供已安装插件声明的工具，支持按客户端配置权限和操作审批。HTTP API 支持调用启动器和启动插件。
 
 ## 📸 预览
 
@@ -185,7 +185,6 @@ CAI/
 - [CONTRIBUTING.md](./CONTRIBUTING.md) - 贡献流程与提交规范
 - [changelog.md](./changelog.md) - 版本变更记录
 - [docs/releasing.md](./docs/releasing.md) - 正式与预览发布通道
-- [docs/desktop-mcp-hub-design.md](./docs/desktop-mcp-hub-design.md) - 桌面 MCP 设计说明
 - [docs/http-api.md](./docs/http-api.md) - HTTP API 接口说明
 - [docs/provider-development-guide.md](./docs/provider-development-guide.md) - AI Provider 开发指南
 - [internal-plugins/string-tools/README.md](./internal-plugins/string-tools/README.md) - 字符串处理插件说明

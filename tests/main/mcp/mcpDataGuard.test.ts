@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   createDefaultDataGuardConfig,
-  isPrivacyApp,
   redactSecretsInText,
   sanitizeToolOutput,
-  shouldMarkClipboardItemPrivate,
-  truncateUtf8,
-  validateBrowserUrl
+  truncateUtf8
 } from '../../../src/main/core/mcp/mcpDataGuard'
 import {
   getStorageScopeForKey,
@@ -62,36 +59,6 @@ describe('MCP Data Guard 与存储路由隔离', () => {
     expect(sanitized.redacted).toBe(true)
     expect(content[0].text).toContain('[REDACTED_SECRET]')
     expect(content[1].data).toBe('sk-1234567890abcdef123456')
-  })
-
-  it('识别隐私应用黑名单并拦截 SSRF 内网/非白名单 URL', () => {
-    const config = createDefaultDataGuardConfig()
-    expect(isPrivacyApp('1Password', undefined, config)).toBe(true)
-    expect(isPrivacyApp('Code.exe', 'com.microsoft.VSCode', config)).toBe(false)
-    expect(shouldMarkClipboardItemPrivate('Bitwarden.exe', undefined, null)).toBe(true)
-    expect(
-      shouldMarkClipboardItemPrivate('MyVault', undefined, { privacyAppBlacklist: ['MyVault'] })
-    ).toBe(true)
-    expect(shouldMarkClipboardItemPrivate('Code.exe', undefined, null)).toBe(false)
-
-    const allowlist = ['docs.example.com', '*.github.com']
-    expect(
-      validateBrowserUrl('file:///C:/Windows/System32/drivers/etc/hosts', allowlist).allowed
-    ).toBe(false)
-    expect(validateBrowserUrl('http://127.0.0.1:36579/mcp', allowlist).allowed).toBe(false)
-    expect(validateBrowserUrl('http://localhost:36578', allowlist).allowed).toBe(false)
-    expect(validateBrowserUrl('http://10.0.0.5/admin', allowlist).allowed).toBe(false)
-    expect(validateBrowserUrl('http://172.16.0.1/admin', allowlist).allowed).toBe(false)
-    expect(validateBrowserUrl('http://192.168.1.1/admin', allowlist).allowed).toBe(false)
-    expect(validateBrowserUrl('http://169.254.169.254/latest/meta-data', allowlist).allowed).toBe(
-      false
-    )
-    expect(validateBrowserUrl('http://[::1]:36579/mcp', allowlist).allowed).toBe(false)
-    expect(validateBrowserUrl('http://[::ffff:127.0.0.1]:36579/mcp', allowlist).allowed).toBe(false)
-    expect(validateBrowserUrl('https://evil.com/phishing', allowlist).allowed).toBe(false)
-
-    expect(validateBrowserUrl('https://docs.example.com/guide', allowlist).allowed).toBe(true)
-    expect(validateBrowserUrl('https://api.github.com/repos', allowlist).allowed).toBe(true)
   })
 
   it('保证全部 MCP 配置、客户端密钥哈希与审计日志路由至 device 库且不入 Git Mirror', () => {

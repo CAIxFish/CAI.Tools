@@ -101,7 +101,6 @@ export class McpClientStore {
       enabled: true,
       toolPolicies: {},
       pluginPolicies: {},
-      domainAllowlist: [],
       createdAt: this.now()
     }
 
@@ -142,9 +141,6 @@ export class McpClientStore {
         : {}),
       ...(patch.pluginPolicies !== undefined
         ? { pluginPolicies: this.normalizePolicyMap(patch.pluginPolicies) }
-        : {}),
-      ...(patch.domainAllowlist !== undefined
-        ? { domainAllowlist: this.normalizeDomainAllowlist(patch.domainAllowlist) }
         : {})
     }
 
@@ -268,21 +264,6 @@ export class McpClientStore {
   }
 
   /**
-   * 规范化域名白名单列表（去重、小写、去除空白）。
-   * @param raw 原始域名数组。
-   * @returns 规范化后的域名数组。
-   */
-  private normalizeDomainAllowlist(raw: unknown[]): string[] {
-    const seen = new Set<string>()
-    for (const item of raw) {
-      if (typeof item !== 'string') continue
-      const normalized = item.trim().toLowerCase()
-      if (normalized) seen.add(normalized)
-    }
-    return [...seen]
-  }
-
-  /**
    * 从设备库读取全部客户端档案并剔除畸形记录。
    * @returns 合法客户端档案列表。
    */
@@ -320,8 +301,7 @@ export class McpClientStore {
     return {
       ...rest,
       toolPolicies: { ...(profile.toolPolicies || {}) },
-      pluginPolicies: { ...(profile.pluginPolicies || {}) },
-      domainAllowlist: [...(profile.domainAllowlist || [])]
+      pluginPolicies: { ...(profile.pluginPolicies || {}) }
     }
   }
 }

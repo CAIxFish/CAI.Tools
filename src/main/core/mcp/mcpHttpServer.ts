@@ -85,26 +85,6 @@ export type McpApprovalHandler = (params: {
 }>
 
 /**
- * 复用主进程统一插件启动入口的回调契约。
- */
-export type McpPluginLauncher = (options: {
-  path: string
-  type: 'plugin'
-  featureCode?: string
-  param?: {
-    payload?: unknown
-    type: string
-    code: string
-  }
-  name?: string
-  cmdType?: string
-}) => Promise<{
-  success?: boolean
-  error?: string
-  [key: string]: unknown
-}>
-
-/**
  * McpHttpServer 构造依赖。
  */
 export interface McpServerDependencies {
@@ -132,7 +112,7 @@ class McpProtocolError extends Error {
 }
 
 /**
- * CAI Desktop MCP Hub 服务端核心实现。
+ * CAI.Tools MCP 服务端核心实现。
  * 负责本地回环传输加固、多客户端鉴权、策略求值、数据脱敏与调用审计。
  */
 export class McpHttpServer {
@@ -152,7 +132,6 @@ export class McpHttpServer {
   private readonly now: () => number
   private approvalHandler: McpApprovalHandler | null
   private approvalCancelHandler: (() => void) | null = null
-  private pluginLauncher: McpPluginLauncher | null = null
   private powerListenersAttached = false
 
   private readonly handleSystemLockOrSuspend = (): void => {
@@ -162,7 +141,7 @@ export class McpHttpServer {
   }
 
   /**
-   * 构造 Desktop MCP Hub 服务实例。
+   * 构造 MCP 服务实例。
    * @param deps 注入的存储、插件工具桥接及系统监听依赖。
    */
   constructor(private readonly deps: McpServerDependencies) {
@@ -381,40 +360,6 @@ export class McpHttpServer {
   ): void {
     this.approvalHandler = handler
     this.approvalCancelHandler = onCancel ?? null
-  }
-
-  /**
-   * 注入统一插件启动器，供 V2 受控动作工具复用应用内启动链路。
-   * @param launcher 负责启动指定插件功能的异步函数。
-   * @returns 无返回值。
-   */
-  public setPluginLauncher(launcher: McpPluginLauncher | null): void {
-    this.pluginLauncher = launcher
-  }
-
-  /**
-   * 调用已注入的插件启动器执行受控启动。
-   * @param options 启动参数。
-   * @returns 启动结果。
-   */
-  public async launchPluginCommand(options: Parameters<McpPluginLauncher>[0]): Promise<{
-    success?: boolean
-    error?: string
-    [key: string]: unknown
-  }> {
-    if (!this.pluginLauncher) {
-      return { success: false, error: '插件启动器尚未就绪' }
-    }
-    return await this.pluginLauncher(options)
-  }
-
-  /**
-   * 获取指定客户端配置的浏览器域名白名单。
-   * @param clientId 客户端唯一标识。
-   * @returns 域名白名单数组。
-   */
-  public getClientDomainAllowlist(clientId: string): string[] {
-    return this.clientStore.getClientById(clientId)?.domainAllowlist ?? []
   }
 
   /**
@@ -650,7 +595,6 @@ export class McpHttpServer {
           enabled: true,
           toolPolicies: {},
           pluginPolicies: {},
-          domainAllowlist: [],
           createdAt: 0
         }
       }

@@ -15,9 +15,6 @@ import {
   WINDOWS_CLIPBOARD_EXCLUDE_FORMAT
 } from '../utils/windowsSensitiveClipboard'
 import api from '../api'
-import databaseAPI from '../api/shared/database'
-import { HOST_STORAGE_KEYS } from '../../shared/storageKeys'
-import { shouldMarkClipboardItemPrivate } from '../core/mcp/mcpDataGuard'
 import pluginManager from './pluginManager'
 import ClipboardMonitor, { WindowMonitor, WindowManager } from '../core/native'
 // 剪贴板类型
@@ -56,7 +53,6 @@ interface ClipboardItem {
   resolution?: string // image: 图片分辨率 "width * height"
   preview?: string // 预览文本
   favorite?: boolean
-  private?: boolean // 命中隐私应用黑名单时标记，对外部 MCP 隐藏
 }
 
 export interface ClipboardHistoryQuery {
@@ -366,17 +362,6 @@ class ClipboardManager {
         const item = await this.createHistoryItem(captured, timestamp, hash, !this.paused)
         item.appName = source?.app
         item.bundleId = source?.bundleId
-        // 采集阶段即对密码管理器等隐私应用来源打标，防止后续被外部 MCP 读取。
-        if (
-          shouldMarkClipboardItemPrivate(
-            item.appName,
-            item.bundleId,
-            databaseAPI.dbGet(HOST_STORAGE_KEYS.mcpDataGuard)
-          )
-        ) {
-          item.private = true
-        }
-
         // 暂停时旧插件仍能收到剪贴板变化，但不会生成历史文档或托管图片。
         if (this.paused) {
           pluginManager?.sendPluginMessage('clipboard-change', item)

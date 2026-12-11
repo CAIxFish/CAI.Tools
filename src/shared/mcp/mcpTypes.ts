@@ -57,7 +57,6 @@ export interface McpClientProfile {
   enabled: boolean
   toolPolicies: Record<string, McpPermissionDecision>
   pluginPolicies: Record<string, McpPermissionDecision>
-  domainAllowlist: string[]
   createdAt: number
   lastSeenAt?: number
 }
@@ -79,10 +78,7 @@ export interface McpClientCreateInput {
  * 更新 MCP 客户端配置的补丁参数。
  */
 export type McpClientUpdatePatch = Partial<
-  Pick<
-    McpClientProfile,
-    'displayName' | 'preset' | 'enabled' | 'toolPolicies' | 'pluginPolicies' | 'domainAllowlist'
-  >
+  Pick<McpClientProfile, 'displayName' | 'preset' | 'enabled' | 'toolPolicies' | 'pluginPolicies'>
 >
 
 /**
@@ -98,11 +94,8 @@ export interface McpClientSecretResult {
  */
 export interface McpDataGuardConfig {
   redactSecrets: boolean
-  privacyAppBlacklist: string[]
-  allowFavoriteClipboardSearch: boolean
   maxTextResponseBytes: number
   rateLimitPerMinute: number
-  browserDomainAllowlist: string[]
 }
 
 /**
@@ -200,47 +193,4 @@ export interface McpApprovalResolution {
 export interface McpApprovalQueueSnapshot {
   current: McpApprovalRequest | null
   pendingCount: number
-}
-
-/**
- * 支持一键接入向导的本机 AI 客户端标识。
- */
-export type McpOnboardingAgentId = 'antigravity' | 'codex' | 'trae' | 'qoder'
-
-/**
- * 探测到的本机 AI 客户端与 MCP 配置状态。
- */
-export interface McpOnboardingAgentInfo {
-  agentId: McpOnboardingAgentId
-  displayName: string
-  installed: boolean
-  configPath: string
-  configFormat: 'json' | 'toml'
-  configured: boolean
-  supportsAutoApply: boolean
-  hasBackup: boolean
-}
-
-/**
- * 接入配置预览与并发冲突校验载荷。
- */
-export interface McpOnboardingPreview {
-  agentId: McpOnboardingAgentId
-  configPath: string
-  expectedHash: string | null
-  httpSnippet: string
-  stdioSnippet: string
-  mergedConfigPreview: string
-  supportsAutoApply: boolean
-}
-
-/**
- * MCP 连通性自检探测结果。
- */
-export interface McpOnboardingProbeResult {
-  ok: boolean
-  latencyMs: number
-  toolCount: number
-  protocolVersion?: string
-  error?: string
 }

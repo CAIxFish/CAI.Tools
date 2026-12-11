@@ -20,7 +20,6 @@ function makeClient(): McpClientProfile {
     enabled: true,
     toolPolicies: {},
     pluginPolicies: {},
-    domainAllowlist: [],
     createdAt: 1000
   }
 }
@@ -124,7 +123,7 @@ describe('MCP 桌面审批协调器（McpApprovalCoordinator）', () => {
     const coordinator = new McpApprovalCoordinator({ presenter: spy.presenter })
     const r3Tool = makeTool({ mcpName: 'cai_input_paste_to_active', riskLevel: 'R3' })
 
-    const { humanSummary, warnings } = buildToolHumanSummary('Codex CLI', r3Tool, {})
+    const { humanSummary, warnings } = buildToolHumanSummary('Codex CLI', r3Tool)
     expect(humanSummary).toContain('Codex CLI')
     expect(warnings.some((w) => w.includes('单次授权'))).toBe(true)
 
