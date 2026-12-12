@@ -9,6 +9,8 @@ import type { DbDoc } from '../../src/main/core/lmdb/types'
 vi.mock('../../resources/preload.js?asset', () => ({ default: 'fixture-preload.js' }))
 
 const mocks = vi.hoisted(() => ({
+  frame: { url: '' },
+  boardInit: vi.fn(),
   shortcuts: new Map<string, () => void | Promise<void>>(),
   handlers: new Map<string, (...args: any[]) => Promise<any>>(),
   docs: new Map<string, DbDoc>(),
@@ -71,7 +73,17 @@ vi.mock('electron', () => ({
     isDestroyed = vi.fn().mockReturnValue(false)
     destroy = vi.fn()
     showInactive = vi.fn()
-    webContents = { executeJavaScript: vi.fn().mockResolvedValue(undefined) }
+    setContentProtection = vi.fn()
+    loadFile = vi.fn().mockResolvedValue(undefined)
+    webContents = {
+      mainFrame: mocks.frame,
+      ipc: {
+        handle: (name: string, handler: (...args: any[]) => Promise<any>) =>
+          mocks.handlers.set(name, handler)
+      },
+      send: mocks.boardInit,
+      executeJavaScript: vi.fn().mockResolvedValue(undefined)
+    }
   },
   globalShortcut: {
     register: (key: string, run: () => void) => !!mocks.shortcuts.set(key, run),
@@ -592,6 +604,37 @@ describe('clipboard history host', () => {
       startPasteQueue(ids, clipboardManager.getClipboardRevision(), () => true)
     ).rejects.toThrow('快捷键不可用')
     expect([...mocks.shortcuts.keys()]).toEqual(['Ctrl+V'])
+  })
+
+  it('limits the floating board to its own frame and sends edited values out of order without taking Ctrl+V', async () => {
+    seed('a', { content: '初始值' })
+    seed('b', { content: '端口' })
+    mocks.frame.url = pathToFileURL(path.join(pluginPath, 'board.html')).href
+    const ids = ['a', 'b']
+    let active = true
+    const values = ['地址', '3306', '地址,3306']
+    await startPasteQueue(ids, await clipboardManager.prepareTextQueue(ids), () => active, {
+      values,
+      pluginPath
+    })
+    const pick = mocks.handlers.get('board:pick')!
+    const event = { senderFrame: mocks.frame }
+    expect(mocks.boardInit).toHaveBeenCalledWith('board:init', values)
+    expect(mocks.shortcuts.has('Ctrl+V')).toBe(false)
+    expect(await pick({ senderFrame: { ...mocks.frame } }, 1)).toBe(false)
+    expect(await pick(event, 3)).toBe(false)
+    expect(mocks.writeText).not.toHaveBeenCalled()
+    for (const index of [1, 0, 1, 2]) expect(await pick(event, index)).toBe(true)
+    expect(mocks.writeText.mock.calls.map((call) => call[0])).toEqual([
+      '3306',
+      '地址',
+      '3306',
+      '地址,3306'
+    ])
+    active = false
+    expect(await pick(event, 0)).toBe(false)
+    expect(mocks.simulatePaste).toHaveBeenCalledTimes(4)
+    expect(mocks.shortcuts.size).toBe(0)
   })
 
   it('rejects mixed or missing queue items before any write', async () => {

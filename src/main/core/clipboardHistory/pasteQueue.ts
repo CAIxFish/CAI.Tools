@@ -1,3 +1,5 @@
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { BrowserWindow, globalShortcut, screen } from 'electron'
 import clipboardManager, { ClipboardHistoryError } from '../../managers/clipboardManager'
 import doubleTapManager from '../doubleTapManager'
@@ -14,25 +16,28 @@ export function cancelPasteQueue(): void {
 }
 
 /**
- * 在原窗口内按用户每次 Ctrl+V 逐条发送文本，不预写下一条。
+ * 在原窗口内按用户每次点选或 Ctrl+V 逐条发送文本，不预写下一条。
  * @param ids 已验证的有序文本记录。
  * @param revision 进入队列前的外部复制版本。
  * @param foreground 检查原始目标是否仍在前台。
+ * @param board 可选的自由点选数据和内置资源目录。
  * @returns 悬浮提示加载并注册快捷键后结束的 Promise。
  * @throws 快捷键不可用、前台变化或提示窗加载失败时抛错。
  */
 export async function startPasteQueue(
   ids: string[],
   revision: number,
-  foreground: () => boolean
+  foreground: () => boolean,
+  board?: { values: string[]; pluginPath: string }
 ): Promise<void> {
   cancelPasteQueue()
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  const height = board ? Math.min(488, area.height - 40) : 88
   const panel = new BrowserWindow({
-    x: area.x + area.width - 320,
-    y: area.y + area.height - 110,
-    width: 300,
-    height: 88,
+    x: area.x + area.width - 340,
+    y: area.y + area.height - height - 20,
+    width: board ? 320 : 300,
+    height,
     show: false,
     focusable: false,
     skipTaskbar: true,
@@ -40,7 +45,12 @@ export async function startPasteQueue(
     frame: false,
     resizable: false,
     backgroundColor: '#172136',
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
+    webPreferences: {
+      preload: board ? path.join(board.pluginPath, 'board-preload.js') : undefined,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
   })
   const owned = new Set<string>()
   let index = 0
@@ -143,24 +153,99 @@ export async function startPasteQueue(
     }
   }
 
+  /**
+   * 仅响应当前板的显式点选。自由模式不接管 Ctrl+V 或自动切换字段。
+   * @param pick 当前会话的行号或关闭指令。
+   * @returns 原生粘贴按键是否已经发送。
+   */
+  async function choose(pick: unknown): Promise<boolean> {
+    if (!board || pick === 'exit' || !valid()) {
+      stop()
+      return false
+    }
+    if (
+      busy ||
+      typeof pick !== 'number' ||
+      !Number.isInteger(pick) ||
+      pick < 0 ||
+      pick >= board.values.length
+    )
+      return false
+    busy = true
+    let sent = false
+    try {
+      // 等待期间窗口、剪贴板或会话改变时不再写入。
+      if (!(await doubleTapManager.waitForModifierKeysReleased()) || !valid()) return false
+      await clipboardManager.useHistoryItems(
+        ids,
+        {
+          canPaste: valid,
+          /**
+           * 在原生按键发送前最后一次核对剪贴板和目标窗口。
+           * @param current 取用内容是否仍与系统剪贴板匹配。
+           * @returns 按键分发后结束的 Promise。
+           */
+          async paste(current) {
+            if (!current() || !valid()) return
+            sent = WindowManager.simulatePaste()
+            if (sent) await new Promise((resolve) => setTimeout(resolve, 80))
+          }
+        },
+        board.values[pick]
+      )
+      if (sent) deadline = Date.now() + 60000
+      return sent
+    } catch {
+      return false
+    } finally {
+      busy = false
+      if (!valid()) stop()
+    }
+  }
+
   stopActive = stop
   panel.once('closed', stop)
   try {
-    // 固定页面只接收队列长度，不插入任何用户提供的文本。
-    panel.setIgnoreMouseEvents(true)
-    await panel.loadURL(
-      'data:text/html;charset=utf-8,' +
-        encodeURIComponent(`<!doctype html>
+    if (board) {
+      // 专属 IPC 仅接收可信顶层页面的索引，完整编辑内容不放入页面 URL。
+      const entry = path.join(board.pluginPath, 'board.html')
+      const wc = panel.webContents
+      wc.ipc.handle('board:pick', (event, pick: unknown) => {
+        if (
+          !event.senderFrame ||
+          event.senderFrame !== wc.mainFrame ||
+          event.senderFrame.url !== pathToFileURL(entry).href
+        )
+          return false
+        return choose(pick)
+      })
+      panel.setContentProtection(true)
+      await panel.loadFile(entry)
+      if (!valid()) throw new ClipboardHistoryError('窗口或剪贴板已变化，请重试')
+      wc.send(
+        'board:init',
+        board.values.map((v) => (v.length > 120 ? v.slice(0, 120) + '…' : v))
+      )
+      // 关闭按钮始终可用，Esc 已有绑定时不覆盖。
+      if (!globalShortcut.isRegistered('Escape') && globalShortcut.register('Escape', stop))
+        owned.add('Escape')
+    } else {
+      // 固定页面只接收队列长度，不插入任何用户提供的文本。
+      panel.setIgnoreMouseEvents(true)
+      await panel.loadURL(
+        'data:text/html;charset=utf-8,' +
+          encodeURIComponent(`<!doctype html>
       <meta charset="utf-8"><style>body{font:13px system-ui;color:#cbd5e1;margin:13px 17px}
       div{font-size:15px;color:white;margin-bottom:11px}b{color:#5eead4}span{float:right}</style>
       <div>连续粘贴 · <b>1</b> / ${ids.length}<span>Ctrl + V 粘贴</span></div>
       Alt + ↑ 回退&emsp;Alt + ↓ 跳过&emsp;Esc 退出`)
-    )
-    if (!valid()) throw new ClipboardHistoryError('窗口或剪贴板已变化，请重试')
-    bind('Escape', stop)
-    bind('Alt+Up', () => move(-1))
-    bind('Alt+Down', () => move(1))
-    bind('Ctrl+V', paste)
+      )
+      if (!valid()) throw new ClipboardHistoryError('窗口或剪贴板已变化，请重试')
+      bind('Escape', stop)
+      bind('Alt+Up', () => move(-1))
+      bind('Alt+Down', () => move(1))
+      bind('Ctrl+V', paste)
+    }
     timer = setInterval(() => {
       if (!valid()) stop()
     }, 150)

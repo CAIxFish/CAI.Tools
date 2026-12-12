@@ -137,6 +137,7 @@ export function registerClipboardHistoryIPC(
    * @param ids 用户选择的历史记录。
    * @param shouldPaste 是否需要发送粘贴按键。
    * @param queue 是否只恢复原窗口并准备连续粘贴。
+   * @param board 可选的悬浮板正文快照。
    * @returns 已发送粘贴按键时返回 true，单纯复制返回 false。
    * @throws 无法准备剪贴板内容或无法安全发送粘贴时抛错。
    */
@@ -144,7 +145,8 @@ export function registerClipboardHistoryIPC(
     event: IpcMainInvokeEvent,
     ids: string[],
     shouldPaste: boolean,
-    queue = false
+    queue = false,
+    board?: string[]
   ): Promise<boolean> {
     cancelPasteQueue()
     if (!shouldPaste) return clipboardManager.useHistoryItems(ids)
@@ -219,7 +221,12 @@ export function registerClipboardHistoryIPC(
             hidden = true
             if (!isCurrent()) throw new ClipboardHistoryError('剪贴板内容已变化，请重试')
             if (queue) {
-              await startPasteQueue(ids, revision, () => isTargetForeground(target))
+              await startPasteQueue(
+                ids,
+                revision,
+                () => isTargetForeground(target),
+                board ? { values: board, pluginPath } : undefined
+              )
               return
             }
             if (!isTargetForeground(target) || !WindowManager.simulatePaste()) {
@@ -277,6 +284,7 @@ export function registerClipboardHistoryIPC(
               success: true,
               dataUrl: await clipboardManager.previewHistoryImage(parseId(input.id))
             }
+          case 'board':
           case 'queue': {
             if (process.platform !== 'win32')
               throw new ClipboardHistoryError('连续粘贴仅支持 Windows')
@@ -287,7 +295,22 @@ export function registerClipboardHistoryIPC(
             ) {
               throw new ClipboardHistoryError('请选择 2 到 100 条文本')
             }
-            await useItems(event, input.ids.map(parseId), true, true)
+            let board: string[] | undefined
+            if (operation === 'board') {
+              // 限制单次会话总大小，禁止无效索引绕过历史的类型检查。
+              const values = input.values
+              if (
+                !Array.isArray(values) ||
+                !values.length ||
+                values.length > MAX_SELECTION ||
+                values.some((v) => typeof v !== 'string' || !v || v.includes('\0')) ||
+                values.reduce((n, v) => n + v.length, 0) > 1048576
+              ) {
+                throw new ClipboardHistoryError('悬浮板文本无效或过长')
+              }
+              board = values
+            }
+            await useItems(event, input.ids.map(parseId), true, true, board)
             return { success: true }
           }
           case 'use': {

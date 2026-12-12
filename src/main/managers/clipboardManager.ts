@@ -1105,10 +1105,15 @@ class ClipboardManager {
    * 完整校验并按顺序写入历史内容，不移除原记录。
    * @param ids 用户按取用顺序选择的历史记录 ID。
    * @param paste 可选的宿主目标校验和粘贴操作。
+   * @param draft 悬浮板的临时编辑正文，仍验证原始记录。
    * @returns 是否已发送粘贴动作。
    * @throws 类型不匹配、素材不可用或系统剪贴板写入失败时抛错。
    */
-  public useHistoryItems(ids: string[], paste?: ClipboardPasteAction): Promise<boolean> {
+  public useHistoryItems(
+    ids: string[],
+    paste?: ClipboardPasteAction,
+    draft?: string
+  ): Promise<boolean> {
     return this.enqueueHistory(async () => {
       const items = (await this.loadHistoryDocs(ids)).map((doc) => this.toHistoryItem(doc))
       const type = items[0].type
@@ -1124,7 +1129,7 @@ class ClipboardManager {
         if (items.some((item) => typeof item.content !== 'string' || !item.content)) {
           throw new ClipboardHistoryError('文本已不可用')
         }
-        data = items.map((item) => item.content).join('\n')
+        data = draft ?? items.map((item) => item.content).join('\n')
       } else if (type === 'file') {
         if (items.some((item) => !item.files?.length))
           throw new ClipboardHistoryError('文件已不可用')
