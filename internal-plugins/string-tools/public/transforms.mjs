@@ -255,9 +255,21 @@ function decodeReplacementNewlines(value) {
  * @throws {Error} 正则表达式无效。
  */
 export function replaceText(text, options = {}) {
+  // 对外保留原有纯文本返回值。
+  return replaceWithCount(text, options).output
+}
+
+/**
+ * 在同一次替换中记录匹配次数，保留原生捕获组展开行为。
+ * @param {string} text 原始文本。
+ * @param {object} options 查找和替换选项。
+ * @returns {{output: string, count: number}} 输出和实际替换次数。
+ * @throws {Error} 正则表达式无效。
+ */
+export function replaceWithCount(text, options = {}) {
   let search = options.search ?? ''
   let replacement = options.replacement ?? ''
-  if (!search) return text
+  if (!search) return { output: text, count: 0 }
   // 正则查找由 RegExp 解释转义，替换端仍可组合换行与捕获组。
   if (options.interpretNewlines) {
     if (!options.regex) search = decodeReplacementNewlines(search)
@@ -272,7 +284,30 @@ export function replaceText(text, options = {}) {
   } catch {
     throw new Error('正则表达式无效，请检查括号、转义和字符范围')
   }
-  return text.replace(expression, options.regex ? replacement : () => replacement)
+  let count = 0
+  // 正则仍交给原生 replace 处理 $1、$& 和零宽匹配，避免重复运行表达式。
+  if (options.regex) {
+    /**
+     * 统计本次替换实际消费的匹配。
+     * @param {string} input 匹配目标。
+     * @returns {RegExpExecArray|null} 原生匹配结果。
+     */
+    expression.exec = function (input) {
+      const match = RegExp.prototype.exec.call(this, input)
+      if (match) count++
+      return match
+    }
+  }
+  const output = text.replace(
+    expression,
+    options.regex
+      ? replacement
+      : () => {
+          count++
+          return replacement
+        }
+  )
+  return { output, count }
 }
 
 /**
