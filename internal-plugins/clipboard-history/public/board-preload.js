@@ -6,7 +6,11 @@ contextBridge.exposeInMainWorld('boardBridge', {
    * @returns 无返回值。
    */
   init(callback) {
-    ipcRenderer.once('board:init', (_event, values) => callback(values))
+    ipcRenderer.once('board:init', (_event, values) => {
+      // 内容列表构建完成后才能通知宿主收起剪贴板主体。
+      callback(values)
+      ipcRenderer.send('board:ready')
+    })
   },
   /**
    * 向当前窗口的专属通道发送索引。

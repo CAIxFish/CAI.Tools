@@ -216,19 +216,33 @@ export function registerClipboardHistoryIPC(
             }
             if (!isCurrent()) throw new ClipboardHistoryError('剪贴板内容已变化，请重试')
 
-            // 隐藏后再检查一次剪贴板和系统焦点，避免粘贴期间外部状态变化。
-            windowManager.hideWindow(false)
-            hidden = true
-            if (!isCurrent()) throw new ClipboardHistoryError('剪贴板内容已变化，请重试')
             if (queue) {
+              // 保持编辑页面可见，等独立悬浮窗加载、注册按键并核对目标后再交接。
               await startPasteQueue(
                 ids,
                 revision,
                 () => isTargetForeground(target),
                 board ? { values: board, pluginPath } : undefined
               )
+              if (
+                source.isDestroyed() ||
+                !isAuthorized(event) ||
+                mainWindow.isDestroyed() ||
+                !mainWindow.isVisible() ||
+                windowManager.getPreviousActiveWindow() !== target ||
+                !isTargetForeground(target) ||
+                !isCurrent()
+              ) {
+                cancelPasteQueue()
+                throw new ClipboardHistoryError('窗口或剪贴板已变化，未启动粘贴')
+              }
+              windowManager.hideWindow(false)
               return
             }
+            // 单条粘贴仅在隐藏后发送，防止输入进入启动器。
+            windowManager.hideWindow(false)
+            hidden = true
+            if (!isCurrent()) throw new ClipboardHistoryError('剪贴板内容已变化，请重试')
             if (!isTargetForeground(target) || !WindowManager.simulatePaste()) {
               throw new ClipboardHistoryError('无法自动粘贴，内容已复制，可手动粘贴')
             }
@@ -254,7 +268,7 @@ export function registerClipboardHistoryIPC(
       }
     }
     if (!queue) return clipboardManager.useHistoryItems(ids, action)
-    // 仅准备队列，待用户明确按下 Ctrl+V 时才写第一条。
+    // 仅准备队列，用户点选或按下 Ctrl+V 时才写入剪贴板。
     if (!canPaste()) throw new ClipboardHistoryError('原窗口已变化')
     await action.paste(() => revision === clipboardManager.getClipboardRevision())
     return false
@@ -277,6 +291,13 @@ export function registerClipboardHistoryIPC(
         }
         const input = payload as Record<string, unknown>
         switch (operation) {
+          case 'editing': {
+            if (typeof input.active !== 'boolean') throw new ClipboardHistoryError('编辑状态无效')
+            if (!windowManager.setClipboardEditing(event.sender, input.active)) {
+              throw new ClipboardHistoryError('当前窗口无法保持显示')
+            }
+            return { success: true }
+          }
           case 'list':
             return { success: true, ...(await clipboardManager.listHistory(parseQuery(input))) }
           case 'preview':

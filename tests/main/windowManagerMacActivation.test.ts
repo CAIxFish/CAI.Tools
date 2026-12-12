@@ -203,6 +203,7 @@ vi.mock('../../src/main/utils/windowUtils', () => ({
 vi.mock('../../src/main/managers/pluginManager', () => ({
   default: {
     getCurrentPluginPath: vi.fn(() => null),
+    getCurrentPluginView: vi.fn(() => null),
     restoreCurrentPluginViewHeightOnWindowShow: vi.fn(),
     isPluginViewFocused: vi.fn(() => false),
     focusPluginView: vi.fn(),
@@ -232,6 +233,32 @@ describe('windowManager macOS activation', () => {
   afterEach(() => {
     vi.useRealTimers()
     Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
+  })
+
+  it('holds only the current clipboard view across blur and releases on exit, hide or plugin switch', async () => {
+    const { default: windowManager } = await import('../../src/main/managers/windowManager')
+    const { default: plugins } = await import('../../src/main/managers/pluginManager')
+    windowManager.createWindow()
+    const win = mocks.latestWindow.current
+    win.isVisible.mockReturnValue(true)
+    const source = { isDestroyed: () => false } as Electron.WebContents
+    const view = vi.mocked(plugins.getCurrentPluginView)
+    view.mockReturnValue({ webContents: source } as Electron.WebContentsView)
+    expect(windowManager.setClipboardEditing(source, true)).toBe(true)
+    win.emit('blur')
+    expect(win.hide).not.toHaveBeenCalled()
+    windowManager.setClipboardEditing(source, false)
+    win.emit('blur')
+    expect(win.hide).toHaveBeenCalledTimes(1)
+    windowManager.setClipboardEditing(source, true)
+    win.emit('hide')
+    win.emit('blur')
+    expect(win.hide).toHaveBeenCalledTimes(2)
+    windowManager.setClipboardEditing(source, true)
+    view.mockReturnValue(null)
+    expect(windowManager.setClipboardEditing(source, true)).toBe(false)
+    win.emit('blur')
+    expect(win.hide).toHaveBeenCalledTimes(3)
   })
 
   it('shows the main panel without activating the app on macOS', async () => {

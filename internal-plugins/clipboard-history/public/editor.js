@@ -2,7 +2,7 @@
  * 用独立副本整理队列。智能合并输出单独一项，不覆盖历史。
  * @param original 历史中的初始正文。
  * @param launch 把编辑结果交给悬浮窗的回调。
- * @returns 无返回值。
+ * @returns 编辑对话框，供宿主跟踪关闭和焦点状态。
  */
 function editPasteBoard(original, launch) {
   const d = document.createElement('dialog')
@@ -163,4 +163,5 @@ function editPasteBoard(original, launch) {
   }
   draw()
   d.showModal()
+  return d
 }
