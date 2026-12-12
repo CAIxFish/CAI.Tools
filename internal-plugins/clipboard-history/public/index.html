@@ -9,6 +9,8 @@
     />
     <title>CAI.Tools 剪贴板</title>
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="board.css" />
+    <script src="editor.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -96,6 +98,7 @@
             ></button>
           </div>
           <div class="action-buttons">
+            <button data-action="board" hidden>悬浮板</button>
             <button data-action="queue" title="按复制顺序连续粘贴 · Shift+Enter" hidden></button>
             <button data-action="copy">复制</button>
             <button data-action="paste" class="primary">

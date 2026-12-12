@@ -1,0 +1,163 @@
+.paste-board {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: var(--surface);
+  color: var(--text);
+  height: 100%;
+  padding: 13px;
+  gap: 10px;
+  font:
+    13px/1.5 system-ui,
+    'Microsoft YaHei',
+    sans-serif;
+}
+.paste-board :is(header, .bar, .switch, .entries button),
+.queue-edit :is(.bar, .edit-row, header) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.paste-board header {
+  -webkit-app-region: drag;
+  cursor: move;
+}
+.paste-board button {
+  -webkit-app-region: no-drag;
+}
+.paste-board strong {
+  font-size: 15px;
+  flex: 1;
+}
+.paste-board :is(p, small, .bar),
+.queue-edit p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.paste-board .switch {
+  background: var(--symbol);
+  border-radius: 8px;
+  padding: 3px;
+}
+.paste-board .switch button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+}
+.paste-board .switch [aria-pressed='true'] {
+  color: var(--accent);
+  font-weight: bold;
+  background: var(--surface);
+  box-shadow: 0 1px 4px var(--shadow);
+}
+.paste-board .entries {
+  overflow: auto;
+  flex: 1;
+}
+.paste-board .entries button {
+  width: 100%;
+  height: 44px;
+  margin-bottom: 6px;
+  text-align: left;
+  padding: 6px 9px;
+  border-radius: 8px;
+}
+.paste-board .entries span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  font:
+    14px Consolas,
+    monospace;
+}
+.paste-board em,
+.queue-edit em {
+  color: var(--accent);
+  background: var(--selected);
+  font-style: normal;
+  text-align: center;
+  min-width: 23px;
+  border-radius: 5px;
+  padding: 2px;
+}
+.paste-board b {
+  color: var(--good);
+  font-size: 12px;
+}
+.paste-board .bar {
+  justify-content: space-between;
+}
+.paste-board .current {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+.queue-edit {
+  width: min(610px, 96vw);
+  padding: 14px;
+  box-sizing: border-box;
+  overflow: auto;
+}
+.queue-edit header {
+  justify-content: space-between;
+}
+.queue-edit .edit-list {
+  max-height: 34vh;
+  overflow: auto;
+  margin: 8px 0;
+}
+.queue-edit .edit-row {
+  margin: 4px 0;
+}
+.queue-edit textarea,
+.queue-edit input[type='text'] {
+  font:
+    13px/1.5 Consolas,
+    monospace;
+  padding: 5px 8px;
+  min-width: 0;
+  border: 1px solid var(--control);
+  background: var(--surface);
+  border-radius: 6px;
+  color: var(--text);
+  flex: 1;
+  resize: vertical;
+}
+.queue-edit .edit-row em {
+  cursor: grab;
+}
+.queue-edit .bar,
+.queue-edit footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.queue-edit footer {
+  justify-content: flex-end;
+}
+.queue-edit pre {
+  background: var(--symbol);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 80px;
+  overflow: auto;
+  padding: 6px;
+}
+.queue-edit [role='status'] {
+  color: var(--warning);
+}
+.queue-edit summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+body:has(> .paste-board) {
+  height: 100vh;
+}
+@media (max-width: 530px) {
+  #dock .action-buttons,
+  #dock .actions {
+    flex-wrap: wrap;
+  }
+}

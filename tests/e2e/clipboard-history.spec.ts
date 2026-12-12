@@ -136,6 +136,9 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
         document.querySelector('[data-id=e2e-first]').click()
         button.click()
         await new Promise(resolve => setTimeout(resolve,0))
+        document.querySelector('#dock [data-action=board]').click()
+        document.querySelector('.queue-edit .primary').click()
+        await new Promise(resolve=>setTimeout(resolve,0))
         document.querySelector('#multi-mode').click()
         return {visible,calls}
       } finally {
@@ -148,7 +151,8 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
       visible: true,
       calls: [
         ['queue', ['e2e-second', 'e2e-first']],
-        ['queue', ['e2e-second', 'e2e-first']]
+        ['queue', ['e2e-second', 'e2e-first']],
+        ['board', ['e2e-second', 'e2e-first']]
       ]
     })
 
@@ -309,6 +313,44 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
     await expect
       .poll(() => inPlugin(app, 'document.querySelector("#history-image-usage")?.textContent'))
       .toBe('0 B / 500 MiB')
+    // 在隔离 Electron 中加载真实沙箱与 preload，仅将粘贴动作送至测试接收器。
+    const clicked = await app.evaluate(
+      async ({ BrowserWindow }, files) => {
+        const panel = new BrowserWindow({
+          show: false,
+          focusable: false,
+          webPreferences: {
+            preload: files.preload,
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false
+          }
+        })
+        try {
+          const wc = panel.webContents
+          const picks: number[] = []
+          wc.ipc.handle('board:pick', (event, index) => {
+            if (event.senderFrame !== wc.mainFrame) return false
+            picks.push(index)
+            return true
+          })
+          await panel.loadFile(files.page)
+          wc.send('board:init', ['地址', '3306'])
+          await wc.executeJavaScript(
+            'new Promise(resolve=>{const check=()=>{const b=document.querySelectorAll(".entries button")[1]; if(b){b.click();resolve(true)}else setTimeout(check,20)};check()})'
+          )
+          await wc.executeJavaScript('new Promise(resolve=>setTimeout(resolve,100))')
+          return picks
+        } finally {
+          panel.destroy()
+        }
+      },
+      {
+        page: path.resolve('internal-plugins/clipboard-history/public/board.html'),
+        preload: path.resolve('internal-plugins/clipboard-history/public/board-preload.js')
+      }
+    )
+    expect(clicked).toEqual([1])
   } finally {
     await inPlugin(app, 'window.ztools.outPlugin(true)').catch(() => {})
     await app.close()

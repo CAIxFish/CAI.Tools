@@ -627,6 +627,9 @@ function paintSelection() {
   const pasteButton = dock.querySelector('[data-action="paste"]')
   const queueButton = dock.querySelector('[data-action="queue"]')
   const size = queueIds().length
+  const boardButton = dock.querySelector('[data-action="board"]')
+  boardButton.hidden = !size
+  boardButton.disabled = writing
   queueButton.hidden = !size
   queueButton.disabled = writing
   queueButton.textContent = '连续粘贴 · ' + size
@@ -708,6 +711,17 @@ async function deleteRecords(ids) {
  */
 async function perform(action, group = chosen()) {
   if (!group.length || writing) return
+  if (action === 'board') {
+    const ids = queueIds()
+    if (!ids.length) return
+    // 编辑快照仅在本次对话框内存活，重复项按位置独立编辑。
+    const texts = new Map(items.map((item) => [item.id, item.content]))
+    editPasteBoard(
+      ids.map((id) => texts.get(id)),
+      (values) => write('board', { ids, values })
+    )
+    return
+  }
   if (action === 'queue') {
     const ids = queueIds()
     if (!ids.length) return notify('请选择 2 到 100 条可用文本，或先筛选文本')
@@ -870,7 +884,7 @@ function onContextMenu(event) {
   menu.innerHTML = `
     <button data-action="copy" ${blocked ? 'disabled' : ''}>复制</button>
     <button data-action="paste" ${blocked ? 'disabled' : ''}>粘贴</button>
-    ${size ? `<button data-action="queue">${multiMode ? '连续粘贴所选' : '从此处连续粘贴'}（${size}）</button>` : ''}
+    ${size ? `<button data-action="board">整理悬浮板</button><button data-action="queue">${multiMode ? '连续粘贴所选' : '从此处连续粘贴'}（${size}）</button>` : ''}
     <button data-action="favorite">${favorite ? '取消收藏' : '收藏'}</button>
     <button data-action="delete">删除记录</button>
   `
@@ -1129,6 +1143,7 @@ function leave() {
   rowClickOrigin = null
   clearTimeout(searchTimer)
   clearTimeout(toastTimer)
+  document.querySelector('dialog.queue-edit[open]')?.close()
   if (confirmDialog.open) confirmDialog.close()
   if (settingsDialog.open) settingsDialog.close()
   menu.hidden = true
@@ -1199,6 +1214,7 @@ function onClick(event) {
       break
     case 'favorite':
     case 'delete':
+    case 'board':
     case 'queue':
     case 'copy':
     case 'paste':
