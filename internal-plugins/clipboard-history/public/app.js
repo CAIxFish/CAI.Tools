@@ -135,6 +135,22 @@ function chosen() {
 }
 
 /**
+ * 从当前行向列表顶部取值，多选时仅使用勾选行，保持最早复制的排在前面。
+ * @returns {string[]} 可以连续粘贴的文本编号，保留重复复制。
+ */
+function queueIds() {
+  if (!/Win/.test(navigator.platform)) return []
+  const group = multiMode
+    ? chosen()
+    : items.slice(0, items.findIndex((item) => item.id === activeId) + 1)
+  // 避免跳过失效行或夹杂的图片导致表单字段错位。
+  if (group.length > maxSelection || group.some((item) => item.type !== 'text' || !item.available))
+    return []
+  const ids = group.reverse().flatMap((item) => Array(item.repeatCount || 1).fill(item.id))
+  return ids.length >= 2 && ids.length <= maxSelection ? ids : []
+}
+
+/**
  * 解释所选内容不能执行复制和粘贴的原因。
  * @param {Array<object>} group 当前操作对象。
  * @returns {string} 原因，内容可使用时为空。
@@ -184,7 +200,7 @@ function rowMarkup(item, index) {
     <div class="item-symbol ${item.type}">${icon(item.type)}${thumbnail}</div>
     <div class="item-copy">
       <div class="item-title">${escape(itemTitle(item))}</div>
-      <div class="item-meta"><span>${labels[item.type]}</span>${time}
+      <div class="item-meta"><span>${labels[item.type]}${item.repeatCount > 1 && /Win/.test(navigator.platform) ? ' ×' + item.repeatCount : ''}</span>${time}
         ${item.appName ? `<span title="${escape(item.appName)}">${escape(item.appName)}</span>` : ''}
         ${item.available ? '' : `<span class="invalid">${missing}</span>`}
       </div>
@@ -609,6 +625,11 @@ function paintSelection() {
   const favoriteButton = dock.querySelector('[data-action="favorite"]')
   const copyButton = dock.querySelector('[data-action="copy"]')
   const pasteButton = dock.querySelector('[data-action="paste"]')
+  const queueButton = dock.querySelector('[data-action="queue"]')
+  const size = queueIds().length
+  queueButton.hidden = !size
+  queueButton.disabled = writing
+  queueButton.textContent = '连续粘贴 · ' + size
   dock.hidden = !group.length
   favoriteButton.setAttribute('aria-label', favorited ? '取消收藏' : '收藏')
   favoriteButton.title = favorited ? '取消收藏' : '收藏，长期保留'
@@ -687,6 +708,12 @@ async function deleteRecords(ids) {
  */
 async function perform(action, group = chosen()) {
   if (!group.length || writing) return
+  if (action === 'queue') {
+    const ids = queueIds()
+    if (!ids.length) return notify('请选择 2 到 100 条可用文本，或先筛选文本')
+    await write('queue', { ids })
+    return
+  }
   const ids = group.map((item) => item.id)
   if (action === 'favorite') {
     const favorite = !group.every((item) => item.favorite)
@@ -839,9 +866,11 @@ function onContextMenu(event) {
   const group = chosen()
   const blocked = Boolean(unavailableReason(group))
   const favorite = group.every((item) => item.favorite)
+  const size = queueIds().length
   menu.innerHTML = `
     <button data-action="copy" ${blocked ? 'disabled' : ''}>复制</button>
     <button data-action="paste" ${blocked ? 'disabled' : ''}>粘贴</button>
+    ${size ? `<button data-action="queue">${multiMode ? '连续粘贴所选' : '从此处连续粘贴'}（${size}）</button>` : ''}
     <button data-action="favorite">${favorite ? '取消收藏' : '收藏'}</button>
     <button data-action="delete">删除记录</button>
   `
@@ -937,9 +966,13 @@ function onKeyDown(event) {
       paintSelection()
       break
     case 'Enter':
+      event.preventDefault()
+      if (!event.repeat)
+        void perform(event.shiftKey && /Win/.test(navigator.platform) ? 'queue' : 'paste')
+      break
     case 'Delete':
       event.preventDefault()
-      if (!event.repeat) void perform(event.key === 'Enter' ? 'paste' : 'delete')
+      if (!event.repeat) void perform('delete')
       break
     case '/':
       event.preventDefault()
@@ -1166,6 +1199,7 @@ function onClick(event) {
       break
     case 'favorite':
     case 'delete':
+    case 'queue':
     case 'copy':
     case 'paste':
       if (menu.contains(button)) list.focus({ preventScroll: true })

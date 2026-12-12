@@ -12,6 +12,7 @@ import { getInternalPluginPath } from '../internalPlugins'
 import { WindowManager } from '../native'
 import { isDevelopmentRuntime } from '../runtimeMode'
 import { sleep } from '../../utils/common'
+import { cancelPasteQueue, startPasteQueue } from './pasteQueue'
 
 const PLUGIN_NAME = 'clipboard-history'
 const MAX_SELECTION = 100
@@ -111,6 +112,7 @@ export function registerClipboardHistoryIPC(
   // 从插件可用时开始追踪修饰键，IPC 到达时 Alt 的按下事件可能已经发生。
   const releaseKeyboardState = doubleTapManager.acquireKeyboardState()
   app.once('will-quit', releaseKeyboardState)
+  app.once('will-quit', cancelPasteQueue)
 
   /**
    * 验证插件身份、内置目录与发起请求的顶层文件。
@@ -134,14 +136,17 @@ export function registerClipboardHistoryIPC(
    * @param event 发起取用操作的已授权插件入口。
    * @param ids 用户选择的历史记录。
    * @param shouldPaste 是否需要发送粘贴按键。
+   * @param queue 是否只恢复原窗口并准备连续粘贴。
    * @returns 已发送粘贴按键时返回 true，单纯复制返回 false。
    * @throws 无法准备剪贴板内容或无法安全发送粘贴时抛错。
    */
   async function useItems(
     event: IpcMainInvokeEvent,
     ids: string[],
-    shouldPaste: boolean
+    shouldPaste: boolean,
+    queue = false
   ): Promise<boolean> {
+    cancelPasteQueue()
     if (!shouldPaste) return clipboardManager.useHistoryItems(ids)
 
     const source = event.sender
@@ -174,22 +179,26 @@ export function registerClipboardHistoryIPC(
     }
     if (!canPaste()) throw new ClipboardHistoryError('找不到可粘贴的原窗口，可先复制')
 
-    return clipboardManager.useHistoryItems(ids, {
+    const restoreError = queue
+      ? '无法恢复原窗口，未启动连续粘贴'
+      : '无法恢复原窗口，内容已复制，可手动粘贴'
+    const revision = queue ? await clipboardManager.prepareTextQueue(ids) : 0
+    const action = {
       canPaste,
       /**
-       * 恢复指定目标并复核当前前台窗口、剪贴板内容，再发送粘贴按键。
+       * 恢复指定目标并复核前台窗口和剪贴板，再启动队列或发送粘贴按键。
        * @param isCurrent 检查写入的剪贴板内容是否仍然有效。
-       * @returns 粘贴按键发送成功后结束的 Promise。
+       * @returns 队列启动或粘贴按键发送后结束的 Promise。
        * @throws 目标、剪贴板或系统按键模拟异常时抛错。
        */
-      async paste(isCurrent) {
+      async paste(isCurrent: () => boolean) {
         let hidden = false
         try {
           await windowManager.withBlurHideSuppressed(async () => {
             // 先尝试恢复并确认前台。恢复失败时保持插件可见。
             if (!isTargetForeground(target)) {
               if (!(await windowManager.restorePreviousWindow())) {
-                throw new ClipboardHistoryError('无法恢复原窗口，内容已复制，可手动粘贴')
+                throw new ClipboardHistoryError(restoreError)
               }
               for (let attempt = 0; attempt < 6 && !isTargetForeground(target); attempt++) {
                 await sleep(25)
@@ -201,7 +210,7 @@ export function registerClipboardHistoryIPC(
               windowManager.getPreviousActiveWindow() !== target ||
               !isTargetForeground(target)
             ) {
-              throw new ClipboardHistoryError('无法恢复原窗口，内容已复制，可手动粘贴')
+              throw new ClipboardHistoryError(restoreError)
             }
             if (!isCurrent()) throw new ClipboardHistoryError('剪贴板内容已变化，请重试')
 
@@ -209,6 +218,10 @@ export function registerClipboardHistoryIPC(
             windowManager.hideWindow(false)
             hidden = true
             if (!isCurrent()) throw new ClipboardHistoryError('剪贴板内容已变化，请重试')
+            if (queue) {
+              await startPasteQueue(ids, revision, () => isTargetForeground(target))
+              return
+            }
             if (!isTargetForeground(target) || !WindowManager.simulatePaste()) {
               throw new ClipboardHistoryError('无法自动粘贴，内容已复制，可手动粘贴')
             }
@@ -232,7 +245,12 @@ export function registerClipboardHistoryIPC(
           throw error
         }
       }
-    })
+    }
+    if (!queue) return clipboardManager.useHistoryItems(ids, action)
+    // 仅准备队列，待用户明确按下 Ctrl+V 时才写第一条。
+    if (!canPaste()) throw new ClipboardHistoryError('原窗口已变化')
+    await action.paste(() => revision === clipboardManager.getClipboardRevision())
+    return false
   }
 
   ipcMain.handle(
@@ -259,6 +277,19 @@ export function registerClipboardHistoryIPC(
               success: true,
               dataUrl: await clipboardManager.previewHistoryImage(parseId(input.id))
             }
+          case 'queue': {
+            if (process.platform !== 'win32')
+              throw new ClipboardHistoryError('连续粘贴仅支持 Windows')
+            if (
+              !Array.isArray(input.ids) ||
+              input.ids.length < 2 ||
+              input.ids.length > MAX_SELECTION
+            ) {
+              throw new ClipboardHistoryError('请选择 2 到 100 条文本')
+            }
+            await useItems(event, input.ids.map(parseId), true, true)
+            return { success: true }
+          }
           case 'use': {
             if (typeof input.paste !== 'boolean')
               throw new ClipboardHistoryError('请选择复制或粘贴')
