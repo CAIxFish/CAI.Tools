@@ -1,0 +1,829 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>CAI · 批量粘贴体验</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font:
+        13px/1.45 'Segoe UI Variable Text',
+        'Segoe UI',
+        'Microsoft YaHei UI',
+        system-ui,
+        sans-serif;
+      --surface: #fff;
+      --panel: #fafbfd;
+      --text: #27354b;
+      --muted: #5f6f86;
+      --border: #e7ebf2;
+      --control: #d9e1ee;
+      --accent: #3264cb;
+      --primary: #3264cb;
+      --primary-hover: #2855b2;
+      --selected: #edf3ff;
+      --selected-border: #dce6fc;
+      --symbol: #f0f3f9;
+      --file-bg: #f5f2eb;
+      --file-ink: #795f36;
+      --good: #338669;
+      --warning: #875827;
+      --warning-bg: #fff7eb;
+      --danger: #a74646;
+      --shadow: #23324d28;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --surface: #1a1e26;
+        --panel: #202630;
+        --text: #e0e7f3;
+        --muted: #a2b0c6;
+        --border: #303b4c;
+        --control: #3c4960;
+        --accent: #a0bdff;
+        --primary: #386acb;
+        --primary-hover: #315eb5;
+        --selected: #293b5d;
+        --selected-border: #40557d;
+        --symbol: #272f3e;
+        --file-bg: #373025;
+        --file-ink: #e0bf89;
+        --good: #83c7ac;
+        --warning: #edc58b;
+        --warning-bg: #3c3126;
+        --danger: #f0a5a6;
+        --shadow: #0006;
+      }
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: var(--symbol);
+      color: var(--text);
+      margin: 0;
+      padding: 6vh 16px 30px;
+    }
+    main {
+      max-width: 850px;
+      margin: auto;
+    }
+    header,
+    nav,
+    footer,
+    .line,
+    .tools,
+    .row,
+    .pair,
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    header {
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+    .logo {
+      border-radius: 11px;
+      background: var(--primary);
+      color: white;
+      padding: 10px;
+      font: bold 15px system-ui;
+      letter-spacing: -0.6px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 18px;
+    }
+    h2 {
+      font-size: 14px;
+    }
+    .grow {
+      flex: 1;
+      min-width: 0;
+    }
+    small,
+    .muted,
+    header label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    article,
+    dialog {
+      background: var(--surface);
+      border: 1px solid var(--control);
+      border-radius: 16px;
+      box-shadow: 0 15px 46px var(--shadow);
+      overflow: hidden;
+      color: inherit;
+    }
+    nav,
+    footer {
+      background: var(--panel);
+      padding: 14px 20px;
+      flex-wrap: wrap;
+    }
+    nav {
+      border-bottom: 1px solid var(--border);
+    }
+    footer {
+      border-top: 1px solid var(--border);
+    }
+    button,
+    input,
+    textarea,
+    select {
+      color: inherit;
+      font: inherit;
+      border: 1px solid var(--control);
+      border-radius: 7px;
+      background: var(--surface);
+      padding: 7px 11px;
+      max-width: 100%;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:hover:enabled,
+    .on {
+      background: var(--selected);
+      color: var(--accent);
+      border-color: var(--selected-border);
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .primary,
+    .primary:hover:enabled {
+      background: var(--primary);
+      color: white;
+      border-color: transparent;
+      padding-inline: 18px;
+    }
+    .primary:hover:enabled {
+      background: var(--primary-hover);
+    }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    .tabs {
+      gap: 2px;
+      background: var(--symbol);
+      padding: 3px;
+      border-radius: 9px;
+    }
+    .tabs button,
+    .link,
+    .row button {
+      border: 0;
+      background: transparent;
+    }
+    .tabs .on {
+      background: var(--surface);
+      box-shadow: 0 1px 3px var(--shadow);
+      font-weight: 600;
+    }
+    .link {
+      color: var(--accent);
+      padding: 5px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      min-height: 370px;
+    }
+    section {
+      padding: 19px;
+      min-width: 0;
+    }
+    section + section {
+      border-left: 1px solid var(--border);
+    }
+    .tools {
+      margin-bottom: 14px;
+      min-height: 30px;
+    }
+    .tag,
+    .num {
+      background: var(--selected);
+      color: var(--accent);
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-size: 12px;
+    }
+    #rows {
+      max-height: 300px;
+      overflow: auto;
+    }
+    .row {
+      border: 1px solid var(--border);
+      padding: 9px 7px;
+      margin-bottom: 7px;
+      border-radius: 9px;
+      gap: 4px;
+    }
+    .row:hover,
+    .active {
+      border-color: var(--accent);
+      background: var(--selected);
+    }
+    .row button {
+      padding: 4px 6px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .row .value {
+      font:
+        14px/1.6 Consolas,
+        monospace;
+      color: var(--text);
+      text-align: left;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .grip {
+      user-select: none;
+      color: var(--muted);
+      cursor: grab;
+      font-size: 17px;
+    }
+    .pair {
+      margin: 10px 0;
+      gap: 10px;
+    }
+    .pair > span:first-child {
+      width: 68px;
+      color: var(--muted);
+    }
+    .field,
+    pre {
+      background: var(--panel);
+      border: 1px solid var(--control);
+      border-radius: 8px;
+      font:
+        14px/1.55 Consolas,
+        monospace;
+      padding: 10px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      min-height: 43px;
+    }
+    .done {
+      background: var(--selected);
+      color: var(--accent);
+      border-color: var(--selected-border);
+    }
+    .warn,
+    .note {
+      padding: 11px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      margin-top: 14px;
+    }
+    .warn {
+      background: var(--warning-bg);
+      color: var(--warning);
+    }
+    .note {
+      background: var(--selected);
+      color: var(--accent);
+    }
+    pre {
+      min-height: 106px;
+      max-height: 190px;
+      overflow: auto;
+    }
+    .choices {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .choices button {
+      font-size: 12px;
+      padding: 6px 10px;
+    }
+    label {
+      cursor: pointer;
+    }
+    input[type='checkbox'] {
+      accent-color: var(--primary);
+      vertical-align: middle;
+    }
+    dialog {
+      width: 390px;
+      padding: 22px;
+    }
+    dialog::backdrop {
+      background: #12203965;
+    }
+    dialog p,
+    dialog textarea {
+      width: 100%;
+      margin: 16px 0;
+      white-space: pre-line;
+    }
+    aside {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 20px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    #msg {
+      overflow-wrap: anywhere;
+    }
+    @media (max-width: 690px) {
+      body {
+        padding: 14px 8px;
+      }
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      section + section {
+        border: 0;
+        border-top: 1px solid var(--border);
+      }
+      section,
+      nav,
+      footer {
+        padding: 12px;
+      }
+      header {
+        margin: 6px;
+      }
+      header label {
+        width: 100%;
+      }
+      .tabs {
+        width: 100%;
+      }
+      .tabs button {
+        flex: 1;
+        padding-inline: 3px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div class="logo">CAI</div>
+      <div class="grow">
+        <h1>批量粘贴</h1>
+        <small>剪贴板历史 · V2 交互原型</small>
+      </div>
+      <label
+        >体验场景　<select id="scene">
+          <option>数据库配置</option>
+          <option>订单编号</option>
+          <option>客户资料</option>
+        </select></label
+      ><button id="reset">重置</button>
+    </header>
+    <article>
+      <nav>
+        <button id="history">‹ 历史记录</button>
+        <div class="grow"></div>
+        <div class="tabs" id="modes"></div>
+      </nav>
+      <div class="grid">
+        <section>
+          <div class="tools">
+            <h2 id="title">粘贴队列</h2>
+            <span class="tag" id="count"></span>
+            <div class="grow"></div>
+            <button class="link" id="undo">撤销</button
+            ><button class="link" id="reverse">⇅ 反转</button>
+          </div>
+          <div id="rows"></div>
+          <button class="link" id="add">＋ 添加文本</button>
+          <p class="muted" id="tip"></p>
+        </section>
+        <section id="preview"></section>
+      </div>
+      <footer>
+        <span class="grow" id="msg" role="status"></span><button id="aux"></button
+        ><button class="primary" id="go"></button>
+      </footer>
+    </article>
+    <aside>
+      <small>仅使用示例数据 · 不会向其他窗口发送按键或提交表单</small
+      ><button id="lost">模拟切换窗口</button>
+    </aside>
+  </main>
+  <dialog id="modal">
+    <form method="dialog">
+      <h2 id="heading"></h2>
+      <p id="desc"></p>
+      <textarea id="entry" rows="4" maxlength="8192" aria-label="编辑文本"></textarea>
+      <div class="line">
+        <span class="grow"></span><button value="cancel">取消</button
+        ><button class="primary" id="yes" value="ok">确认</button>
+      </div>
+    </form>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id)
+    const data = [
+      {
+        q: ['192.0.2.18', '3306', 'OrderDB', 'report_reader'],
+        fields: ['主机地址', '端口', '数据库', '用户名'],
+        target: '连接设置',
+        mode: 1
+      },
+      {
+        q: ['00128', '00136', '00128', '00187 '],
+        fields: ['编号 1', '编号 2', '编号 3', '编号 4'],
+        target: '订单查询',
+        mode: 2
+      },
+      {
+        q: ['林晓', '客户运营部', '杭州', 'lin@example.com'],
+        fields: ['姓名', '部门', '城市', '邮箱'],
+        target: '客户管理',
+        mode: 1
+      }
+    ]
+    const formats = ['换行', '逗号', '空格', '制表符', '直接拼接', 'SQL IN', 'JSON 数组', '自定义']
+    let s, q, undo, mode, stage, pos, timer, format, trim, unique, sep, drag, selected
+    /**
+     * 转义示例和编辑结果，防止内容被作为 HTML 解释。
+     * @param v 待显示的值
+     * @returns 安全文本
+     */
+    function esc(v) {
+      return String(v)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+    }
+    /**
+     * 重载示例并终止所有计时器。
+     * @returns 无返回值
+     */
+    function reset() {
+      s = data[$('scene').selectedIndex]
+      q = s.q.slice()
+      mode = s.mode
+      undo = []
+      format = mode === 2 ? 5 : 0
+      trim = unique = false
+      sep = ' | '
+      idle()
+    }
+    /**
+     * 清除进度，保留临时队列。
+     * @returns 无返回值
+     */
+    function idle() {
+      clearInterval(timer)
+      stage = 'idle'
+      pos = 0
+      draw()
+    }
+    /**
+     * 记录一次可撤销操作。
+     * @param next 修改后的队列
+     * @returns 无返回值
+     */
+    function change(next) {
+      undo.push(q.slice())
+      q = next
+      idle()
+    }
+    /**
+     * 移动一个字段并保存撤销点。
+     * @param a 起点
+     * @param b 终点
+     * @returns 无返回值
+     */
+    function move(a, b) {
+      if (a === b || a < 0 || b < 0 || b >= q.length) return
+      const next = q.slice()
+      next.splice(b, 0, ...next.splice(a, 1))
+      change(next)
+    }
+    /**
+     * 显示编辑或执行确认对话框。
+     * @param i 编辑下标，负数表示确认填表
+     * @returns 无返回值
+     */
+    function ask(i) {
+      const fill = i < 0
+      $('heading').textContent = fill
+        ? '确认自动填表'
+        : i === q.length
+          ? '添加文本'
+          : '编辑第 ' + (i + 1) + ' 项'
+      $('desc').textContent = fill
+        ? `目标窗口 · ${s.target}\n请将光标放在「${s.fields[0]}」。将发送 ${q.length} 次粘贴和 ${q.length - 1} 次 Tab。\n\n请确认字段顺序。中止后已填内容会保留。`
+        : '修改只对本次队列生效。'
+      $('entry').hidden = fill
+      $('entry').value = q[i] ?? ''
+      $('yes').textContent = fill ? '开始演示' : '保存'
+      $('yes').disabled = !fill && !$('entry').value
+      $('entry').oninput = () => ($('yes').disabled = !$('entry').value)
+      $('modal').returnValue = ''
+      $('modal').onclose = () => {
+        if ($('modal').returnValue !== 'ok') return
+        if (fill) {
+          stage = 'run'
+          pos = 0
+          draw()
+          timer = setInterval(step, 850)
+        } else {
+          let next = q.slice()
+          next[i] = $('entry').value
+          change(next)
+        }
+      }
+      $('modal').showModal()
+    }
+    /**
+     * 按指定顺序生成合并文本。
+     * @returns 清洗后的行数与正文
+     */
+    function merge() {
+      let a = q.map((x) => (trim ? x.trim() : x))
+      if (unique) a = [...new Set(a)]
+      const out =
+        format === 5
+          ? 'IN (' + a.map((x) => "'" + x.replaceAll("'", "''") + "'").join(', ') + ')'
+          : format === 6
+            ? JSON.stringify(a)
+            : a.join(['\n', ',', ' ', '\t', '', '', '', sep][format])
+      return { out, n: a.length }
+    }
+    /**
+     * 更新合并预览，使用同一结果复制。
+     * @returns 无返回值
+     */
+    function result() {
+      let { out, n } = merge()
+      $('out').textContent = out
+      $('msg').textContent = `${q.length} 项 → ${n} 项 · ${Array.from(out).length} 个字符`
+      $('go').disabled = $('aux').disabled = !out
+    }
+    /**
+     * 发送一步示例输入，末尾不额外移动焦点。
+     * @returns 无返回值
+     */
+    function step() {
+      if (stage !== 'run') return
+      pos++
+      if (pos === q.length) {
+        clearInterval(timer)
+        stage = 'done'
+      }
+      draw()
+    }
+    /**
+     * 中止后保留已经演示的值。
+     * @param why 停止原因
+     * @returns 无返回值
+     */
+    function halt(why) {
+      clearInterval(timer)
+      stage = 'stop'
+      draw()
+      $('msg').textContent = why + ' · 已完成 ' + pos + ' 项，请核对后重新开始'
+    }
+    /**
+     * 根据队列状态渲染操作和预览，执行期间冻结编辑。
+     * @returns 无返回值
+     */
+    function draw() {
+      const hist = stage === 'history',
+        run = stage === 'run',
+        lock = run || hist,
+        finished = ['stop', 'done'].includes(stage)
+      const go = $('go'),
+        aux = $('aux'),
+        msg = $('msg'),
+        p = $('preview')
+      $('scene').disabled = $('reset').disabled = $('history').disabled = run
+      $('history').textContent = hist ? '返回队列' : '‹ 历史记录'
+      $('modes').innerHTML = ['连续粘贴', '自动填表', '智能合并']
+        .map(
+          (x, i) =>
+            `<button class="${mode === i ? 'on' : ''}" aria-pressed="${mode === i}" ${lock ? 'disabled' : ''}>${x}</button>`
+        )
+        .join('')
+      ;[...$('modes').children].forEach(
+        (b, i) =>
+          (b.onclick = () => {
+            mode = i
+            idle()
+          })
+      )
+      $('title').textContent = hist ? '剪贴板历史' : '粘贴队列'
+      $('undo').hidden = $('reverse').hidden = $('add').hidden = hist
+      $('undo').disabled = run || !undo.length
+      $('reverse').disabled = run || q.length < 2
+      $('add').disabled = run || q.length >= 100
+      $('count').textContent = (hist ? selected.size : q.length) + ' 项'
+      $('tip').textContent = hist
+        ? '上方是最新记录。勾选后按复制先后排列。'
+        : '拖动排序，点击文本编辑。修改不影响历史记录。'
+      const a = hist ? s.q.slice().reverse() : q
+      $('rows').innerHTML = a
+        .map((x, i) =>
+          hist
+            ? `<label class="row"><input type="checkbox" ${selected.has(i) ? 'checked' : ''}><span class="value grow">${esc(x)}</span><small>${i + 1} 分钟前</small></label>`
+            : `<div class="row ${run && i === pos ? 'active' : ''}" draggable="${!run}"><span class="grip">⠿</span><span class="num">${i < pos ? '✓' : i + 1}</span><button class="value grow" title="${esc(x)}">${esc(x.trim() ? x : '空白文本')}</button><button aria-label="上移" ${i === 0 ? 'disabled' : ''}>↑</button><button aria-label="下移" ${i === a.length - 1 ? 'disabled' : ''}>↓</button><button aria-label="删除">×</button></div>`
+        )
+        .join('')
+      ;[...$('rows').children].forEach((r, i) => {
+        if (hist) {
+          r.firstChild.onchange = (e) => {
+            e.target.checked ? selected.add(i) : selected.delete(i)
+            draw()
+          }
+          return
+        }
+        const [edit, up, down, del] = r.querySelectorAll('button')
+        if (run) {
+          r.querySelectorAll('button').forEach((b) => (b.disabled = true))
+          return
+        }
+        edit.onclick = () => ask(i)
+        up.onclick = () => move(i, i - 1)
+        down.onclick = () => move(i, i + 1)
+        del.onclick = () => change(q.filter((_, j) => j !== i))
+        r.ondragstart = (e) => {
+          drag = i
+          e.dataTransfer.setData('text/plain', String(i))
+        }
+        r.ondragend = () => (drag = null)
+        r.ondragover = (e) => e.preventDefault()
+        r.ondrop = (e) => {
+          e.preventDefault()
+          if (Number.isInteger(drag)) move(drag, i)
+          drag = null
+        }
+      })
+      $('lost').disabled = !run
+      aux.hidden = true
+      go.disabled = false
+      if (hist) {
+        const chosen = [...selected].sort((a, b) => b - a).map((i) => a[i])
+        p.innerHTML = `<h2>按复制顺序预览</h2><pre>${esc(chosen.join('\n'))}</pre><small>载入后可撤销，原始记录不会改变。</small>`
+        go.textContent = '载入队列'
+        go.disabled = chosen.length < 2
+        msg.textContent = '请选择至少 2 条记录'
+        go.onclick = () => change(chosen)
+        return
+      }
+      if (mode === 2) {
+        p.innerHTML = `<div class="tools"><h2>合并方式</h2></div><div class="choices">${formats.map((x, i) => `<button class="${format === i ? 'on' : ''}">${x}</button>`).join('')}</div>
+ ${format === 7 ? `<input id="sep" aria-label="分隔符" placeholder="自定义分隔符" value="${esc(sep)}">` : ''}
+ <div class="line"><label><input type="checkbox" id="trim" ${trim ? 'checked' : ''}>去除首尾空格</label><label><input type="checkbox" id="unique" ${unique ? 'checked' : ''}>去重</label></div><pre id="out"></pre><small>${format === 5 ? '单引号会转义。仅生成文本，不执行查询。' : '按当前队列顺序输出。'}</small>`
+        ;[...p.querySelectorAll('button')].forEach(
+          (b, i) =>
+            (b.onclick = () => {
+              format = i
+              draw()
+            })
+        )
+        if ($('sep'))
+          $('sep').oninput = (e) => {
+            sep = e.target.value
+            result()
+          }
+        $('trim').onchange = (e) => {
+          trim = e.target.checked
+          result()
+        }
+        $('unique').onchange = (e) => {
+          unique = e.target.checked
+          result()
+        }
+        result()
+        go.textContent = '复制结果'
+        go.onclick = async () => {
+          const out = merge().out
+          try {
+            await navigator.clipboard.writeText(out)
+            msg.textContent = '已复制合并结果'
+          } catch {
+            const r = document.createRange()
+            r.selectNodeContents($('out'))
+            getSelection().removeAllRanges()
+            getSelection().addRange(r)
+            msg.textContent = '请按 Ctrl+C 复制选中内容'
+          }
+        }
+        aux.hidden = false
+        aux.textContent = '模拟粘贴'
+        aux.disabled = go.disabled
+        aux.onclick = () => {
+          askResult()
+        }
+        return
+      }
+      const auto = mode === 1
+      const error = !q.length
+        ? '请添加文本'
+        : auto && q.length !== s.fields.length
+          ? '示例有 4 个字段，请调整项数或使用连续粘贴。'
+          : auto && q.some((x) => /[\n\r\t]/.test(x) || !x.trim())
+            ? '包含空白项、制表符或换行，请编辑后再填表。'
+            : ''
+      const target = auto ? s.fields : q.map((_, i) => '第 ' + (i + 1) + ' 项')
+      p.innerHTML = `<div class="tools"><h2>${auto ? s.target : '手动粘贴'}</h2><div class="grow"></div><small>${stage === 'idle' ? '顺序预览' : '已完成 ' + pos + ' / ' + q.length}</small></div>
+ <div style="max-height:265px;overflow:auto">${target.map((x, i) => `<div class="pair"><span>${x}</span><div class="field grow ${i < pos ? 'done' : ''}">${esc(stage === 'idle' ? (q[i] ?? '—') : i < pos ? q[i] : '')}</div></div>`).join('')}</div>
+ <div class="${error || stage === 'stop' ? 'warn' : 'note'}">${error || (stage === 'stop' ? '已停止，已填内容不会自动撤回。' : stage === 'done' ? '已完成，未提交表单。' : auto ? '从第一个输入框开始，按 Tab 切换。请先核对顺序。' : '每次按 Ctrl+V 发送一项。Esc 可退出。')}</div>`
+      msg.textContent = run
+        ? `已完成 ${pos} / ${q.length} · Esc 停止`
+        : finished
+          ? '本次演示已结束'
+          : auto
+            ? '演示目标 · ' + s.target
+            : '使用当前队列顺序'
+      go.disabled = !!error
+      go.textContent = finished
+        ? '返回预览'
+        : run
+          ? auto
+            ? '停止填表'
+            : '粘贴下一项'
+          : auto
+            ? '预览并确认'
+            : '开始连续粘贴'
+      go.onclick = () => {
+        if (finished) return idle()
+        if (run) return auto ? halt('已停止') : step()
+        if (auto) return ask(-1)
+        stage = 'run'
+        draw()
+      }
+      if (run && !auto) {
+        aux.hidden = false
+        aux.textContent = '退出'
+        aux.onclick = () => halt('已退出')
+      }
+    }
+    /**
+     * 显示合并演示的目标内容。
+     * @returns 无返回值
+     */
+    function askResult() {
+      $('heading').textContent = '已粘贴到示例编辑器'
+      $('desc').textContent = '本次演示未写入系统剪贴板。'
+      $('entry').hidden = false
+      $('entry').value = merge().out
+      $('entry').readOnly = true
+      $('yes').textContent = '完成'
+      $('yes').disabled = false
+      $('modal').onclose = () => {
+        $('entry').readOnly = false
+      }
+      $('modal').showModal()
+    }
+    $('scene').onchange = $('reset').onclick = reset
+    $('undo').onclick = () => {
+      q = undo.pop()
+      idle()
+    }
+    $('reverse').onclick = () => change(q.slice().reverse())
+    $('add').onclick = () => ask(q.length)
+    $('history').onclick = () => {
+      if (stage === 'history') return idle()
+      stage = 'history'
+      pos = 0
+      selected = new Set()
+      draw()
+    }
+    $('lost').onclick = () => halt('目标窗口已变化')
+    window.addEventListener('blur', () => {
+      if (stage === 'run') halt('窗口失焦')
+    })
+    document.onkeydown = (e) => {
+      if ($('modal').open || stage !== 'run') return
+      if (e.key === 'Escape') halt('已退出')
+      else if (e.ctrlKey && e.key.toLowerCase() === 'v') {
+        e.preventDefault()
+        if (!mode && !e.repeat) step()
+      } else if (!mode && e.altKey && e.key === 'ArrowUp') {
+        e.preventDefault()
+        pos = Math.max(0, pos - 1)
+        draw()
+      } else if (!mode && e.altKey && e.key === 'ArrowDown') {
+        e.preventDefault()
+        step()
+      }
+    }
+    reset()
+  </script>
+</html>
