@@ -11,6 +11,8 @@ vi.mock('../../resources/preload.js?asset', () => ({ default: 'fixture-preload.j
 const mocks = vi.hoisted(() => ({
   frame: { url: '' },
   boardInit: vi.fn(),
+  showPanel: vi.fn(),
+  loadPanel: vi.fn().mockResolvedValue(undefined),
   shortcuts: new Map<string, () => void | Promise<void>>(),
   handlers: new Map<string, (...args: any[]) => Promise<any>>(),
   docs: new Map<string, DbDoc>(),
@@ -72,12 +74,14 @@ vi.mock('electron', () => ({
     loadURL = vi.fn().mockResolvedValue(undefined)
     isDestroyed = vi.fn().mockReturnValue(false)
     destroy = vi.fn()
-    showInactive = vi.fn()
+    showInactive = mocks.showPanel
     setContentProtection = vi.fn()
-    loadFile = vi.fn().mockResolvedValue(undefined)
+    loadFile = mocks.loadPanel
     webContents = {
       mainFrame: mocks.frame,
       ipc: {
+        once: (_channel: string, callback: (event: unknown) => void) =>
+          queueMicrotask(() => callback({ senderFrame: mocks.frame })),
         handle: (name: string, handler: (...args: any[]) => Promise<any>) =>
           mocks.handlers.set(name, handler)
       },
@@ -604,6 +608,36 @@ describe('clipboard history host', () => {
       startPasteQueue(ids, clipboardManager.getClipboardRevision(), () => true)
     ).rejects.toThrow('快捷键不可用')
     expect([...mocks.shortcuts.keys()]).toEqual(['Ctrl+V'])
+  })
+
+  it('keeps the editor until the Windows panel is visible and usable even if the plugin later loses focus', async () => {
+    const platform = process.platform
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    try {
+      seed('a')
+      seed('b')
+      mocks.frame.url = pathToFileURL(path.join(pluginPath, 'board.html')).href
+      const board = { ids: ['a', 'b'], values: ['编辑后', '第二项'] }
+      mocks.loadPanel.mockRejectedValueOnce(new Error('panel unavailable'))
+      expect(await invoke('board', board)).toMatchObject({ success: false })
+      expect(mocks.hideWindow).not.toHaveBeenCalled()
+      expect(mocks.sourceFocus).toHaveBeenCalledOnce()
+      expect(await invoke('board', board)).toEqual({ success: true })
+      expect(mocks.showPanel.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.hideWindow.mock.invocationCallOrder[0]
+      )
+      expect(mocks.writeText).not.toHaveBeenCalled()
+      const focus = vi.spyOn(source, 'isFocused').mockReturnValue(false)
+      try {
+        expect(await mocks.handlers.get('board:pick')!({ senderFrame: mocks.frame }, 0)).toBe(true)
+        expect(mocks.text).toBe('编辑后')
+      } finally {
+        focus.mockRestore()
+      }
+    } finally {
+      cancelPasteQueue()
+      Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+    }
   })
 
   it('limits the floating board to its own frame and sends edited values out of order without taking Ctrl+V', async () => {

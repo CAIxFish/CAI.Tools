@@ -111,14 +111,41 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
       .toBe(3)
     expect(await inPlugin(app, 'document.querySelectorAll("#list .check").length')).toBe(0)
 
+    // 固定状态应在退出多选后恢复，取消后普通浏览不再持有失焦保护。
+    const pins = await inPlugin(
+      app,
+      `(async ()=>{
+      const pin=document.querySelector('#keep-visible')
+      const multi=document.querySelector('#multi-mode')
+      const states=[]
+      for(const button of [pin,multi,multi,pin]){
+        button.click()
+        states.push([pin.getAttribute('aria-pressed'),pin.disabled])
+      }
+      return states
+    })()`
+    )
+    expect(pins).toEqual([
+      ['true', false],
+      ['true', true],
+      ['true', false],
+      ['false', false]
+    ])
+
     // 仅模拟 Windows 页面入口，截获 IPC，避免向真实系统发送按键。
     const queue = await inPlugin(
       app,
       `(async () => {
       const bridge = window.clipboardHistory
       const calls = []
+      const editing = []
       Object.defineProperty(navigator, 'platform', {value:'Win32', configurable:true})
       window.clipboardHistory = {invoke: async (op, payload) => {
+        if (op==='editing') {
+          const result=await bridge.invoke(op,payload)
+          editing.push([payload.active,result.success])
+          return result
+        }
         calls.push([op,payload.ids])
         return {success:true}
       }}
@@ -140,7 +167,9 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
         document.querySelector('.queue-edit .primary').click()
         await new Promise(resolve=>setTimeout(resolve,0))
         document.querySelector('#multi-mode').click()
-        return {visible,calls}
+        await new Promise(resolve=>setTimeout(resolve,100))
+        return {visible,calls, held:editing.some(([active,ok])=>active&&ok), released:editing.at(-1)}
+
       } finally {
         window.clipboardHistory = bridge
         delete navigator.platform
@@ -149,6 +178,8 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
     )
     expect(queue).toEqual({
       visible: true,
+      held: true,
+      released: [false, true],
       calls: [
         ['queue', ['e2e-second', 'e2e-first']],
         ['queue', ['e2e-second', 'e2e-first']],
@@ -335,7 +366,15 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
             return true
           })
           await panel.loadFile(files.page)
+          const ready = new Promise<void>((resolve, reject) => {
+            const timeout = setTimeout(() => reject(new Error('未收到悬浮板就绪回执')), 3000)
+            wc.ipc.once('board:ready', () => {
+              clearTimeout(timeout)
+              resolve()
+            })
+          })
           wc.send('board:init', ['地址', '3306'])
+          await ready
           await wc.executeJavaScript(
             'new Promise(resolve=>{const check=()=>{const b=document.querySelectorAll(".entries button")[1]; if(b){b.click();resolve(true)}else setTimeout(check,20)};check()})'
           )

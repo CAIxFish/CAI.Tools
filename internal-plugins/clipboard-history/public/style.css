@@ -707,3 +707,8 @@ dialog footer {
     display: none;
   }
 }
+
+#keep-visible[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--accent);
+}

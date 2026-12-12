@@ -222,10 +222,28 @@ export async function startPasteQueue(
       panel.setContentProtection(true)
       await panel.loadFile(entry)
       if (!valid()) throw new ClipboardHistoryError('窗口或剪贴板已变化，请重试')
-      wc.send(
-        'board:init',
-        board.values.map((v) => (v.length > 120 ? v.slice(0, 120) + '…' : v))
-      )
+      // loadFile 成功不代表 preload 和列表脚本已执行。等待当前页面确认，超时保留编辑器。
+      const previews = board.values.map((v) => (v.length > 120 ? v.slice(0, 120) + '…' : v))
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(
+          () => reject(new ClipboardHistoryError('悬浮板未就绪，请重试')),
+          3000
+        )
+        wc.ipc.once('board:ready', (event) => {
+          clearTimeout(timeout)
+          if (
+            !event.senderFrame ||
+            event.senderFrame !== wc.mainFrame ||
+            event.senderFrame.url !== pathToFileURL(entry).href
+          ) {
+            reject(new ClipboardHistoryError('悬浮板页面已变化'))
+            return
+          }
+          resolve()
+        })
+        wc.send('board:init', previews)
+      })
+      if (!valid()) throw new ClipboardHistoryError('窗口或剪贴板已变化，请重试')
       // 关闭按钮始终可用，Esc 已有绑定时不覆盖。
       if (!globalShortcut.isRegistered('Escape') && globalShortcut.register('Escape', stop))
         owned.add('Escape')

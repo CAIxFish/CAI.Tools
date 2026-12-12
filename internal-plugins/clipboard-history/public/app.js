@@ -49,6 +49,8 @@ let activeId = null
 let expandedId = null
 let anchorId = null
 let multiMode = false
+let keepVisible = false
+let visibilityRequest = 0
 let view = 'history'
 let type = 'all'
 let query = ''
@@ -387,7 +389,7 @@ function paintControls() {
   const note = $('#library-note')
   note.hidden = view === 'history' && !multiMode
   note.textContent = multiMode
-    ? `已选 ${selection.size} 条，单击或按空格勾选，按 Esc 退出多选`
+    ? `已选 ${selection.size} 条 · 空格勾选 · Esc 退出多选`
     : '收藏长期保留'
 }
 
@@ -716,10 +718,13 @@ async function perform(action, group = chosen()) {
     if (!ids.length) return
     // 编辑快照仅在本次对话框内存活，重复项按位置独立编辑。
     const texts = new Map(items.map((item) => [item.id, item.content]))
-    editPasteBoard(
+    const editor = editPasteBoard(
       ids.map((id) => texts.get(id)),
       (values) => write('board', { ids, values })
     )
+    // 从单选打开编辑器同样需要保护；关闭后若仍多选则继续保留。
+    editor.addEventListener('close', () => syncClipboardEditing(), { once: true })
+    syncClipboardEditing()
     return
   }
   if (action === 'queue') {
@@ -761,12 +766,41 @@ async function perform(action, group = chosen()) {
 }
 
 /**
+ * 同步本次手动固定和编辑状态，不让旧页面的回调覆盖新会话的按钮。
+ * @returns 无返回值。
+ */
+function syncClipboardEditing() {
+  const request = ++visibilityRequest
+  const button = $('#keep-visible')
+  const editing = multiMode || !!document.querySelector('dialog.queue-edit[open]')
+  const active = sessionActive && (keepVisible || editing)
+  button.disabled = editing
+  button.textContent = active ? '已固定' : '固定'
+  button.title = editing
+    ? '整理结束后恢复原来的固定设置'
+    : active
+      ? '取消固定，失焦时收起'
+      : '本次查看时，切换窗口不收起剪贴板'
+  button.setAttribute('aria-pressed', String(active))
+  void invoke('editing', { active }).then((result) => {
+    if (request !== visibilityRequest || !active || result.success) return
+    // 分离窗口不归主窗口管理，不能向用户承诺已固定。
+    keepVisible = false
+    button.textContent = '固定'
+    button.setAttribute('aria-pressed', 'false')
+    button.title = result.reason
+    notify(result.reason)
+  })
+}
+
+/**
  * 切换单选和多选，清除上一种模式的选择。
  * @param {boolean} enabled 是否启用多选。
  * @returns {void} 无返回值。
  */
 function setMultiMode(enabled) {
   multiMode = enabled
+  syncClipboardEditing()
   quickPasteId = null
   rowClickOrigin = null
   selection.clear()
@@ -1137,6 +1171,8 @@ async function clearHistory() {
 function leave() {
   session++
   sessionActive = false
+  keepVisible = false
+  syncClipboardEditing()
   listVersion++
   pendingPage = null
   quickPasteId = null
@@ -1163,6 +1199,7 @@ function enter() {
   leave()
   sessionActive = true
   multiMode = false
+  syncClipboardEditing()
   view = 'history'
   type = 'all'
   counts = {}
@@ -1256,6 +1293,9 @@ list.addEventListener('scroll', onListScroll)
 document.addEventListener('click', onClick)
 document.addEventListener('keydown', onKeyDown)
 document.addEventListener('keyup', onKeyUp)
+window.addEventListener('focus', () => {
+  if (sessionActive) syncClipboardEditing()
+})
 window.addEventListener('blur', () => {
   quickPasteId = null
 })
@@ -1266,6 +1306,10 @@ search.addEventListener('compositionend', () => setSearch(search.value, 120))
 $('#type-filter').addEventListener('change', (event) => {
   type = event.target.value
   refreshList()
+})
+$('#keep-visible').addEventListener('click', () => {
+  keepVisible = !keepVisible
+  syncClipboardEditing()
 })
 $('#multi-mode').addEventListener('click', () => setMultiMode(!multiMode))
 $('#pause').addEventListener('click', () => void updateSettings({ paused: !settings.paused }))

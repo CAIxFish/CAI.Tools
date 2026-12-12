@@ -2,6 +2,7 @@ import { is, platform } from '@electron-toolkit/utils'
 import {
   app,
   BrowserWindow,
+  type WebContents,
   globalShortcut,
   Menu,
   nativeImage,
@@ -98,6 +99,7 @@ class WindowManager {
   private windowPositionStrategy: string = 'remember' // 窗口呼出位置策略
   private lastFocusTarget: 'mainWindow' | 'plugin' | null = null // 窗口隐藏前的焦点状态
   private isRestoringFocus: boolean = false // 是否正在恢复焦点状态（防止 focus 事件监听器干扰）
+  private clipboardEditor: WebContents | null = null
   private suppressBlurHide: boolean = false // 临时抑制 blur 事件隐藏窗口（文件关联打开等场景）
   // 原生模态对话框关闭前后可能发出排队的 blur/mouseup 事件。
   private modalDialogBlurHideSuppressed: boolean = false
@@ -186,6 +188,35 @@ class WindowManager {
   }
 
   /**
+   * 将固定、多选和临时编辑的失焦保护限定在当前剪贴板视图。
+   * @param source 已通过剪贴板专用 IPC 身份校验的页面。
+   * @param editing 当前是否手动固定或处于多选、整理状态。
+   * @returns 已应用请求时返回真。
+   */
+  public setClipboardEditing(source: WebContents, editing: boolean): boolean {
+    if (!editing) {
+      if (this.clipboardEditor === source) this.clipboardEditor = null
+      return true
+    }
+    // 缓存、分离或已隐藏的插件不得固定主窗口。
+    if (
+      !this.mainWindow?.isVisible() ||
+      source.isDestroyed() ||
+      pluginManager.getCurrentPluginView()?.webContents !== source
+    )
+      return false
+    this.clipboardEditor = source
+    // 清掉此前排队的鼠标抬起和延迟失焦，避免编辑结束后旧事件隐藏窗口。
+    this.pendingBlurHideOnMouseUp = false
+    this.clearPendingBlurHideTimer()
+    if (this.blurHideTimer) {
+      clearTimeout(this.blurHideTimer)
+      this.blurHideTimer = null
+    }
+    return true
+  }
+
+  /**
    * 判断当前是否应阻止失焦自动隐藏，E2E 模式始终保持窗口可见。
    *
    * @returns 需要阻止失焦隐藏时返回 true。
@@ -193,6 +224,9 @@ class WindowManager {
   private isBlurHideSuppressed(): boolean {
     return (
       process.env.ZTOOLS_E2E === '1' ||
+      (this.clipboardEditor !== null &&
+        !this.clipboardEditor.isDestroyed() &&
+        pluginManager.getCurrentPluginView()?.webContents === this.clipboardEditor) ||
       this.suppressBlurHide ||
       this.modalDialogBlurHideSuppressed ||
       this.transientBlurSuppressTimer !== null
@@ -530,6 +564,11 @@ class WindowManager {
       if (!this.isRestoringFocus) {
         this.updateFocusTarget('mainWindow')
       }
+    })
+
+    // 显式隐藏仍生效，下一次唤起由当前页面重新声明编辑状态。
+    this.mainWindow.on('hide', () => {
+      this.clipboardEditor = null
     })
 
     this.mainWindow.on('blur', () => {
