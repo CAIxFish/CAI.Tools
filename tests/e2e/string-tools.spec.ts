@@ -214,12 +214,36 @@ async function saveFlow(app: ElectronApplication, name: string): Promise<void> {
     .toBe(name)
 }
 
-test('快捷动作、上下布局和连续处理，并保护已保存的规则', async ({}, info) => {
+test('快捷动作、上下布局和连续处理，并保护已保存的规则', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-ux-'))
   let app: ElectronApplication | null = null
   try {
     app = await launch(root)
     await openCommand(app, '字符串处理', false)
+    // 推荐不自动改变动作，用户点选后才执行转换。
+    await enterText(app, '001\n001\n002')
+    await outputIs(app, '001\n001\n002')
+    expect(await inPlugin(app, 'document.querySelector("#suggestion").dataset.tool')).toBe('sql')
+    expect(
+      await inPlugin(app, 'document.querySelector("#suggestions button:last-child").dataset.tool')
+    ).toBe('unique-lines')
+    await capture(app, test.info(), 'string-tools-suggestion')
+    await inPlugin(app, 'document.querySelector("#suggestions button:last-child").click()')
+    await outputIs(app, '001\n002')
+    await inPlugin(app, 'document.querySelector("#suggestion").click()')
+    await outputIs(app, "'001','002'")
+    expect(await inPlugin(app, 'document.querySelector("#run-summary").textContent')).toContain(
+      '去重 1 项'
+    )
+    await inPlugin(app, 'document.querySelector("[data-action=toggle-tools]").click()')
+    await capture(app, test.info(), 'string-tools-picker')
+    await inPlugin(
+      app,
+      `const search = document.querySelector('#tool-search')
+      search.value = '逗号转多行'
+      search.dispatchEvent(new Event('input', {bubbles: true}))
+      search.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))`
+    )
     await enterText(app, 'alpha，beta,alpha')
     await outputIs(app, 'alpha\nbeta\nalpha')
     expect(
@@ -236,11 +260,8 @@ test('快捷动作、上下布局和连续处理，并保护已保存的规则',
         'document.querySelector("#source").getBoundingClientRect().bottom < document.querySelector("#output").getBoundingClientRect().top'
       )
     ).toBe(true)
-    await capture(app, info, 'string-tools-quick-actions')
-    await inPlugin(
-      app,
-      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click()'
-    )
+    await capture(app, test.info(), 'string-tools-quick-actions')
+    await inPlugin(app, 'document.querySelector("[data-action=toggle-add]").click()')
     expect(await inPlugin(app, 'document.querySelector(".step-rail").hidden')).toBe(true)
     await outputIs(app, 'alpha\nbeta\nalpha')
     await inPlugin(
@@ -249,7 +270,8 @@ test('快捷动作、上下布局和连续处理，并保护已保存的规则',
     )
     await outputIs(app, 'alpha\nbeta')
     expect(await inPlugin(app, 'document.querySelector(".step-rail").hidden')).toBe(false)
-    await capture(app, info, 'string-tools-quick-chain')
+    expect(await inPlugin(app, 'document.querySelector("#suggestions").hidden')).toBe(true)
+    await capture(app, test.info(), 'string-tools-quick-chain')
     await inPlugin(app, 'document.querySelector("#delete-step").click()')
     await outputIs(app, 'alpha\nbeta\nalpha')
     await inPlugin(
@@ -276,7 +298,7 @@ test('快捷动作、上下布局和连续处理，并保护已保存的规则',
     await outputIs(app, 'alpha\nbeta')
     await inPlugin(
       app,
-      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=case]").click()'
+      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=case]").click()'
     )
     expect(await inPlugin(app, 'document.querySelector(".step-rail").hidden')).toBe(false)
     expect(await inPlugin(app, 'document.querySelector("#intermediate").hidden')).toBe(false)
@@ -299,7 +321,7 @@ test('快捷动作、上下布局和连续处理，并保护已保存的规则',
   }
 })
 
-test('快捷动作按实际选用排序，固定和计数在重启后保留', async ({}) => {
+test('快捷动作按实际选用排序，固定和计数在重启后保留', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-quick-actions-'))
   const buttons =
     'Array.from(document.querySelectorAll("#quick-actions button"), item => item.dataset.tool)'
@@ -380,7 +402,7 @@ test('快捷动作按实际选用排序，固定和计数在重启后保留', as
   }
 })
 
-test('统一工作台支持现有转换和新增编解码，错误不发布旧结果', async ({}, info) => {
+test('统一工作台支持现有转换和新增编解码，错误不发布旧结果', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-codecs-'))
   let app: ElectronApplication | null = null
   try {
@@ -485,7 +507,7 @@ test('统一工作台支持现有转换和新增编解码，错误不发布旧�
     await setOptions(app, { mode: 'encode' })
     await enterText(app, '中文\n"hello"\\')
     await outputIs(app, JSON.stringify('中文\n"hello"\\'))
-    await capture(app, info, 'string-tools-json')
+    await capture(app, test.info(), 'string-tools-json')
     // 清除测试媒体覆盖后，验证系统主题实际传播到插件样式。
     const pluginPage = app
       .context()
@@ -497,7 +519,7 @@ test('统一工作台支持现有转换和新增编解码，错误不发布旧�
       nativeTheme.themeSource = 'dark'
     })
     await expect.poll(() => inPlugin(app!, 'document.documentElement.dataset.theme')).toBe('dark')
-    await capture(app, info, 'string-tools-dark')
+    await capture(app, test.info(), 'string-tools-dark')
     await app.evaluate(({ nativeTheme }) => {
       nativeTheme.themeSource = 'light'
     })
@@ -526,14 +548,14 @@ test('统一工作台支持现有转换和新增编解码，错误不发布旧�
         )
       )
       .toBe(true)
-    await capture(app, info, 'string-tools-small')
+    await capture(app, test.info(), 'string-tools-small')
   } finally {
     await closeApp(app)
     await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 })
 
-test('开发动作支持启动器、固定、连续处理和重启恢复', async ({}) => {
+test('开发动作支持启动器、固定、连续处理和重启恢复', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-dev-actions-'))
   let app: ElectronApplication | null = null
   try {
@@ -578,7 +600,7 @@ test('开发动作支持启动器、固定、连续处理和重启恢复', async
     await enterText(app, '?q=a+b&q=c')
     await inPlugin(
       app,
-      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=json-format]").click()'
+      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=json-format]").click()'
     )
     await setOptions(app, { mode: 'compact' })
     const expected = '{"q":["a b","c"]}'
@@ -638,7 +660,7 @@ test('JSON 搜索入口校验本次剪贴板并可与反转义组成处理流', 
     await outputIs(app, compact)
     await inPlugin(
       app,
-      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=json-format]").click()'
+      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=json-format]").click()'
     )
     await outputIs(app, formatted)
     await saveFlow(app, '格式化转义 JSON')
@@ -654,7 +676,7 @@ test('JSON 搜索入口校验本次剪贴板并可与反转义组成处理流', 
   }
 })
 
-test('常用流支持跨步骤、复制编辑、动态指令和实例重启恢复', async ({}, info) => {
+test('常用流支持跨步骤、复制编辑、动态指令和实例重启恢复', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-flows-'))
   let app: ElectronApplication | null = null
   try {
@@ -664,12 +686,12 @@ test('常用流支持跨步骤、复制编辑、动态指令和实例重启恢�
     await enterText(app, 'A\na\nB')
     await inPlugin(
       app,
-      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=lines]").click();document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=join]").click()'
+      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=lines]").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=join]").click()'
     )
     await outputIs(app, 'a,b')
     await saveFlow(app, '编号整理')
     expect(await inPlugin(app, 'document.querySelectorAll("#favorites button").length')).toBe(4)
-    await capture(app, info, 'string-tools-flow')
+    await capture(app, test.info(), 'string-tools-flow')
 
     // 固定剪贴板接口输入，覆盖真实宿主指令和缓存重入，不依赖桌面剪贴板权限。
     await inPlugin(
@@ -770,7 +792,7 @@ test('常用流支持跨步骤、复制编辑、动态指令和实例重启恢�
   }
 })
 
-test('提取匹配支持示例、计数、错误和去重后拼接 SQL', async ({}, info) => {
+test('提取匹配支持示例、计数、错误和去重后拼接 SQL', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-extract-'))
   let app: ElectronApplication | null = null
   try {
@@ -782,7 +804,7 @@ test('提取匹配支持示例、计数、错误和去重后拼接 SQL', async (
     await expect
       .poll(() => inPlugin(app!, 'document.querySelector("#status").textContent'))
       .toContain('提取 3 条')
-    await capture(app, info, 'string-tools-extract')
+    await capture(app, test.info(), 'string-tools-extract')
 
     await setOptions(app, { pattern: '[' })
     await expect
@@ -808,7 +830,7 @@ test('提取匹配支持示例、计数、错误和去重后拼接 SQL', async (
     await setOptions(app, { pattern: 'order_id=(\\d+)\\r\\n', capture: true })
     await inPlugin(
       app,
-      'document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=lines]").click();document.querySelector("#workspace-menu summary").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=sql]").click()'
+      'document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=lines]").click();document.querySelector("[data-action=toggle-add]").click();document.querySelector("[data-action=add-tool][data-tool=sql]").click()'
     )
     await saveFlow(app, '日志编号清单')
     await inPlugin(
@@ -871,7 +893,7 @@ async function getSuperPanelTextMatches(app: ElectronApplication, text: string):
   }, text)
 }
 
-test('字符串上下文推荐保留原文并明确切回 Unicode 解码', async ({}, info) => {
+test('字符串上下文推荐保留原文并明确切回 Unicode 解码', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-context-'))
   let app: ElectronApplication | null = null
   try {
@@ -908,7 +930,7 @@ test('字符串上下文推荐保留原文并明确切回 Unicode 解码', async
         'document.querySelector("#options [data-value=decode]").getAttribute("aria-pressed")'
       )
     ).toBe('true')
-    await capture(app, info, 'string-tools-context')
+    await capture(app, test.info(), 'string-tools-context')
     // 直接走超级面板使用的真实 IPC 事件，验证匹配、排序与同 feature 去重后的输出。
     expect(await getSuperPanelTextMatches(app, text)).toEqual([
       'Unicode 解码',
@@ -972,7 +994,7 @@ test('打开启动器时自动推荐 URL 解码并预填复制原文', async () 
   }
 })
 
-test('手动复制和快捷键使用真实宿主剪贴板，输入不自动复制', async ({}) => {
+test('手动复制和快捷键使用真实宿主剪贴板，输入不自动复制', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cai-string-clipboard-'))
   let app: ElectronApplication | null = null
   let previous: string | undefined

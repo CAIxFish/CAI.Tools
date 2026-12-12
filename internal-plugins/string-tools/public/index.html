@@ -18,9 +18,6 @@
         <details id="workspace-menu">
           <summary>更多 <span aria-hidden="true">▾</span></summary>
           <div class="tool-menu workspace-menu">
-            <button data-action="toggle-add" aria-expanded="false" aria-controls="tool-menu">
-              继续处理
-            </button>
             <button id="save" data-action="save">存为常用</button>
             <button id="save-as" data-action="save-as" hidden>另存为常用</button>
             <button id="use-output" data-action="use-output" disabled>结果作为原文</button>
@@ -63,9 +60,16 @@
         <section id="tool-menu" aria-labelledby="tool-menu-title" hidden>
           <div class="picker-heading">
             <h3 id="tool-menu-title"></h3>
+            <input
+              id="tool-search"
+              type="search"
+              aria-label="搜索动作"
+              placeholder="搜索动作，如去重、正则、JSON"
+              autocomplete="off"
+            />
             <button class="text-button" data-action="close-tools">收起</button>
           </div>
-          <div id="tool-choices" class="action-choices"></div>
+          <div id="tool-choices"></div>
         </section>
         <div class="options-panel">
           <div class="options-heading">
@@ -103,6 +107,11 @@
           <div class="editor-heading">
             <div>
               <h2>原文</h2>
+              <div id="suggestions" role="group" aria-label="推荐动作" hidden>
+                <span>推荐</span>
+                <button id="suggestion" class="text-button" data-action="recommend" hidden></button>
+                <button class="text-button" data-action="recommend" hidden></button>
+              </div>
             </div>
             <div class="actions">
               <button class="text-button" data-action="paste">读取剪贴板</button
@@ -127,12 +136,20 @@
             </div>
             <div class="actions">
               <button
+                class="text-button"
+                data-action="toggle-add"
+                aria-expanded="false"
+                aria-controls="tool-menu"
+              >
+                ＋ 继续处理
+              </button>
+              <button
                 id="copy"
                 class="primary-button"
                 data-action="copy"
                 aria-keyshortcuts="Control+Enter Meta+Enter"
               >
-                复制结果 <span class="key-hint">↵</span>
+                复制结果 <span class="key-hint">Ctrl ↵</span>
               </button>
             </div>
           </div>

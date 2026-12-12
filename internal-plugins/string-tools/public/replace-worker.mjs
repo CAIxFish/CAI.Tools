@@ -1,4 +1,4 @@
-import { extractMatches, replaceText } from './transforms.mjs'
+import { extractMatches, replaceWithCount } from './transforms.mjs'
 
 /**
  * 在可终止的线程执行正则操作，将完整结果或错误发回插件界面。
@@ -10,7 +10,7 @@ self.onmessage = (event) => {
   try {
     const { tool, text, options } = event.data
     const result =
-      tool === 'extract' ? extractMatches(text, options) : { output: replaceText(text, options) }
+      tool === 'extract' ? extractMatches(text, options) : replaceWithCount(text, options)
     self.postMessage({ result })
   } catch (error) {
     self.postMessage({ error: error.message })

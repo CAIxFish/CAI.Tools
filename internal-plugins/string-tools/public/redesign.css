@@ -124,13 +124,6 @@ body {
   border-color: var(--accent);
   font-weight: 600;
 }
-#tool-menu {
-  border-top: 1px solid var(--line);
-  margin-top: 1px;
-  padding-top: 5px;
-  max-height: min(180px, 32vh);
-  overflow: auto;
-}
 .picker-heading {
   justify-content: space-between;
   margin-bottom: 4px;
@@ -158,8 +151,8 @@ input[type='text'] {
 .editors {
   grid-template-columns: minmax(0, 1fr);
   /* 标题和计数栏之外，窄窗口中仍要保留可连续编辑的文本区域。 */
-  grid-template-rows: minmax(118px, 2fr) minmax(118px, 3fr);
-  min-height: 243px;
+  grid-template-rows: minmax(130px, 2fr) minmax(130px, 3fr);
+  min-height: 267px;
   gap: 7px;
   border: 0;
   border-radius: 0;
@@ -211,5 +204,140 @@ textarea {
   .action-choice {
     padding-inline: 5px;
     font-size: 12px;
+  }
+}
+
+/* 目录浮在选项和原文上方，不改变编辑区高度。 */
+.chain-section {
+  position: relative;
+}
+#tool-menu {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(anchor(bottom) + 4px);
+  position-anchor: --action-bar;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  max-height: min(350px, 54vh);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 26px #14294721;
+}
+.action-row {
+  anchor-name: --action-bar;
+}
+.picker-heading {
+  gap: 10px;
+  flex: none;
+}
+#tool-search {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+#tool-choices {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#tool-choices section {
+  display: flex;
+  align-items: baseline;
+  padding: 7px 0;
+  gap: 10px;
+}
+#tool-choices section + section {
+  border-top: 1px solid var(--line);
+}
+#tool-choices h3 {
+  color: var(--muted);
+  white-space: nowrap;
+}
+#suggestions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  flex-wrap: wrap;
+}
+#suggestions button,
+.text-button[aria-expanded='true'] {
+  color: var(--accent);
+  background: var(--soft);
+}
+.editor:focus-within,
+#tool-search:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--soft);
+}
+.editor-footer {
+  font-size: 11px;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+#run-summary {
+  color: var(--ink);
+}
+.editor-heading,
+.editor-footer {
+  flex-shrink: 0;
+}
+@media (max-width: 480px) {
+  .editors {
+    grid-template-rows: minmax(146px, 2fr) minmax(146px, 3fr);
+    min-height: 299px;
+  }
+}
+
+/* 编辑卡片已提供聚焦描边，避免原文区出现双层边框。 */
+.editor textarea:focus-visible {
+  outline: none;
+}
+@media (min-width: 560px) {
+  .key-hint {
+    display: inline;
+    font-size: 11px;
+    margin-left: 4px;
+  }
+}
+@media (max-height: 500px) {
+  .app-heading {
+    height: 30px;
+    flex-basis: 30px;
+  }
+  .workspace {
+    gap: 5px;
+    padding-bottom: 5px;
+  }
+  .tool-hint {
+    padding-top: 3px;
+  }
+}
+
+@media (max-width: 520px) {
+  .editor-heading:has(#suggestions:not([hidden])) {
+    flex-wrap: nowrap;
+  }
+  .editor-heading > div:has(#suggestions:not([hidden])) {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  #suggestions span {
+    display: none;
+  }
+  #suggestions button {
+    font-size: 11px;
+    padding: 3px 4px;
+  }
+  .editor-heading:has(#suggestions) .actions {
+    flex: none;
   }
 }

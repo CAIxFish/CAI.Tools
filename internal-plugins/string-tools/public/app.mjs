@@ -5,7 +5,7 @@ import {
   encodeUnicode,
   organizeLines,
   joinText,
-  replaceText,
+  replaceWithCount,
   applyLineAction
 } from './transforms.mjs'
 
@@ -36,6 +36,10 @@ import {
 } from './codecs.mjs'
 import { formatJsonDocument } from './jsonDocument.mjs'
 
+import { findTools, suggestTools } from './discovery.mjs'
+
+const toolSearch = document.querySelector('#tool-search')
+const suggestions = document.querySelector('#suggestions')
 const source = document.querySelector('#source')
 const output = document.querySelector('#output')
 const modal = document.querySelector('#modal')
@@ -431,7 +435,12 @@ function runRegex(tool, text, options) {
 async function executeStep(text, step) {
   // 只传递文本结果；统计与警告由预览层单独发布。
   const options = step.options
-  if (Object.hasOwn(QUICK_ACTIONS, step.tool)) return { output: applyLineAction(text, step.tool) }
+  if (Object.hasOwn(QUICK_ACTIONS, step.tool)) {
+    const output = applyLineAction(text, step.tool)
+    if (step.tool !== 'unique-lines') return { output }
+    const removed = text.split(/\r\n|[\r\n]/).length - output.split('\n').length
+    return { output, detail: `去重 ${removed} 行` }
+  }
   if (step.tool === 'sql') {
     const result = buildSqlList(text, options)
     return {
@@ -468,8 +477,11 @@ async function executeStep(text, step) {
       detail: result.count ? `提取 ${result.count} 条` : '提取 0 条 · 未找到匹配'
     }
   }
-  if (options.regex && options.search) return runRegex('replace', text, options)
-  return { output: replaceText(text, options) }
+  if (!options.search) return { output: text }
+  const result = options.regex
+    ? await runRegex('replace', text, options)
+    : replaceWithCount(text, options)
+  return { output: result.output, detail: `替换 ${result.count} 次` }
 }
 
 /**
@@ -496,9 +508,25 @@ async function preview() {
   cancelWorker?.()
   const snapshot = clone(chain)
   let text = sourceSnapshot ?? source.value
+  // 推荐仅作用于单步，避免意外替换处理流的某一步。
+  const choices =
+    snapshot.length === 1 && !sourceError
+      ? suggestTools(text, snapshot[0], quickPreferences.counts)
+      : []
+  suggestions.hidden = !choices.length
+  for (const [index, button] of suggestions.querySelectorAll('button').entries()) {
+    const choice = choices[index]
+    button.hidden = !choice
+    button.dataset.tool = choice?.tool ?? ''
+    button.dataset.mode = choice?.mode ?? ''
+    button.textContent = choice?.label ?? ''
+  }
+  const inputLength = Array.from(text).length
+  document.querySelector('#run-summary').textContent = ''
   const nextStages = []
   const warnings = []
   const extractions = []
+  let summary = ''
   failedIndex = -1
   resultText = ''
   output.value = ''
@@ -508,7 +536,7 @@ async function preview() {
   document.querySelector('#result-state').className = 'result-state'
   document.querySelector('#source-note').textContent = sourceFromClipboard ? '来自剪贴板' : ''
   document.querySelector('#source-count').textContent =
-    `${Array.from(text).length} 字符 · ${text ? text.split(/\r\n|[\r\n]/).length : 0} 行`
+    `${inputLength} 字符 · ${text ? text.split(/\r\n|[\r\n]/).length : 0} 行`
   document.querySelector('#output-count').textContent = '正在从原文重新处理…'
   document.querySelector('#status').dataset.kind = ''
   document.querySelector('#status').textContent = '正在从原文执行处理流…'
@@ -538,6 +566,7 @@ async function preview() {
         detail: result.detail || `${Array.from(text).length} 字符`,
         warning: result.warning
       })
+      if (snapshot.length === 1 && snapshot[index].tool !== 'extract') summary = result.detail || ''
       if (result.warning) warnings.push(`第 ${index + 1} 步：${result.warning}`)
       if (snapshot[index].tool === 'extract')
         extractions.push(
@@ -570,10 +599,14 @@ async function preview() {
   document.querySelector('#copy').disabled = !text
   document.querySelector('#use-output').disabled = !text
   document.querySelector('#result-state').textContent = text ? '' : '结果为空'
+  const length = Array.from(text).length
+  const delta = length - inputLength
   document.querySelector('#output-count').textContent =
-    `${Array.from(text).length} 字符 · ${text ? text.split(/\r\n|[\r\n]/).length : 0} 行`
+    `${length} 字符 · ${text ? text.split(/\r\n|[\r\n]/).length : 0} 行` +
+    (delta ? `（${delta > 0 ? '+' : ''}${delta} 字符）` : '')
+  // 多步详情留在各步结果中，单步直接显示操作统计。
   document.querySelector('#run-summary').textContent =
-    snapshot.length > 1 ? `${snapshot.length} / ${snapshot.length} 步完成` : ''
+    snapshot.length > 1 ? `${snapshot.length} / ${snapshot.length} 步完成` : summary
   document.querySelector('#status').textContent = [...extractions, ...warnings].join('；')
   document.querySelector('#status').dataset.kind = warnings.length ? 'warning' : ''
   renderChrome()
@@ -641,6 +674,7 @@ function applyTransition() {
     const step = newStep(target.tool)
     if (lastOptions[target.tool]) step.options = clone(lastOptions[target.tool])
     if (target.direction) step.options.mode = target.direction
+    if (target.recommended && target.tool === 'timestamp-utc') step.options.unit = 'auto'
     chain = [step]
     activeId = null
     draftName = ''
@@ -808,6 +842,10 @@ async function clipboardAction(action) {
  */
 function handleInput(event) {
   const target = event.target
+  if (target === toolSearch) {
+    renderChoices()
+    return
+  }
   if (target === source) {
     // 用户开始编辑后，以编辑器中的内容作为原文。
     sourceSnapshot = null
@@ -1005,11 +1043,33 @@ function toggleQuickActionPin(tool) {
 }
 
 /**
+ * 按搜索词刷新目录，保持输入焦点和追加模式。
+ * @returns {void} 无返回值。
+ */
+function renderChoices() {
+  const adding = toolMenu.dataset.mode === 'add'
+  let html = ''
+  for (const [group, catalog] of findTools(toolSearch.value)) {
+    html += `<section><h3>${group}</h3><div class="action-choices">${toolButtons(catalog, adding ? 'add-tool' : 'select-tool')}</div></section>`
+  }
+  toolChoices.innerHTML = html || '<p role="status">没有匹配的动作，请换个关键词</p>'
+  // 追加时没有选中项，允许重复添加同一工具。
+  if (!adding) {
+    for (const button of toolChoices.querySelectorAll('button'))
+      button.setAttribute('aria-pressed', String(button.dataset.tool === chain[selected].tool))
+  }
+  toolChoices.scrollTop = 0
+}
+
+/**
  * 展开工具列表，只有点选动作时才切换或追加步骤。
  * @param {string} mode select、add，空值时收起列表。
  * @returns {void} 无返回值。
  */
 function setToolPicker(mode = '') {
+  const pickerTrigger = document.querySelector(
+    toolMenu.dataset.mode === 'add' ? '[data-action="toggle-add"]' : '[data-action="toggle-tools"]'
+  )
   toolMenu.hidden = !mode
   toolMenu.dataset.mode = mode
   document
@@ -1018,15 +1078,16 @@ function setToolPicker(mode = '') {
   document
     .querySelector('[data-action="toggle-add"]')
     .setAttribute('aria-expanded', String(mode === 'add'))
-  if (!mode) return
+  if (!mode) {
+    if (toolMenu.contains(document.activeElement)) pickerTrigger.focus()
+    return
+  }
 
   // 选择和追加共用入口，避免列表常驻占用编辑区。
   document.querySelector('#tool-menu-title').textContent = mode === 'add' ? '下一步' : '全部动作'
-  toolChoices.innerHTML = toolButtons(tools, mode === 'add' ? 'add-tool' : 'select-tool')
-  renderChrome()
-  const firstChoice =
-    toolChoices.querySelector('[aria-pressed="true"]') ?? toolChoices.firstElementChild
-  firstChoice.focus()
+  toolSearch.value = ''
+  renderChoices()
+  toolSearch.focus()
 }
 
 /**
@@ -1035,6 +1096,13 @@ function setToolPicker(mode = '') {
  * @returns {void} 无返回值。
  */
 function handleClick(event) {
+  // 点击目录之外时收起，两个开关各自处理展开状态。
+  if (
+    !toolMenu.hidden &&
+    !toolMenu.contains(event.target) &&
+    !event.target.closest('[aria-controls="tool-menu"]')
+  )
+    setToolPicker()
   if (workspaceMenu.open && !workspaceMenu.contains(event.target)) workspaceMenu.open = false
   const button = event.target.closest('button[data-action]')
   if (!button || button.disabled) return
@@ -1059,14 +1127,25 @@ function handleClick(event) {
   }
   if (action === 'close-tools') {
     setToolPicker()
-    document.querySelector('[data-action="toggle-tools"]').focus()
+    return
+  }
+  if (action === 'recommend') {
+    // 沿用草稿保护，明确应用按钮承诺的方向，不沿用上次相反的模式。
+    if (chain.length !== 1 || button.hidden) return
+    requestTransition({
+      kind: 'static',
+      tool: button.dataset.tool,
+      local: true,
+      trackUsage: true,
+      recommended: true,
+      direction: button.dataset.mode
+    })
     return
   }
   if (action === 'select-tool') {
     const tool = button.dataset.tool
     if (toolMenu.contains(button)) {
       setToolPicker()
-      document.querySelector('[data-action="toggle-tools"]').focus()
     }
     if (tool === chain[selected].tool) {
       recordQuickAction(tool)
@@ -1075,7 +1154,12 @@ function handleClick(event) {
     }
     // 单步切到临时工具，多步只替换选中的步骤。
     if (chain.length === 1)
-      requestTransition({ kind: 'static', tool, local: true, trackUsage: true })
+      requestTransition({
+        kind: 'static',
+        tool,
+        local: true,
+        trackUsage: true
+      })
     else {
       chain[selected] = newStep(tool)
       recordQuickAction(tool)
@@ -1241,6 +1325,13 @@ function handleClick(event) {
  * @returns {void} 无返回值。
  */
 function handleKeydown(event) {
+  // 中文输入法确认候选词时不触发动作。
+  if (event.isComposing) return
+  if (event.target === toolSearch && event.key === 'Enter' && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault()
+    toolChoices.querySelector('button')?.click()
+    return
+  }
   if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !modal.open) {
     event.preventDefault()
     if (!document.querySelector('#copy').disabled) void clipboardAction('copy')
@@ -1251,7 +1342,6 @@ function handleKeydown(event) {
       workspaceMenu.querySelector('summary').focus()
     } else if (!toolMenu.hidden) {
       setToolPicker()
-      document.querySelector('[data-action="toggle-tools"]').focus()
     }
   }
 }
