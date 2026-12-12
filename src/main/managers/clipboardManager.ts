@@ -69,6 +69,7 @@ type CapturedClipboard =
   | { type: 'file'; data: FileItem[] }
 
 interface ClipboardHistoryEntry {
+  repeatCount?: number
   id: string
   type: ClipboardType
   timestamp: number
@@ -168,6 +169,11 @@ class ClipboardManager {
   // 上一次保存到历史的 hash，用于连续重复内容去重
   private lastSavedHash: string | null = null
   private lastSavedAt = 0
+  private lastSavedId = ''
+  // 只在本次运行中记住最近的重复次数，不额外保存复制正文。
+  private repeats = new Map<string, { count: number; at: number }>()
+  private externalRevision = 0
+
   private historyQueue: Promise<void> = Promise.resolve()
   private historyWrite: { type: ClipboardType; hash: string; expiresAt: number } | null = null
   private windowsSensitiveWrite: { sha256: string; marker: Buffer } | null = null
@@ -321,13 +327,17 @@ class ClipboardManager {
       // 遵循 Windows 的排除标记，避免敏感复制进入历史、最近复制缓存或插件通知。
       if (process.platform === 'win32' && clipboard.has(WINDOWS_CLIPBOARD_EXCLUDE_FORMAT)) {
         this.historyWrite = null
+        this.externalRevision++
         return
       }
       // 同步捕获原生剪贴板，避免异步文件操作读到后一次复制的内容。
       const captured = this.readClipboardContent()
       const historyWrite = this.historyWrite
       this.historyWrite = null
-      if (!captured) return
+      if (!captured) {
+        this.externalRevision++
+        return
+      }
       const { type, data } = captured
       const hash = this.getContentHash(type, data)
       if (
@@ -338,6 +348,7 @@ class ClipboardManager {
         return
       }
 
+      this.externalRevision++
       // 暂停只控制落盘，主搜索和划词继续使用最新的外部复制内容。
       const timestamp = Date.now()
       const cached = {
@@ -355,8 +366,18 @@ class ClipboardManager {
           !this.paused &&
           this.lastSavedHash === hash &&
           timestamp - this.lastSavedAt < HISTORY_RETENTION_MS
-        )
+        ) {
+          // 仅短时间连续复制计入队列，普通历史仍只保留一行。
+          if (type === 'text') {
+            const last = this.repeats.get(this.lastSavedId)
+            const recent = timestamp - (last?.at ?? this.lastSavedAt) < 60000
+            this.repeats.set(this.lastSavedId, {
+              count: recent ? Math.min(100, (last?.count ?? 1) + 1) : 1,
+              at: timestamp
+            })
+          }
           return
+        }
 
         // 图片在去重和暂停判断之后才落盘，落盘失败时不保留孤立文件。
         const item = await this.createHistoryItem(captured, timestamp, hash, !this.paused)
@@ -374,6 +395,7 @@ class ClipboardManager {
           throw error
         }
 
+        this.lastSavedId = item.id
         this.lastSavedHash = hash
         this.lastSavedAt = timestamp
         pluginManager?.sendPluginMessage('clipboard-change', item)
@@ -825,6 +847,7 @@ class ClipboardManager {
           id: item.id,
           type: item.type,
           timestamp: item.timestamp,
+          repeatCount: this.repeats.get(item.id)?.count,
           favorite: item.favorite === true,
           available,
           preview: item.preview,
@@ -847,6 +870,7 @@ class ClipboardManager {
   private async removeHistoryItem(item: ClipboardItem): Promise<void> {
     const result = await lmdbInstance.promises.remove(`${this.DB_BUCKET}/${item.id}`)
     if (!result.ok) throw new ClipboardHistoryError('无法删除剪贴板记录')
+    this.repeats.delete(item.id)
     // 清理旧的同内容记录时，不撤销最近一次复制的去重标记。
     if (this.lastSavedHash === item.hash && this.lastSavedAt === item.timestamp) {
       this.lastSavedHash = null
@@ -1031,6 +1055,34 @@ class ClipboardManager {
         throw new ClipboardHistoryError('图片已不可用')
       }
       return `data:image/png;base64,${bytes.toString('base64')}`
+    })
+  }
+
+  /**
+   * 为临时队列提供外部复制变化标识，包含被隐私策略排除的写入。
+   * @returns 当前变化序号。
+   */
+  public getClipboardRevision(): number {
+    return this.externalRevision
+  }
+
+  /**
+   * 校验整组文本并绑定当前外部复制版本，启动时不提前覆盖剪贴板。
+   * @param ids 按粘贴顺序排列的记录编号，可重复。
+   * @returns 队列启动时的剪贴板版本。
+   * @throws 记录失效或混入非文本时抛错。
+   */
+  public prepareTextQueue(ids: string[]): Promise<number> {
+    const revision = this.externalRevision
+    return this.enqueueHistory(async () => {
+      // 每次实际粘贴仍通过 useHistoryItems 再次校验记录和窗口。
+      const docs = await this.loadHistoryDocs(ids)
+      if (
+        docs.some((doc) => doc.type !== 'text' || typeof doc.content !== 'string' || !doc.content)
+      ) {
+        throw new ClipboardHistoryError('连续粘贴仅支持可用的文本')
+      }
+      return revision
     })
   }
 

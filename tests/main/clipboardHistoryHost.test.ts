@@ -9,6 +9,7 @@ import type { DbDoc } from '../../src/main/core/lmdb/types'
 vi.mock('../../resources/preload.js?asset', () => ({ default: 'fixture-preload.js' }))
 
 const mocks = vi.hoisted(() => ({
+  shortcuts: new Map<string, () => void | Promise<void>>(),
   handlers: new Map<string, (...args: any[]) => Promise<any>>(),
   docs: new Map<string, DbDoc>(),
   files: new Map<string, Buffer>(),
@@ -59,6 +60,24 @@ function image(value: Buffer | null): {
 
 vi.mock('electron', () => ({
   app: { once: vi.fn() },
+  screen: {
+    getCursorScreenPoint: vi.fn(),
+    getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 720 } })
+  },
+  BrowserWindow: class {
+    once = vi.fn()
+    setIgnoreMouseEvents = vi.fn()
+    loadURL = vi.fn().mockResolvedValue(undefined)
+    isDestroyed = vi.fn().mockReturnValue(false)
+    destroy = vi.fn()
+    showInactive = vi.fn()
+    webContents = { executeJavaScript: vi.fn().mockResolvedValue(undefined) }
+  },
+  globalShortcut: {
+    register: (key: string, run: () => void) => !!mocks.shortcuts.set(key, run),
+    unregister: (key: string) => mocks.shortcuts.delete(key),
+    isRegistered: (key: string) => mocks.shortcuts.has(key)
+  },
   ipcMain: {
     handle: (channel: string, handler: (...args: any[]) => Promise<any>) =>
       mocks.handlers.set(channel, handler)
@@ -170,6 +189,7 @@ vi.mock('../../src/main/managers/windowManager', () => ({
   }
 }))
 
+import { cancelPasteQueue, startPasteQueue } from '../../src/main/core/clipboardHistory/pasteQueue'
 import clipboardManager from '../../src/main/managers/clipboardManager'
 import { registerClipboardHistoryIPC } from '../../src/main/core/clipboardHistory/ipc'
 
@@ -222,6 +242,8 @@ function invoke(operation: string, payload?: unknown, event = trustedEvent): Pro
 
 describe('clipboard history host', () => {
   beforeEach(async () => {
+    cancelPasteQueue()
+    mocks.shortcuts.clear()
     vi.clearAllMocks()
     mocks.handlers.clear()
     mocks.docs.clear()
@@ -519,6 +541,65 @@ describe('clipboard history host', () => {
     } finally {
       clock.mockRestore()
     }
+  })
+
+  it('preserves repeated copies without adding duplicate history rows', async () => {
+    mocks.text = '相同的两个字段'
+    mocks.onClipboardChange!()
+    mocks.onClipboardChange!()
+    await expect(invoke('list', listQuery)).resolves.toMatchObject({
+      total: 1,
+      items: [{ repeatCount: 2 }]
+    })
+  })
+
+  it('pastes only on demand, keeps repeats and supports back and skip', async () => {
+    seed('a', { content: '一' })
+    seed('b', { content: '二' })
+    const ids = ['a', 'a', 'b']
+    await startPasteQueue(ids, await clipboardManager.prepareTextQueue(ids), () => true)
+    expect(mocks.writeText).not.toHaveBeenCalled()
+    await mocks.shortcuts.get('Ctrl+V')!()
+    await mocks.shortcuts.get('Ctrl+V')!()
+    mocks.shortcuts.get('Alt+Up')!()
+    mocks.shortcuts.get('Alt+Down')!()
+    await mocks.shortcuts.get('Ctrl+V')!()
+    expect(mocks.writeText.mock.calls.map((call) => call[0])).toEqual(['一', '一', '二'])
+    expect(mocks.simulatePaste).toHaveBeenCalledTimes(3)
+    expect(mocks.shortcuts.size).toBe(0)
+  })
+
+  it('stops on focus loss, escape or external copy and preserves other shortcuts', async () => {
+    seed('a', { content: '字段' })
+    const ids = ['a', 'a']
+    const revision = await clipboardManager.prepareTextQueue(ids)
+    let focus = true
+    await startPasteQueue(ids, revision, () => focus)
+    focus = false
+    await mocks.shortcuts.get('Ctrl+V')!()
+    expect(mocks.shortcuts.size).toBe(0)
+    await startPasteQueue(ids, revision, () => true)
+    mocks.shortcuts.get('Escape')!()
+    expect(mocks.shortcuts.size).toBe(0)
+    await startPasteQueue(ids, revision, () => true)
+    mocks.text = '外部复制'
+    mocks.onClipboardChange!()
+    await mocks.shortcuts.get('Ctrl+V')!()
+    expect(mocks.shortcuts.size).toBe(0)
+    expect(mocks.writeText).not.toHaveBeenCalled()
+    mocks.shortcuts.set('Ctrl+V', vi.fn())
+    await expect(
+      startPasteQueue(ids, clipboardManager.getClipboardRevision(), () => true)
+    ).rejects.toThrow('快捷键不可用')
+    expect([...mocks.shortcuts.keys()]).toEqual(['Ctrl+V'])
+  })
+
+  it('rejects mixed or missing queue items before any write', async () => {
+    seed('a', { content: '文本' })
+    seed('b', { type: 'image' })
+    await expect(clipboardManager.prepareTextQueue(['a', 'b'])).rejects.toThrow('仅支持')
+    await expect(clipboardManager.prepareTextQueue(['a', 'removed'])).rejects.toThrow('不存在')
+    expect(mocks.writeText).not.toHaveBeenCalled()
   })
 
   it('validates every file before writing and reports failed native writes', async () => {

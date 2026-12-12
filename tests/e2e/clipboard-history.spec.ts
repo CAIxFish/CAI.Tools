@@ -111,6 +111,47 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
       .toBe(3)
     expect(await inPlugin(app, 'document.querySelectorAll("#list .check").length')).toBe(0)
 
+    // 仅模拟 Windows 页面入口，截获 IPC，避免向真实系统发送按键。
+    const queue = await inPlugin(
+      app,
+      `(async () => {
+      const bridge = window.clipboardHistory
+      const calls = []
+      Object.defineProperty(navigator, 'platform', {value:'Win32', configurable:true})
+      window.clipboardHistory = {invoke: async (op, payload) => {
+        calls.push([op,payload.ids])
+        return {success:true}
+      }}
+      const second = document.querySelector('[data-id=e2e-second]')
+      const list = document.querySelector('#list')
+      const button = document.querySelector('#dock [data-action=queue]')
+      try {
+        second.click()
+        const visible = button.getBoundingClientRect().width > 0
+        list.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',shiftKey:true,bubbles:true}))
+        await new Promise(resolve => setTimeout(resolve,0))
+        second.click()
+        document.querySelector('#multi-mode').click()
+        second.click()
+        document.querySelector('[data-id=e2e-first]').click()
+        button.click()
+        await new Promise(resolve => setTimeout(resolve,0))
+        document.querySelector('#multi-mode').click()
+        return {visible,calls}
+      } finally {
+        window.clipboardHistory = bridge
+        delete navigator.platform
+      }
+    })()`
+    )
+    expect(queue).toEqual({
+      visible: true,
+      calls: [
+        ['queue', ['e2e-second', 'e2e-first']],
+        ['queue', ['e2e-second', 'e2e-first']]
+      ]
+    })
+
     // 缩短可用高度，让列表裁切第二条记录的图标，复现图标贴住底部操作栏的场景。
     const listBoundary = await inPlugin(
       app,
