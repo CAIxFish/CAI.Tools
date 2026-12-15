@@ -129,4 +129,69 @@ describe('AI 应用版本检查', () => {
     ).rejects.toThrow('安装包与当前产品不匹配')
     expect(fetcher.mock.calls[1][0]).toMatch(/\/latest-system\.yml$/)
   })
+
+  it('DeepSeek Harness 兼容带渠道子目录和平铺路径的官方安装包地址', async () => {
+    const nightlyInstall: AgentInstallation = {
+      id: 'dsh',
+      version: '0.2.1-rc.5',
+      architecture: 'x64',
+      scope: 'user',
+      channel: 'Nightly',
+      feed: 'nightly'
+    }
+    const nightlyYaml = [
+      'version: 0.3.0-rc.2',
+      'files:',
+      '  - url: https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.3.0-rc.2-win-x64.exe',
+      'path: https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.3.0-rc.2-win-x64.exe'
+    ].join('\n')
+    const fetcher = vi.fn<AgentFetch>(async (url, options) => {
+      if (options?.method === 'HEAD') return new Response(null, { status: 200 })
+      if (url.endsWith('/nightly.yml')) return new Response(nightlyYaml)
+      return new Response(
+        'version: 0.3.0-rc.2\npath: https://download.deepseek.com/dsh-desk/bin/win-x64/deepseek-harness-0.3.0-rc.2-win-x64.exe'
+      )
+    })
+
+    await expect(queryAgentRelease(nightlyInstall, fetcher, signal)).resolves.toBe('0.3.0-rc.2')
+    expect(fetcher.mock.calls[0][0]).toBe(
+      'https://download.deepseek.com/dsh-desk/feeds/win-x64/nightly.yml'
+    )
+    expect(fetcher.mock.calls[1]).toEqual([
+      'https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.3.0-rc.2-win-x64.exe',
+      expect.objectContaining({ method: 'HEAD' })
+    ])
+
+    const stableInstall: AgentInstallation = {
+      ...nightlyInstall,
+      channel: '桌面端',
+      feed: 'stable'
+    }
+    await expect(queryAgentRelease(stableInstall, fetcher, signal)).resolves.toBe('0.3.0-rc.2')
+    expect(fetcher.mock.calls[2][0]).toBe(
+      'https://download.deepseek.com/dsh-desk/feeds/win-x64/stable.yml'
+    )
+  })
+
+  it('拒绝 DeepSeek Harness 版本、架构、域名或路径层级异常的更新源', async () => {
+    const base: AgentInstallation = {
+      id: 'dsh',
+      version: '0.2.1-rc.5',
+      architecture: 'x64',
+      scope: 'user',
+      channel: 'Nightly',
+      feed: 'nightly'
+    }
+    const invalidFeeds = [
+      'version: 0.3.0-rc.2\npath: https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.2.9-win-x64.exe',
+      'version: 0.3.0-rc.2\npath: https://download.deepseek.com/dsh-desk/bin/win-arm64/stable/deepseek-harness-0.3.0-rc.2-win-x64.exe',
+      'version: 0.3.0-rc.2\npath: https://evil.example.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.3.0-rc.2-win-x64.exe',
+      'version: 0.3.0-rc.2\npath: https://download.deepseek.com/dsh-desk/bin/win-x64/a/b/deepseek-harness-0.3.0-rc.2-win-x64.exe'
+    ]
+
+    for (const yaml of invalidFeeds) {
+      const fetcher = vi.fn<AgentFetch>(async () => new Response(yaml))
+      await expect(queryAgentRelease(base, fetcher, signal)).rejects.toThrow()
+    }
+  })
 })

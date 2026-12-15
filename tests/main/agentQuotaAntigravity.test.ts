@@ -1,12 +1,11 @@
-import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createAntigravityQuotaAdapter } from '../../src/main/core/agentQuota/antigravityQuota'
 import {
-  createAntigravityQuotaAdapter,
-  readCachedAntigravityQuota
-} from '../../src/main/core/agentQuota/antigravityQuota'
-import { mapAntigravityQuota } from '../../src/main/core/agentQuota/antigravityQuotaResponse'
+  mapAntigravityQuota,
+  parseAntigravityUsagePayload
+} from '../../src/main/core/agentQuota/antigravityQuotaResponse'
 
 let cliConfigDir: string
 
@@ -19,143 +18,179 @@ beforeEach(() => {
 })
 
 describe('Antigravity 额度指标解析', () => {
-  it('按固定顺序映射模型组百分比并忽略 1970 零值重置时间', () => {
-    const checkedAt = Date.parse('2026-11-26T15:00:00Z')
-    const metrics = mapAntigravityQuota(
-      {
-        '3p-weekly': {
-          remaining_fraction: 1,
-          reset_time: '1970-01-01T00:00:00Z',
-          reset_in_seconds: 0
-        },
-        'gemini-weekly': {
-          remaining_fraction: 0.84313935,
-          reset_time: '2026-12-03T07:39:19Z',
-          reset_in_seconds: 577691
-        },
-        'gemini-5h': {
-          remaining_fraction: 0.53715926,
-          reset_time: '2026-11-26T18:44:49Z',
-          reset_in_seconds: 12821
-        },
-        '3p-5h': {
-          remaining_fraction: 1,
-          reset_time: '1970-01-01T00:00:00Z',
-          reset_in_seconds: 0
-        },
-        'ai-credits': {
-          remaining_amount: 42.5
-        },
-        'disabled-bucket': {
-          remaining_fraction: 0.5,
-          disabled: true
+  it('解析真实 agy usage --json 响应，按固定顺序投影并处理零值重置时间与计数项', () => {
+    const checkedAt = Date.parse('2026-12-15T15:30:00Z')
+    const payload = {
+      conversation_id: '',
+      status: 'SUCCESS',
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              buckets: [
+                {
+                  id: 'gemini-weekly',
+                  window: 'weekly',
+                  remaining_fraction: 0.8315801620483398,
+                  reset_time: '2026-12-21T01:31:03Z'
+                },
+                {
+                  id: 'gemini-5h',
+                  window: '5h',
+                  remaining_fraction: 0.8673580288887024,
+                  reset_time: '2026-12-15T19:48:25Z'
+                }
+              ]
+            },
+            {
+              name: 'Claude and GPT models',
+              buckets: [
+                {
+                  id: '3p-weekly',
+                  window: 'weekly',
+                  remaining_fraction: 1,
+                  reset_time: '1970-01-01T00:00:00Z'
+                },
+                {
+                  id: '3p-5h',
+                  window: '5h',
+                  remaining_fraction: 1
+                },
+                {
+                  id: 'disabled-bucket',
+                  remaining_fraction: 0.5,
+                  disabled: true
+                }
+              ]
+            },
+            {
+              name: 'AI Credits',
+              buckets: [
+                {
+                  id: 'ai-credits',
+                  remaining_amount: 42.5
+                },
+                {
+                  id: 'extra-requests',
+                  window: 'weekly',
+                  remaining_count: 15,
+                  unit: '次'
+                }
+              ]
+            }
+          ]
         }
-      },
-      checkedAt
-    )
+      }
+    }
 
+    const metrics = mapAntigravityQuota(payload, checkedAt)
     expect(metrics).toEqual([
       {
         label: 'Gemini · 5 小时',
         unit: '%',
-        remaining: '53.72',
-        expiresAt: Date.parse('2026-11-26T18:44:49Z')
+        remaining: '86.74',
+        expiresAt: Date.parse('2026-12-15T19:48:25Z')
       },
       {
         label: 'Gemini · 每周',
         unit: '%',
-        remaining: '84.31',
-        expiresAt: Date.parse('2026-12-03T07:39:19Z')
+        remaining: '83.16',
+        expiresAt: Date.parse('2026-12-21T01:31:03Z')
       },
       {
-        label: '第三方模型 · 5 小时',
-        unit: '%',
-        remaining: '100'
-      },
-      {
-        label: '第三方模型 · 每周',
-        unit: '%',
-        remaining: '100'
-      },
-      {
-        label: 'ai-credits',
+        label: 'AI Credits · ai-credits',
         unit: 'Credits',
         remaining: '42.5'
+      },
+      {
+        label: 'AI Credits · 每周',
+        unit: '次',
+        remaining: '15'
       }
     ])
   })
+
+  it('非 SUCCESS 状态信封返回诊断信息且不产出额度项', () => {
+    const result = parseAntigravityUsagePayload(
+      {
+        status: 'ERROR',
+        error: { message: 'User is not logged in. Run agy login.' },
+        command: {
+          name: 'usage',
+          data: {
+            groups: [
+              {
+                name: 'Gemini Models',
+                buckets: [{ id: 'gemini-5h', remaining_fraction: 0.5 }]
+              }
+            ]
+          }
+        }
+      },
+      Date.now()
+    )
+
+    expect(result.metrics).toEqual([])
+    expect(result.errorMessage).toContain('not logged in')
+  })
 })
 
-describe('Antigravity CLI statusLine 额度适配器', () => {
+describe('Antigravity CLI usage 额度适配器', () => {
   it('未安装 agy CLI 时返回先决条件提示', async () => {
     const adapter = createAntigravityQuotaAdapter({
       findCli: vi.fn().mockResolvedValue(undefined),
-      runRefresh: vi.fn(),
-      cliConfigDir: () => cliConfigDir,
-      runtimeExecutable: () => process.execPath
+      runUsage: vi.fn(),
+      cliConfigDir: () => cliConfigDir
     })
 
     const result = await adapter.refresh(new AbortController().signal)
     expect(result).toMatchObject({ status: 'prerequisite', reading: null })
   })
 
-  it('安装只读 statusLine 桥接、脱敏落盘并在移除时无损恢复原有配置', async () => {
+  it('直接通过 agy usage --json 获取额度，无旧桥接时不修改用户 settings.json', async () => {
     const settingsFile = join(cliConfigDir, 'settings.json')
-    const trustedDir = join(process.env.ZTOOLS_DATA_ROOT!, 'trusted-workspace')
-    mkdirSync(trustedDir, { recursive: true })
-    const originalStatusLine = {
-      type: 'command',
-      command: 'echo custom-bar',
-      stack_with_default: false
-    }
-    writeFileSync(
-      settingsFile,
-      JSON.stringify(
-        {
-          permissions: { allow: ['read_file(*)'] },
-          trustedWorkspaces: [trustedDir],
-          statusLine: originalStatusLine
-        },
-        null,
-        2
-      )
+    const originalSettings = JSON.stringify(
+      {
+        permissions: { allow: ['read_file(*)'] },
+        statusLine: { type: 'command', command: 'echo user-bar', stack_with_default: false }
+      },
+      null,
+      2
     )
-
-    let observedWorkDir = ''
-    const runRefresh = vi.fn(async (_exe, workDir) => {
-      observedWorkDir = workDir
-      const script = join(
-        process.env.ZTOOLS_DATA_ROOT!,
-        'agent-quota',
-        'antigravity',
-        'antigravity-statusline.cjs'
-      )
-      const payload = JSON.stringify({
-        agent_state: 'idle',
-        plan_tier: 'Pro',
-        email: 'secret-user@example.com',
-        transcript_path: '/private/transcript.jsonl',
-        quota: {
-          'gemini-5h': {
-            remaining_fraction: 0.625,
-            reset_time: '2026-11-26T20:00:00Z',
-            reset_in_seconds: 3600
-          }
-        }
-      })
-      const run = spawnSync(process.execPath, [script], { input: payload, encoding: 'utf8' })
-      expect(run.status).toBe(0)
-    })
+    writeFileSync(settingsFile, originalSettings)
 
     const adapter = createAntigravityQuotaAdapter({
       findCli: vi.fn().mockResolvedValue('C:\\mock\\agy.exe'),
-      runRefresh,
-      cliConfigDir: () => cliConfigDir,
-      runtimeExecutable: () => process.execPath
+      runUsage: vi.fn().mockResolvedValue({
+        exitCode: 0,
+        stderr: '',
+        stdout: JSON.stringify({
+          status: 'SUCCESS',
+          command: {
+            name: 'usage',
+            data: {
+              groups: [
+                {
+                  name: 'Gemini Models',
+                  buckets: [
+                    {
+                      id: 'gemini-5h',
+                      remaining_fraction: 0.625,
+                      reset_time: '2026-12-15T20:00:00Z'
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        })
+      }),
+      cliConfigDir: () => cliConfigDir
     })
 
     const result = await adapter.refresh(new AbortController().signal)
-    expect(observedWorkDir).toBe(trustedDir)
     expect(result).toMatchObject({
       status: 'ready',
       reading: {
@@ -164,51 +199,131 @@ describe('Antigravity CLI statusLine 额度适配器', () => {
             label: 'Gemini · 5 小时',
             unit: '%',
             remaining: '62.5',
-            expiresAt: Date.parse('2026-11-26T20:00:00Z')
+            expiresAt: Date.parse('2026-12-15T20:00:00Z')
           }
         ]
       }
     })
-
-    // 确认快照不包含邮箱、对话路径等无关隐私字段。
-    const snapshotRaw = readFileSync(
-      join(process.env.ZTOOLS_DATA_ROOT!, 'agent-quota', 'antigravity', 'quota-snapshot.json'),
-      'utf8'
-    )
-    expect(snapshotRaw).not.toContain('secret-user@example.com')
-    expect(snapshotRaw).not.toContain('transcript.jsonl')
-    expect(readCachedAntigravityQuota()?.status).toBe('ready')
-
-    // 确认卸载后完整恢复用户原有的 statusLine 和其他字段。
-    adapter.disconnect()
-    const restored = JSON.parse(readFileSync(settingsFile, 'utf8'))
-    expect(restored.statusLine).toEqual(originalStatusLine)
-    expect(restored.permissions).toEqual({ allow: ['read_file(*)'] })
-    expect(existsSync(join(process.env.ZTOOLS_DATA_ROOT!, 'agent-quota', 'antigravity'))).toBe(
-      false
-    )
+    expect(readFileSync(settingsFile, 'utf8')).toBe(originalSettings)
   })
 
-  it('未登录停留在 authenticating 状态时提示在终端完成登录', async () => {
+  it('检测到旧版 statusLine 桥接残留时自动无损恢复原配置并清理旧目录', async () => {
+    const settingsFile = join(cliConfigDir, 'settings.json')
+    const bridgeDir = join(process.env.ZTOOLS_DATA_ROOT!, 'agent-quota', 'antigravity')
+    const originalStatusLine = {
+      type: 'command',
+      command: 'echo user-bar',
+      stack_with_default: false
+    }
+    mkdirSync(bridgeDir, { recursive: true })
+    writeFileSync(
+      join(bridgeDir, 'bridge-meta.json'),
+      JSON.stringify({ hadPrevious: true, previous: originalStatusLine })
+    )
+    writeFileSync(
+      settingsFile,
+      JSON.stringify({
+        permissions: { allow: ['read_file(*)'] },
+        statusLine: { type: 'command', command: 'call "C:\\legacy\\antigravity-statusline.cmd"' }
+      })
+    )
+
+    const usageResponse = {
+      status: 'SUCCESS',
+      command: {
+        name: 'usage',
+        data: {
+          groups: [{ name: 'Gemini Models', buckets: [{ id: 'gemini-5h', remaining_fraction: 1 }] }]
+        }
+      }
+    }
     const adapter = createAntigravityQuotaAdapter({
       findCli: vi.fn().mockResolvedValue('C:\\mock\\agy.exe'),
-      runRefresh: vi.fn(async () => {
-        const script = join(
-          process.env.ZTOOLS_DATA_ROOT!,
-          'agent-quota',
-          'antigravity',
-          'antigravity-statusline.cjs'
-        )
-        spawnSync(process.execPath, [script], {
-          input: JSON.stringify({ agent_state: 'authenticating' }),
-          encoding: 'utf8'
-        })
+      runUsage: vi.fn().mockResolvedValue({
+        exitCode: 0,
+        stderr: '',
+        stdout: JSON.stringify(usageResponse)
       }),
-      cliConfigDir: () => cliConfigDir,
-      runtimeExecutable: () => process.execPath
+      cliConfigDir: () => cliConfigDir
     })
 
-    const result = await adapter.refresh(new AbortController().signal)
-    expect(result).toMatchObject({ status: 'sign-in-required', reading: null })
+    const restoredResult = await adapter.refresh(new AbortController().signal)
+    expect(restoredResult.status).toBe('ready')
+    expect(JSON.parse(readFileSync(settingsFile, 'utf8'))).toEqual({
+      permissions: { allow: ['read_file(*)'] },
+      statusLine: originalStatusLine
+    })
+    expect(existsSync(bridgeDir)).toBe(false)
+
+    // 原先不存在自定义 statusLine 时，清理后应直接移除 statusLine 字段。
+    writeFileSync(
+      settingsFile,
+      JSON.stringify({
+        permissions: { allow: ['read_file(*)'] },
+        statusLine: { type: 'command', command: 'call "C:\\legacy\\antigravity-statusline.cmd"' }
+      })
+    )
+    await adapter.refresh(new AbortController().signal)
+    expect(JSON.parse(readFileSync(settingsFile, 'utf8'))).toEqual({
+      permissions: { allow: ['read_file(*)'] }
+    })
+  })
+
+  it('准确识别未登录、旧版 CLI、API Key 限制、超时与取消信号', async () => {
+    const runUsage = vi.fn()
+    const adapter = createAntigravityQuotaAdapter({
+      findCli: vi.fn().mockResolvedValue('C:\\mock\\agy.exe'),
+      runUsage,
+      cliConfigDir: () => cliConfigDir
+    })
+
+    runUsage.mockResolvedValueOnce({
+      exitCode: 1,
+      stdout: '',
+      stderr: 'Error: not logged in. Please run `agy login`.'
+    })
+    expect(await adapter.refresh(new AbortController().signal)).toMatchObject({
+      status: 'sign-in-required',
+      reading: null
+    })
+
+    runUsage.mockResolvedValueOnce({
+      exitCode: 2,
+      stdout: '',
+      stderr: 'unknown command "usage" for "agy"'
+    })
+    expect(await adapter.refresh(new AbortController().signal)).toMatchObject({
+      status: 'prerequisite',
+      reading: null
+    })
+
+    runUsage.mockResolvedValueOnce({
+      exitCode: 1,
+      stdout: JSON.stringify({
+        status: 'ERROR',
+        message: 'agy usage is not available when using a Gemini API key; check AI Studio.'
+      }),
+      stderr: ''
+    })
+    expect(await adapter.refresh(new AbortController().signal)).toMatchObject({
+      status: 'unavailable',
+      reading: null,
+      message: expect.stringContaining('API Key')
+    })
+
+    runUsage.mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'))
+    expect(await adapter.refresh(new AbortController().signal)).toMatchObject({
+      status: 'unavailable',
+      reading: null,
+      message: expect.stringContaining('超时')
+    })
+
+    const controller = new AbortController()
+    runUsage.mockImplementationOnce(async (_exe, signal) => {
+      controller.abort()
+      signal.throwIfAborted()
+      return { exitCode: 0, stdout: '', stderr: '' }
+    })
+    await expect(adapter.refresh(controller.signal)).rejects.toThrow()
   })
 })

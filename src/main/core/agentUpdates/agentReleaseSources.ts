@@ -106,22 +106,24 @@ async function fetchCandidate(
     if (!/^\d+\.\d+\.\d+\.\d+$/.test(identity.version)) throw new Error('MSIX 版本无效')
     return { version: requireVersion(identity.version) }
   }
-  if (app.id === 'dsh' && app.feed === 'nightly') {
+  if (app.id === 'dsh' && (app.feed === 'nightly' || app.feed === 'stable')) {
     const root = `${DSH_FEED}${arch}/`
-    const manifest = parseYaml(await fetchMetadata(`${root}nightly.yml`, fetcher, signal))
+    const manifest = parseYaml(await fetchMetadata(`${root}${app.feed}.yml`, fetcher, signal))
+    // 官方 stable.yml 也会发布带预发行后缀的版本，这里统一放行。
     const version = requireVersion(manifest?.version, true)
-    const path = new URL(
-      `https://download.deepseek.com/dsh-desk/bin/win-${arch}/deepseek-harness-${version}-win-${arch}.exe`
-    )
+    const filename = `deepseek-harness-${version}-win-${arch}.exe`
+    // 同时兼容平铺目录和单层渠道子目录，防止架构混用或多层路径越界。
     const installer = new URL(
       requireInstaller(
         manifest?.path ?? manifest?.files?.[0]?.url,
-        [path.origin],
-        /^\/dsh-desk\/bin\/win-(?:x64|arm64)\/[\w.-]+\.exe$/,
+        ['https://download.deepseek.com'],
+        new RegExp(`^/dsh-desk/bin/win-${arch}/(?:[a-z0-9-]+/)?[\\w.-]+\\.exe$`),
         root
       )
     )
-    if (installer.pathname !== path.pathname) throw new Error('DSH 安装包与版本不匹配')
+    if (installer.pathname.split('/').at(-1) !== filename) {
+      throw new Error('DSH 安装包与版本不匹配')
+    }
     return { version, installer: installer.href }
   }
   if (app.id === 'qoder' && app.feed === 'qoder-app' && arch === 'x64') {
