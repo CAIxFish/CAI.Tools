@@ -142,6 +142,8 @@ interface NativeAddon {
   ) => void
   getClipboardFiles: () => ClipboardFile[]
   setClipboardFiles: (files: Array<string | { path: string }>) => boolean
+  writeSensitiveClipboardText?: (formatName: string, marker: Buffer, text: string) => boolean
+  clearSensitiveClipboardByMarker?: (formatName: string, marker: Buffer) => boolean
   simulateMouseMove: (x: number, y: number) => boolean
   simulateMouseClick: (x: number, y: number) => boolean
   simulateMouseDoubleClick: (x: number, y: number) => boolean
@@ -391,6 +393,41 @@ export class ClipboardMonitor {
       return (addon as NativeAddon).setClipboardFiles(files)
     }
     return false
+  }
+
+  /**
+   * 通过 Windows 原生模块在单次剪贴板事务中写入排除标记和敏感文本。
+   * @param formatName Windows 自定义剪贴板排除格式名。
+   * @param marker 16 字节单次写入随机标记。
+   * @param text 待写入的敏感明文文本。
+   * @returns 原生调用结果；非 Windows 平台或旧版原生二进制未导出该方法时返回 null。
+   */
+  static writeSensitiveClipboardText(
+    formatName: string,
+    marker: Buffer,
+    text: string
+  ): boolean | null {
+    // 仅在 Windows 且原生二进制已导出该方法时走原生路径，否则返回 null 以便上层区分能力缺失。
+    const nativeFn = (addon as NativeAddon | null)?.writeSensitiveClipboardText
+    if (platform === 'win32' && typeof nativeFn === 'function') {
+      return nativeFn(formatName, marker, text)
+    }
+    return null
+  }
+
+  /**
+   * 通过 Windows 原生模块复核剪贴板标记并清空本次敏感内容。
+   * @param formatName Windows 自定义剪贴板排除格式名。
+   * @param marker 16 字节单次写入随机标记。
+   * @returns 原生调用结果；非 Windows 平台或旧版原生二进制未导出该方法时返回 null。
+   */
+  static clearSensitiveClipboardByMarker(formatName: string, marker: Buffer): boolean | null {
+    // 仅在 Windows 且原生二进制已导出该方法时走原生路径，否则返回 null 以便上层区分能力缺失。
+    const nativeFn = (addon as NativeAddon | null)?.clearSensitiveClipboardByMarker
+    if (platform === 'win32' && typeof nativeFn === 'function') {
+      return nativeFn(formatName, marker)
+    }
+    return null
   }
 }
 

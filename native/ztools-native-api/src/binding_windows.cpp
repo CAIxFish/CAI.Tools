@@ -1264,6 +1264,233 @@ Napi::Value SetClipboardFiles(const Napi::CallbackInfo& info) {
     return Napi::Boolean::New(env, true);
 }
 
+namespace {
+static_assert(sizeof(char16_t) == sizeof(wchar_t), "Windows wchar_t must be UTF-16");
+
+// 临时消息窗口句柄守卫，确保退出时销毁窗口资源。
+struct MessageWindowGuard {
+    HWND hwnd = nullptr;
+
+    MessageWindowGuard() {
+        hwnd = CreateWindowExW(
+            0, L"STATIC", nullptr, 0, 0, 0, 0, 0,
+            HWND_MESSAGE, nullptr, nullptr, nullptr);
+    }
+
+    ~MessageWindowGuard() {
+        if (hwnd != nullptr) {
+            DestroyWindow(hwnd);
+        }
+    }
+
+    MessageWindowGuard(const MessageWindowGuard&) = delete;
+    MessageWindowGuard& operator=(const MessageWindowGuard&) = delete;
+};
+
+// 剪贴板锁守卫，确保所有退出路径都释放剪贴板锁。
+struct ClipboardLockGuard {
+    bool locked = false;
+
+    explicit ClipboardLockGuard(bool isLocked) : locked(isLocked) {}
+
+    ~ClipboardLockGuard() {
+        if (locked) {
+            CloseClipboard();
+        }
+    }
+
+    ClipboardLockGuard(const ClipboardLockGuard&) = delete;
+    ClipboardLockGuard& operator=(const ClipboardLockGuard&) = delete;
+};
+
+// UTF-16 明文字符串内存擦除守卫，避免敏感内容滞留堆内存。
+struct U16StringZeroGuard {
+    std::u16string& value;
+
+    explicit U16StringZeroGuard(std::u16string& target) : value(target) {}
+
+    ~U16StringZeroGuard() {
+        if (!value.empty()) {
+            SecureZeroMemory(&value[0], value.size() * sizeof(char16_t));
+        }
+    }
+
+    U16StringZeroGuard(const U16StringZeroGuard&) = delete;
+    U16StringZeroGuard& operator=(const U16StringZeroGuard&) = delete;
+};
+
+/**
+ * 带短暂重试地打开系统剪贴板，避开输入法或系统历史短暂占用。
+ * @param owner 剪贴板所有者窗口句柄，可为 NULL。
+ * @returns 成功获取剪贴板锁返回 true，否则返回 false。
+ */
+bool OpenClipboardWithRetry(HWND owner) {
+    for (int attempt = 0; attempt < 5; attempt++) {
+        if (OpenClipboard(owner)) {
+            return true;
+        }
+        if (attempt < 4) {
+            Sleep(20);
+        }
+    }
+    return false;
+}
+
+/**
+ * 将字节数据写入已打开剪贴板的指定格式，写入失败时擦除临时全局内存。
+ * @param format 目标剪贴板格式 ID。
+ * @param data 待写入的数据首地址。
+ * @param byteLen 待写入的字节长度。
+ * @returns SetClipboardData 成功后由系统接管内存并返回 true，否则返回 false。
+ */
+bool PutClipboardBytes(UINT format, const void* data, size_t byteLen) {
+    // 分配可移动清零全局内存以符合剪贴板格式要求。
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, byteLen);
+    if (hMem == NULL) {
+        return false;
+    }
+
+    void* pBuf = GlobalLock(hMem);
+    if (pBuf == NULL) {
+        GlobalFree(hMem);
+        return false;
+    }
+
+    CopyMemory(pBuf, data, byteLen);
+    GlobalUnlock(hMem);
+
+    // SetClipboardData 成功后由操作系统接管 hMem 生命周期，不得再释放。
+    if (SetClipboardData(format, hMem) != NULL) {
+        return true;
+    }
+
+    // 写入失败时先擦除缓冲区中的敏感字节再释放句柄。
+    void* pScrub = GlobalLock(hMem);
+    if (pScrub != NULL) {
+        SecureZeroMemory(pScrub, byteLen);
+        GlobalUnlock(hMem);
+    }
+    GlobalFree(hMem);
+    return false;
+}
+}  // namespace
+
+/**
+ * 在单次 Win32 剪贴板事务中同时写入排除标记和敏感文本，防止进入历史与云同步。
+ * @param info N-API 调用信息，参数依次为 (formatName: string, marker: Buffer, text: string)。
+ * @returns 写入成功返回 true，校验或系统剪贴板操作失败返回 false。
+ */
+Napi::Value WriteSensitiveClipboardText(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+
+    // 校验参数类型、排除格式名、16 字节标记及文本内嵌 NUL 边界。
+    if (info.Length() < 3 || !info[0].IsString() || !info[1].IsBuffer() || !info[2].IsString()) {
+        return Napi::Boolean::New(env, false);
+    }
+
+    std::u16string formatUtf16 = info[0].As<Napi::String>().Utf16Value();
+    Napi::Buffer<uint8_t> marker = info[1].As<Napi::Buffer<uint8_t>>();
+    std::u16string textUtf16 = info[2].As<Napi::String>().Utf16Value();
+    U16StringZeroGuard textGuard(textUtf16);
+
+    if (formatUtf16.empty() ||
+        formatUtf16.find(u'\0') != std::u16string::npos ||
+        marker.Length() != 16 ||
+        textUtf16.find(u'\0') != std::u16string::npos) {
+        return Napi::Boolean::New(env, false);
+    }
+
+    UINT markerFormat = RegisterClipboardFormatW(reinterpret_cast<const wchar_t*>(formatUtf16.c_str()));
+    if (markerFormat == 0) {
+        return Napi::Boolean::New(env, false);
+    }
+
+    // 创建一次性消息窗口作为剪贴板所有者，确保 EmptyClipboard 事务完整。
+    MessageWindowGuard owner;
+    if (owner.hwnd == nullptr) {
+        return Napi::Boolean::New(env, false);
+    }
+
+    if (!OpenClipboardWithRetry(owner.hwnd)) {
+        ZLOG_WARN("clipboard", "writeSensitiveClipboardText: open clipboard failed");
+        return Napi::Boolean::New(env, false);
+    }
+    ClipboardLockGuard lockGuard(true);
+
+    // 先清空再依次写入排除标记与 UTF-16 文本；文本失败时回滚清空以免遗留孤立标记。
+    if (!EmptyClipboard()) {
+        return Napi::Boolean::New(env, false);
+    }
+    if (!PutClipboardBytes(markerFormat, marker.Data(), marker.Length())) {
+        return Napi::Boolean::New(env, false);
+    }
+    const size_t textBytes = (textUtf16.size() + 1) * sizeof(char16_t);
+    if (!PutClipboardBytes(CF_UNICODETEXT, textUtf16.c_str(), textBytes)) {
+        EmptyClipboard();
+        return Napi::Boolean::New(env, false);
+    }
+
+    return Napi::Boolean::New(env, true);
+}
+
+/**
+ * 复核剪贴板中的单次写入标记并清空剪贴板，避免误清用户新复制的内容。
+ * @param info N-API 调用信息，参数依次为 (formatName: string, marker: Buffer)。
+ * @returns 标记匹配且成功清空返回 true，不匹配或操作失败返回 false。
+ */
+Napi::Value ClearSensitiveClipboardByMarker(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+
+    // 校验参数类型、排除格式名及 16 字节随机标记长度。
+    if (info.Length() < 2 || !info[0].IsString() || !info[1].IsBuffer()) {
+        return Napi::Boolean::New(env, false);
+    }
+
+    std::u16string formatUtf16 = info[0].As<Napi::String>().Utf16Value();
+    Napi::Buffer<uint8_t> marker = info[1].As<Napi::Buffer<uint8_t>>();
+    if (formatUtf16.empty() ||
+        formatUtf16.find(u'\0') != std::u16string::npos ||
+        marker.Length() != 16) {
+        return Napi::Boolean::New(env, false);
+    }
+
+    UINT markerFormat = RegisterClipboardFormatW(reinterpret_cast<const wchar_t*>(formatUtf16.c_str()));
+    if (markerFormat == 0) {
+        return Napi::Boolean::New(env, false);
+    }
+
+    // 标记复核与清空必须在同一把剪贴板锁内完成，防止竞态覆盖误清。
+    if (!OpenClipboardWithRetry(NULL)) {
+        ZLOG_WARN("clipboard", "clearSensitiveClipboardByMarker: open clipboard failed");
+        return Napi::Boolean::New(env, false);
+    }
+    ClipboardLockGuard lockGuard(true);
+
+    HANDLE hData = GetClipboardData(markerFormat);
+    if (hData == NULL || GlobalSize(hData) < marker.Length()) {
+        return Napi::Boolean::New(env, false);
+    }
+
+    const uint8_t* pBuf = static_cast<const uint8_t*>(GlobalLock(hData));
+    if (pBuf == nullptr) {
+        return Napi::Boolean::New(env, false);
+    }
+
+    // 使用常量时间逐字节异或比较标记，避免提前退出差异。
+    uint8_t diff = 0;
+    const uint8_t* expected = marker.Data();
+    for (size_t i = 0; i < marker.Length(); i++) {
+        diff |= static_cast<uint8_t>(pBuf[i] ^ expected[i]);
+    }
+    GlobalUnlock(hData);
+
+    if (diff != 0) {
+        return Napi::Boolean::New(env, false);
+    }
+
+    return Napi::Boolean::New(env, EmptyClipboard() != FALSE);
+}
+
 // ==================== 鼠标监控功能 ====================
 
 // 检查回调返回值中的 shouldBlock 并触发重放
@@ -6909,6 +7136,8 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("abortLongCapture", Napi::Function::New(env, AbortLongCapture));
     exports.Set("getClipboardFiles", Napi::Function::New(env, GetClipboardFiles));
     exports.Set("setClipboardFiles", Napi::Function::New(env, SetClipboardFiles));
+    exports.Set("writeSensitiveClipboardText", Napi::Function::New(env, WriteSensitiveClipboardText));
+    exports.Set("clearSensitiveClipboardByMarker", Napi::Function::New(env, ClearSensitiveClipboardByMarker));
     exports.Set("startMouseMonitor", Napi::Function::New(env, StartMouseMonitor));
     exports.Set("stopMouseMonitor", Napi::Function::New(env, StopMouseMonitor));
     exports.Set("startColorPicker", Napi::Function::New(env, StartColorPicker));

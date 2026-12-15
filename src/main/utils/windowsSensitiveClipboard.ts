@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
+import { ClipboardMonitor } from '../core/native'
 
 export const WINDOWS_CLIPBOARD_EXCLUDE_FORMAT = 'ExcludeClipboardContentFromMonitorProcessing'
 
@@ -112,13 +113,12 @@ exit 1
 `
 
 /**
- * 通过 Win32 写入排除历史和同步的文本，或清除同一次写入。
+ * 在原生二进制尚未导出敏感剪贴板方法时，通过 PowerShell 回退执行 Win32 剪贴板事务。
  * @param marker 单次复制的随机标记。
  * @param text 待复制的文本，省略时按标记清除。
  * @returns Windows 确认操作完成时返回 true。
  */
-export function updateWindowsSensitiveClipboard(marker: Buffer, text?: string): boolean {
-  if (marker.length !== 16 || text?.includes('\0')) return false
+function runPowerShellSensitiveClipboard(marker: Buffer, text?: string): boolean {
   const executable = path.join(
     process.env.SystemRoot || 'C:\\Windows',
     'System32',
@@ -142,6 +142,30 @@ export function updateWindowsSensitiveClipboard(marker: Buffer, text?: string): 
     )
     return result.status === 0 && !result.error
   } finally {
+    // 清空临时 UTF-8 缓冲，避免明文在子进程调用后滞留内存。
     input.fill(0)
   }
+}
+
+/**
+ * 通过 Win32 写入排除历史和同步的文本，或清除同一次写入。
+ * @param marker 单次复制的随机标记。
+ * @param text 待复制的文本，省略时按标记清除。
+ * @returns Windows 确认操作完成时返回 true。
+ */
+export function updateWindowsSensitiveClipboard(marker: Buffer, text?: string): boolean {
+  // 拒绝长度异常的标记或含内嵌 NUL 的文本，保证原生与脚本双路径的边界一致。
+  if (marker.length !== 16 || text?.includes('\0')) return false
+
+  // 优先走进程内 Win32 原生通道；只要原生方法已执行并返回布尔值，不再回退 PowerShell。
+  const nativeResult =
+    text !== undefined
+      ? ClipboardMonitor.writeSensitiveClipboardText(WINDOWS_CLIPBOARD_EXCLUDE_FORMAT, marker, text)
+      : ClipboardMonitor.clearSensitiveClipboardByMarker(WINDOWS_CLIPBOARD_EXCLUDE_FORMAT, marker)
+  if (nativeResult !== null) {
+    return nativeResult
+  }
+
+  // 仅当原生二进制未导出对应方法（返回 null）时回退到 PowerShell 子进程。
+  return runPowerShellSensitiveClipboard(marker, text)
 }
