@@ -35,6 +35,15 @@ class DisabledPlatformUpdater implements PlatformUpdaterService {
     return { hasDownloaded: false, status: 'not-available' }
   }
 
+  /**
+   * 禁用更新的平台忽略预览通道切换请求。
+   * @param _enabled 是否启用预览通道。
+   * @returns 无返回值。
+   */
+  public setPreviewChannel(_enabled: boolean): void {
+    return
+  }
+
   public cleanup(): void {
     return
   }

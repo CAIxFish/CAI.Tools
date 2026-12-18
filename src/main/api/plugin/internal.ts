@@ -1559,6 +1559,23 @@ export class InternalPluginAPI {
       return { success: true, enabled: appliedEnabled }
     })
 
+    /**
+     * 应用受信任插件请求的预览更新通道开关；私有分发返回实际关闭状态。
+     * @param event 用于验证插件身份的 IPC 事件。
+     * @param enabled 是否接收预览通道更新。
+     * @returns 已应用的预览通道状态。
+     * @throws 调用方不是内置插件时拒绝访问。
+     */
+    ipcMain.handle('internal:updater-set-preview-channel', async (event, enabled: boolean) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:updater-set-preview-channel')
+      }
+      // 私有分发不允许启用预览通道联网更新，返回实际生效状态。
+      const appliedEnabled = Boolean(enabled) && !GITHUB_RELEASES_PRIVATE
+      updater.setPreviewChannel(appliedEnabled)
+      return { success: true, enabled: appliedEnabled }
+    })
+
     // ==================== 其他 API ====================
     ipcMain.handle('internal:reveal-in-finder', async (event, path: string) => {
       if (!requireInternalPlugin(this.pluginManager, event)) {

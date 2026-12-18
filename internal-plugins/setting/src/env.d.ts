@@ -463,6 +463,11 @@ declare global {
           success: boolean
           error?: string
         }>
+        updaterSetPreviewChannel: (enabled: boolean) => Promise<{
+          success: boolean
+          enabled?: boolean
+          error?: string
+        }>
 
         // 指令管理
         // 返回设置页使用的原始指令快照，用于构建 alias 目标列表（commands 文本指令 + regexCommands 中可直接触发的 window 指令）

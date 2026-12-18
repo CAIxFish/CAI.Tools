@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => {
   return {
     initialize: vi.fn(() => Promise.resolve()),
     checkForUpdates: vi.fn(),
+    setPreviewChannel: vi.fn(),
     browserWindow,
     ipcListeners,
     latestWindow,
@@ -83,6 +84,7 @@ vi.mock('@platform-updater', () => ({
     cleanup: vi.fn(),
     getDownloadStatus: vi.fn(() => ({ hasDownloaded: false, status: 'idle' })),
     checkForUpdates: mocks.checkForUpdates,
+    setPreviewChannel: mocks.setPreviewChannel,
     startUpdate: vi.fn(),
     cancelUpdate: vi.fn(),
     installDownloadedUpdate: vi.fn()
@@ -249,5 +251,31 @@ describe('updater window controls', () => {
     // 非网页协议必须被拦截，但不能交由操作系统执行。
     navigationListener?.({ preventDefault: vi.fn() }, 'file:///tmp/untrusted-release-note')
     expect(mocks.openExternal).toHaveBeenCalledTimes(2)
+  })
+
+  it('loads persisted previewUpdateChannel on init and applies dynamic channel changes', async () => {
+    vi.mocked(databaseAPI.dbGet).mockReturnValue({
+      autoCheckUpdate: false,
+      previewUpdateChannel: true
+    })
+    const send = vi.fn()
+    const updater = new UpdaterAPI()
+    updater.init({ webContents: { send } } as any)
+
+    expect(mocks.setPreviewChannel).toHaveBeenCalledWith(true)
+
+    vi.mocked(mocks.checkForUpdates).mockResolvedValueOnce({
+      success: true,
+      hasUpdate: true,
+      updateInfo: { version: '3.5.0-preview.1', changelog: 'Preview' }
+    })
+    await updater.checkUpdate()
+    expect((updater as any).availableUpdateInfo).toMatchObject({ version: '3.5.0-preview.1' })
+
+    updater.setPreviewChannel(false)
+    expect(mocks.setPreviewChannel).toHaveBeenLastCalledWith(false)
+    expect((updater as any).availableUpdateInfo).toBeNull()
+    expect(send).toHaveBeenCalledWith('preview-update-channel-changed', false)
+    updater.cleanup()
   })
 })

@@ -5,7 +5,13 @@
       <img :src="logo" class="header-icon" draggable="false" />
       <div class="header-info">
         <div class="title">发现新版本 {{ version }}</div>
-        <div class="subtitle">CAI · GitHub Releases</div>
+        <div class="subtitle">
+          {{
+            isPreviewVersion(version)
+              ? 'CAI · GitHub Releases（预览通道）'
+              : 'CAI · GitHub Releases'
+          }}
+        </div>
       </div>
       <button
         type="button"
@@ -92,7 +98,11 @@
 import { marked } from 'marked'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import logo from '../../assets/logo.png'
-import { getDefaultUpdateSourceID, isInAppUpdateSource } from '@shared/updateSource'
+import {
+  getDefaultUpdateSourceID,
+  isInAppUpdateSource,
+  isPreviewVersion
+} from '@shared/updateSource'
 
 interface UpdateInfo {
   version: string

@@ -254,4 +254,117 @@ describe('ElectronUpdaterService cancellation', () => {
     })
     expect(updaterMocks.quitAndInstall).not.toHaveBeenCalled()
   })
+
+  it('switches channels dynamically, preserves downloaded updates, and falls back from preview to latest', async () => {
+    const { autoUpdater } = await import('electron-updater')
+    const originalVersion = autoUpdater.currentVersion.version
+    const callbacks = {
+      onDownloadStart: vi.fn(),
+      onDownloadProgress: vi.fn(),
+      onDownloadCancelled: vi.fn(),
+      onDownloaded: vi.fn(),
+      onDownloadFailed: vi.fn(),
+      onBeforeInstall: vi.fn()
+    }
+    const service = new ElectronUpdaterService(callbacks)
+
+    try {
+      const emit = (eventName: string, payload?: unknown): void => {
+        for (const [registeredEvent, listener] of updaterMocks.on.mock.calls) {
+          if (registeredEvent === eventName) listener(payload)
+        }
+      }
+
+      // 1. 稳定版开启预览通道并发现预览版，随后关闭预览通道应清除 available 缓存并回到 latest。
+      service.setPreviewChannel(true)
+      expect(autoUpdater.channel).toBe('preview')
+      expect(autoUpdater.allowPrerelease).toBe(true)
+      expect(autoUpdater.allowDowngrade).toBe(false)
+
+      updaterMocks.checkForUpdates.mockImplementationOnce(async () => {
+        const info = { version: '3.5.0-preview.1', releaseNotes: 'Preview notes' }
+        emit('update-available', info)
+        return { isUpdateAvailable: true, updateInfo: info }
+      })
+      await expect(service.checkForUpdates()).resolves.toMatchObject({
+        success: true,
+        hasUpdate: true,
+        latestVersion: '3.5.0-preview.1'
+      })
+
+      service.setPreviewChannel(false)
+      expect(autoUpdater.channel).toBe('latest')
+      expect(autoUpdater.allowPrerelease).toBe(false)
+      expect(autoUpdater.allowDowngrade).toBe(false)
+      expect(service.getDownloadStatus().status).toBe('idle')
+
+      // 2. 预览版安装时无新预览版（或返回 not-available）应自动回退检查 latest 正式版。
+      Object.assign(autoUpdater.currentVersion, { version: '3.5.0-preview.1' })
+      service.setPreviewChannel(true)
+      updaterMocks.checkForUpdates
+        .mockRejectedValueOnce(
+          Object.assign(new Error('No published preview versions'), {
+            code: 'ERR_UPDATER_NO_PUBLISHED_VERSIONS'
+          })
+        )
+        .mockImplementationOnce(async () => {
+          const info = { version: '3.5.0', releaseNotes: 'Stable 3.5.0' }
+          emit('update-available', info)
+          return { isUpdateAvailable: true, updateInfo: info }
+        })
+      const fallbackResult = await service.checkForUpdates()
+      expect(fallbackResult).toMatchObject({
+        success: true,
+        hasUpdate: true,
+        latestVersion: '3.5.0'
+      })
+      expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(3)
+      expect(callbacks.onDownloadFailed).not.toHaveBeenCalled()
+
+      // 模拟 preview 返回 update-not-available，同样应回退检查 latest。
+      updaterMocks.checkForUpdates
+        .mockImplementationOnce(async () => {
+          const info = { version: '3.5.0-preview.1' }
+          emit('update-not-available', info)
+          return { isUpdateAvailable: false, updateInfo: info }
+        })
+        .mockImplementationOnce(async () => {
+          const info = { version: '3.5.0', releaseNotes: 'Stable 3.5.0' }
+          emit('update-available', info)
+          return { isUpdateAvailable: true, updateInfo: info }
+        })
+      await expect(service.checkForUpdates()).resolves.toMatchObject({
+        success: true,
+        hasUpdate: true,
+        latestVersion: '3.5.0'
+      })
+
+      // 再次检查时应优先切回 preview 通道探测。
+      updaterMocks.checkForUpdates.mockImplementationOnce(async () => {
+        const info = { version: '3.5.1-preview.1', releaseNotes: 'Next preview' }
+        emit('update-available', info)
+        return { isUpdateAvailable: true, updateInfo: info }
+      })
+      await expect(service.checkForUpdates()).resolves.toMatchObject({
+        success: true,
+        hasUpdate: true,
+        latestVersion: '3.5.1-preview.1'
+      })
+      expect(autoUpdater.channel).toBe('preview')
+
+      // 已下载状态切换通道时不得丢失。
+      emit('update-downloaded', { version: '3.5.1-preview.1' })
+      service.setPreviewChannel(false)
+      expect(autoUpdater.channel).toBe('latest')
+      expect(autoUpdater.allowPrerelease).toBe(false)
+      expect(service.getDownloadStatus()).toMatchObject({
+        hasDownloaded: true,
+        status: 'downloaded',
+        version: '3.5.1-preview.1'
+      })
+    } finally {
+      service.cleanup()
+      Object.assign(autoUpdater.currentVersion, { version: originalVersion })
+    }
+  })
 })

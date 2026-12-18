@@ -10,15 +10,42 @@ export const GITHUB_RELEASES_PRIVATE = false
 export const PRIVATE_RELEASE_UPDATE_MESSAGE =
   'CAI 使用私有仓库分发，请在浏览器登录有访问权限的 GitHub 账号，前往发布页手动下载安装。'
 
+export type GitHubUpdateChannel = 'latest' | 'preview' | 'local'
+
 /**
  * 根据已安装版本选择对应的 GitHub 更新通道，兼容历史 local 版本。
  * @param version 当前应用的完整版本号。
  * @returns preview、local 或正式版 latest 通道；其他版本默认使用正式通道。
  */
-export function getGitHubUpdateChannel(version: string): 'latest' | 'preview' | 'local' {
+export function getGitHubUpdateChannel(version: string): GitHubUpdateChannel {
   // 通道必须与发布版本后缀一致，正式版不能因为 feed 中存在预发布版而订阅它。
   const prerelease = version.match(/^\d+\.\d+\.\d+-(preview|local)\.\d+$/)?.[1]
   return prerelease === 'preview' || prerelease === 'local' ? prerelease : 'latest'
+}
+
+/**
+ * 判断版本号是否属于预览通道发布。
+ * @param version 待判断的版本号。
+ * @returns 版本后缀为 preview 时返回 true。
+ */
+export function isPreviewVersion(version: string): boolean {
+  return getGitHubUpdateChannel(version) === 'preview'
+}
+
+/**
+ * 根据用户的预览通道偏好与当前版本解析实际检查的更新通道。
+ * @param version 当前应用版本号。
+ * @param previewChannelEnabled 用户显式配置的预览通道开关；未配置时按版本后缀推断。
+ * @returns 解析后的 GitHub 更新通道。
+ */
+export function resolveGitHubUpdateChannel(
+  version: string,
+  previewChannelEnabled?: boolean
+): GitHubUpdateChannel {
+  if (typeof previewChannelEnabled === 'boolean') {
+    return previewChannelEnabled ? 'preview' : 'latest'
+  }
+  return getGitHubUpdateChannel(version)
 }
 
 export interface SelectableUpdateSource {

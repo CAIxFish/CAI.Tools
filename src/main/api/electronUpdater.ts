@@ -8,7 +8,8 @@ import {
   GITHUB_UPDATE_REPO,
   GITHUB_RELEASES_URL,
   getGitHubReleaseUrl,
-  getGitHubUpdateChannel
+  resolveGitHubUpdateChannel,
+  type GitHubUpdateChannel
 } from '../../shared/updateSource'
 import type {
   PlatformDownloadStatus,
@@ -77,13 +78,20 @@ export class ElectronUpdaterService {
     [Parameters<typeof autoUpdater.on>[0], (...args: any[]) => void]
   > = []
   private installError: string | null = null
+  private previewChannelEnabled?: boolean
+  private suppressErrorEvent = false
 
   /**
-   * 按已安装版本的发布通道初始化标准更新器并绑定跨平台更新事件。
+   * 按已安装版本或用户偏好的发布通道初始化标准更新器并绑定跨平台更新事件。
    * @param callbacks 更新生命周期回调。
+   * @param previewChannelEnabled 是否显式启用或禁用预览通道；未传入时按当前版本后缀推断。
    * @returns 创建的标准更新服务实例。
    */
-  constructor(private readonly callbacks: PlatformUpdaterCallbacks) {
+  constructor(
+    private readonly callbacks: PlatformUpdaterCallbacks,
+    previewChannelEnabled?: boolean
+  ) {
+    this.previewChannelEnabled = previewChannelEnabled
     // 禁止后台静默安装，由现有更新窗口统一控制下载和重启时机。
     autoUpdater.logger = log
     autoUpdater.autoDownload = false
@@ -96,11 +104,7 @@ export class ElectronUpdaterService {
       repo: GITHUB_UPDATE_REPO,
       private: false
     })
-    const channel = getGitHubUpdateChannel(autoUpdater.currentVersion.version)
-    autoUpdater.channel = channel
-    autoUpdater.allowPrerelease = channel !== 'latest'
-    // channel setter 会打开降级，必须在设置通道后显式关闭。
-    autoUpdater.allowDowngrade = false
+    this.applyChannelConfig()
     autoUpdater.disableDifferentialDownload = false
 
     // 允许源码运行时手动检查固定 GitHub 源；安装仍由宿主的打包检查拦截。
@@ -127,7 +131,7 @@ export class ElectronUpdaterService {
       this.callbacks.onDownloaded(this.updateInfo, this.showWindowAfterDownload)
     })
     this.listen('error', (error) => {
-      if (this.downloadCancellationToken?.cancelled) return
+      if (this.suppressErrorEvent || this.downloadCancellationToken?.cancelled) return
       if (this.state === 'installing') {
         this.installError = error.message
         this.state = 'downloaded'
@@ -137,6 +141,36 @@ export class ElectronUpdaterService {
       }
       this.callbacks.onDownloadFailed(error.message)
     })
+  }
+
+  /**
+   * 同步更新器通道和预发布开关，并在设置通道后显式禁止版本降级。
+   * @param channelOverride 临时指定检查通道（用于预览通道无更新时回退到正式通道）。
+   * @returns 实际应用到 autoUpdater 的通道名称。
+   */
+  private applyChannelConfig(channelOverride?: GitHubUpdateChannel): GitHubUpdateChannel {
+    const channel =
+      channelOverride ??
+      resolveGitHubUpdateChannel(autoUpdater.currentVersion.version, this.previewChannelEnabled)
+    autoUpdater.channel = channel
+    autoUpdater.allowPrerelease = channel !== 'latest'
+    // electron-updater 的 channel setter 会打开降级，必须在设置后显式关闭。
+    autoUpdater.allowDowngrade = false
+    return channel
+  }
+
+  /**
+   * 动态切换是否接收预览通道更新，并重置非下载/安装状态的可用更新缓存。
+   * @param enabled 是否启用预览通道。
+   * @returns 无返回值。
+   */
+  public setPreviewChannel(enabled: boolean): void {
+    this.previewChannelEnabled = enabled
+    this.applyChannelConfig()
+    if (this.state === 'available' || this.state === 'not-available' || this.state === 'error') {
+      this.state = 'idle'
+      this.updateInfo = null
+    }
   }
 
   /**
@@ -166,14 +200,43 @@ export class ElectronUpdaterService {
   }
 
   /**
-   * 执行一次 electron-updater 检查并转换结果。
+   * 执行一次 electron-updater 检查并转换结果；预览通道无可用更新时自动回退检查正式通道。
    * @param downloadWhenAvailable 发现更新后是否立即下载。
    * @returns 更新检查结果。
    */
   private async doCheckForUpdates(downloadWhenAvailable: boolean): Promise<PlatformUpdateResult> {
     try {
+      const activeChannel = this.applyChannelConfig()
       this.state = 'checking'
-      const result = await autoUpdater.checkForUpdates()
+      let result: Awaited<ReturnType<typeof autoUpdater.checkForUpdates>> = null
+
+      if (activeChannel === 'preview') {
+        // 预览通道若暂无预发布版或无对应 preview.yml，静默回退到正式通道而不是直接报错。
+        this.suppressErrorEvent = true
+        try {
+          result = await autoUpdater.checkForUpdates()
+        } catch (error) {
+          const code = (error as { code?: string })?.code
+          if (
+            code !== 'ERR_UPDATER_NO_PUBLISHED_VERSIONS' &&
+            code !== 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND'
+          ) {
+            throw error
+          }
+          result = null
+        } finally {
+          this.suppressErrorEvent = false
+        }
+
+        if (!result || (this.state as ElectronUpdaterState) === 'not-available') {
+          this.applyChannelConfig('latest')
+          this.state = 'checking'
+          result = await autoUpdater.checkForUpdates()
+        }
+      } else {
+        result = await autoUpdater.checkForUpdates()
+      }
+
       if (!result || (this.state as ElectronUpdaterState) === 'not-available') {
         return {
           success: true,

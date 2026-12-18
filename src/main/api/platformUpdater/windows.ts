@@ -20,6 +20,7 @@ class WindowsPlatformUpdater implements PlatformUpdaterService {
   private updater: ElectronUpdaterService | null = null
   private compatibility: WindowsInstallCompatibility | null = null
   private migrationPromptShown = false
+  private previewChannelEnabled?: boolean
 
   /**
    * 创建 Windows 平台更新适配器。
@@ -43,7 +44,17 @@ class WindowsPlatformUpdater implements PlatformUpdaterService {
 
     // 安装版使用完整能力，便携版仅复用 electron-updater 的版本检查能力。
     const { ElectronUpdaterService } = await import('../electronUpdater')
-    this.updater = new ElectronUpdaterService(this.callbacks)
+    this.updater = new ElectronUpdaterService(this.callbacks, this.previewChannelEnabled)
+  }
+
+  /**
+   * 设置是否启用预览通道，并在更新器已初始化时立即生效。
+   * @param enabled 是否启用预览通道。
+   * @returns 无返回值。
+   */
+  public setPreviewChannel(enabled: boolean): void {
+    this.previewChannelEnabled = enabled
+    this.updater?.setPreviewChannel(enabled)
   }
 
   /**

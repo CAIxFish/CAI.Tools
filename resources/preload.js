@@ -1370,6 +1370,13 @@ window.ztools = {
       await electron.ipcRenderer.invoke('internal:updater-start-update'),
     updaterSetAutoCheck: async (enabled) =>
       await electron.ipcRenderer.invoke('internal:updater-set-auto-check', enabled),
+    /**
+     * 设置是否启用预览通道更新。
+     * @param {boolean} enabled 是否接收预览通道更新。
+     * @returns {Promise<{success: boolean, enabled?: boolean, error?: string}>} 主进程应用结果。
+     */
+    updaterSetPreviewChannel: async (enabled) =>
+      await electron.ipcRenderer.invoke('internal:updater-set-preview-channel', enabled),
 
     // ==================== 数据同步 API ====================
     syncTestConnection: async (config) =>

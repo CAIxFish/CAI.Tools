@@ -54,6 +54,11 @@ export class UpdaterAPI {
       onBeforeInstall: () => windowManager.setQuitting(true),
       onInstallFailed: () => windowManager.setQuitting(false)
     })
+    const generalSettings = databaseAPI.dbGet('settings-general')
+    if (typeof generalSettings?.previewUpdateChannel === 'boolean') {
+      const previewEnabled = generalSettings.previewUpdateChannel && !GITHUB_RELEASES_PRIVATE
+      this.platformUpdater.setPreviewChannel?.(previewEnabled)
+    }
     this.initializationPromise = this.platformUpdater.initialize().catch((error) => {
       // 初始化失败必须显式反馈，不能被解释成“没有新版本”。
       this.initializationError = error instanceof Error ? error.message : '更新器初始化失败'
@@ -61,7 +66,7 @@ export class UpdaterAPI {
     })
 
     this.setupIPC()
-    this.setAutoCheck(databaseAPI.dbGet('settings-general')?.autoCheckUpdate !== false)
+    this.setAutoCheck(generalSettings?.autoCheckUpdate !== false)
   }
 
   /**
@@ -162,6 +167,25 @@ export class UpdaterAPI {
     this.autoCheckTimer = setInterval(() => {
       void this.checkAutomatically()
     }, AUTO_CHECK_INTERVAL_MS)
+  }
+
+  /**
+   * 切换是否接收预览通道更新；私有分发始终保持关闭。
+   * @param enabled 是否启用预览通道更新。
+   * @returns 无返回值。
+   */
+  public setPreviewChannel(enabled: boolean): void {
+    enabled = Boolean(enabled) && !GITHUB_RELEASES_PRIVATE
+    // 切换通道后允许在新通道下重新提示之前提示过的同版本或新版本。
+    this.lastAutoNotifiedVersion = ''
+    if (
+      !this.downloadedUpdateInfo &&
+      this.platformUpdater?.getDownloadStatus().status !== 'downloading'
+    ) {
+      this.availableUpdateInfo = null
+    }
+    this.platformUpdater?.setPreviewChannel?.(enabled)
+    this.sendUpdateEvent('preview-update-channel-changed', enabled)
   }
 
   /**
