@@ -892,6 +892,76 @@ kbd {
   font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
 }
 
+.file-encryption-vault-suggest {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--selected-border);
+  background: var(--selected);
+}
+
+dialog.memory-editor-dialog {
+  width: min(820px, calc(100vw - 32px));
+}
+
+.memory-editor-form {
+  height: min(640px, calc(100dvh - 34px));
+}
+
+.memory-editor-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.memory-editor-title-group h1 {
+  overflow-wrap: anywhere;
+}
+
+.memory-editor-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 8px;
+}
+
+.memory-editor-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.memory-editor-textarea {
+  flex: 1 1 auto;
+  min-height: 280px;
+  resize: none;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  tab-size: 2;
+}
+
+.memory-editor-discard-note {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.memory-editor-discard-note[data-visible='false'] {
+  visibility: hidden;
+}
+
+.memory-editor-footer {
+  flex-wrap: wrap;
+}
+
 .env-pill {
   display: inline-flex;
   align-items: center;
@@ -1104,6 +1174,7 @@ kbd {
 }
 
 .detail-fields {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1111,13 +1182,19 @@ kbd {
 
 .detail-cred-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
-@media (max-width: 720px) {
-  .detail-cred-grid {
-    grid-template-columns: minmax(0, 1fr);
+.detail-cred-grid:not(:has(> .detail-card:not([hidden]))) {
+  display: none;
+}
+
+@container (min-width: 640px) {
+  .detail-cred-grid:has(> #detail-username-row:not([hidden])):has(
+      > #detail-password-row:not([hidden])
+    ) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
   }
 }
 
@@ -1132,12 +1209,7 @@ kbd {
   min-width: 0;
 }
 
-.detail-label {
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.detail-value-row {
+.detail-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1145,15 +1217,33 @@ kbd {
   min-width: 0;
 }
 
+.detail-label {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.detail-value-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
 .detail-value {
   font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
   font-size: 12.5px;
-  word-break: break-all;
+  flex: 1 1 160px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   min-width: 0;
 }
 
 .detail-value.wrap {
-  word-break: break-all;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .secret-mask {
@@ -1166,6 +1256,11 @@ kbd {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.detail-value-row > .inline-actions,
+.detail-value-row > button {
+  margin-inline-start: auto;
 }
 
 /* 连接配置快速复制卡片 */

@@ -362,6 +362,43 @@ test('文件加密支持自动生成密码与自动添加密码项到密码箱',
     await expect
       .poll(() => inVault(app, 'document.querySelector("#detail-password").textContent'))
       .toBe(generatedPassword)
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-reveal-hint").textContent'))
+      .toContain('后自动隐藏')
+    const layoutMetrics = await inVault<{
+      fieldsWidth: number
+      rowWidth: number
+      passwordWidth: number
+      passwordHeight: number
+      overlapsHint: boolean
+      overlapsRevealBtn: boolean
+    }>(
+      app,
+      `(() => {
+        const fields = document.querySelector('.detail-fields').getBoundingClientRect();
+        const row = document.querySelector('#detail-password-row').getBoundingClientRect();
+        const pwd = document.querySelector('#detail-password').getBoundingClientRect();
+        const hint = document.querySelector('#detail-reveal-hint').getBoundingClientRect();
+        const btn = document.querySelector('#detail-reveal-btn').getBoundingClientRect();
+        const overlaps = (a, b) =>
+          a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        return {
+          fieldsWidth: fields.width,
+          rowWidth: row.width,
+          passwordWidth: pwd.width,
+          passwordHeight: pwd.height,
+          overlapsHint: overlaps(pwd, hint),
+          overlapsRevealBtn: overlaps(pwd, btn)
+        };
+      })()`
+    )
+    expect(layoutMetrics).not.toBeNull()
+    expect(layoutMetrics!.rowWidth).toBeGreaterThanOrEqual(layoutMetrics!.fieldsWidth - 2)
+    expect(layoutMetrics!.passwordWidth).toBeGreaterThanOrEqual(150)
+    expect(layoutMetrics!.passwordHeight).toBeLessThanOrEqual(60)
+    expect(layoutMetrics!.overlapsHint).toBe(false)
+    expect(layoutMetrics!.overlapsRevealBtn).toBe(false)
+    await captureVaultView(app, info.outputPath('password-vault-detail-revealed.png'))
 
     // 使用该保存的密码解密刚才生成的加密副本，确认字节完全还原。
     await clickVault(app, '#file-encryption-btn')
@@ -398,6 +435,175 @@ test('文件加密支持自动生成密码与自动添加密码项到密码箱',
       .toContain('已保存加密副本')
     expect(await fs.readFile(encryptedManual)).not.toEqual(payload)
     expect(await inVault(app, 'document.querySelector("#vault-count-badge").textContent')).toBe('1')
+  } finally {
+    await closeVaultTestApp(app)
+  }
+})
+
+test('解密文件支持从密码箱直接导入与内存模式编辑回写', /**
+ * 验证从密码箱直接导入密钥解密到磁盘、内存模式不落盘直接编辑后保存回写以及未保存修改放弃确认。
+ * @returns 校验及隔离环境清理后的 Promise。
+ */ async () => {
+  const info = test.info()
+  const root = info.outputPath('isolated-file-decrypt-vault-memory')
+  const legacy = path.join(root, 'legacy')
+  const workDir = path.join(root, 'files')
+  await Promise.all([fs.mkdir(legacy, { recursive: true }), fs.mkdir(workDir, { recursive: true })])
+  const source = path.join(workDir, 'secrets.json')
+  const encrypted = path.join(workDir, 'secrets.json.cai-enc')
+  const restored = path.join(workDir, 'secrets-restored.json')
+  const initialContent = '{\n  "token": "v1-initial",\n  "note": "本地密钥"\n}\n'
+  const editedContent = '{\n  "token": "v2-edited-in-memory",\n  "note": "已内存修改回写"\n}\n'
+  await fs.writeFile(source, initialContent, 'utf8')
+
+  const app = await electron.launch({
+    args: [projectRoot],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      ZTOOLS_DATA_ROOT: path.join(root, 'data'),
+      ZTOOLS_LEGACY_USER_DATA_PATH: legacy,
+      ZTOOLS_E2E: '1',
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+    }
+  })
+  try {
+    await app.evaluate(
+      /**
+       * 按步骤提供加密、磁盘解密与内存解密测试路径。
+       * @param electronApi Electron 主进程 API。
+       * @param paths 测试源路径与输出路径。
+       * @returns 无返回值。
+       */
+      ({ dialog }, paths) => {
+        const sources = [paths.source, paths.encrypted, paths.encrypted, paths.encrypted]
+        const targets = [paths.encrypted, paths.restored]
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [sources.shift()!] })
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath: targets.shift()! })
+      },
+      { source, encrypted, restored }
+    )
+
+    const host = await app.firstWindow()
+    const search = host.locator('.search-input')
+    await expect(search).toBeVisible()
+    await search.fill('密码箱')
+    await host.locator('.app-item, .list-item').filter({ hasText: '密码箱' }).first().click()
+    await fillVaultInput(app, '#setup-password', 'VaultFixtureMaster1!')
+    await fillVaultInput(app, '#setup-confirm', 'VaultFixtureMaster1!')
+    await clickVault(app, '#setup-submit')
+
+    // 1. 先用自动生成密码 + 自动添加密码项生成 secrets.json.cai-enc，再删除明文源文件。
+    await clickVault(app, '#file-encryption-btn')
+    await clickVault(app, '#file-encryption-choose')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-name").textContent'))
+      .toBe('secrets.json')
+    await clickVault(app, '#file-encryption-password-auto')
+    await expect
+      .poll(() =>
+        inVault(app, 'document.querySelector("#file-encryption-password").value.length >= 12')
+      )
+      .toBe(true)
+    await clickVault(app, '#file-encryption-save-item')
+    await clickVault(app, '#file-encryption-submit')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-message").textContent'))
+      .toContain('并已自动添加密码项')
+    await fs.rm(source)
+    const encryptedBeforeEdit = await fs.readFile(encrypted)
+
+    // 2. 切到解密模式，验证检测到匹配密码箱条目并支持一键直接导入解密到磁盘。
+    await fillVaultInput(app, '#file-encryption-mode', 'decrypt')
+    await clickVault(app, '#file-encryption-choose')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-name").textContent'))
+      .toBe('secrets.json.cai-enc')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-vault-suggest").hidden'))
+      .toBe(false)
+    await clickVault(app, '#file-encryption-vault-suggest-btn')
+    expect(
+      await inVault(app, 'document.querySelector("#file-encryption-password-field").hidden')
+    ).toBe(true)
+    expect(
+      await inVault(app, 'document.querySelector("#file-encryption-vault-field").hidden')
+    ).toBe(false)
+    await clickVault(app, '#file-encryption-submit')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-message").textContent'))
+      .toContain('已保存解密文件')
+    expect(await fs.readFile(restored, 'utf8')).toBe(initialContent)
+    await fs.rm(restored)
+
+    // 3. 切到内存模式并沿用已从密码箱导入的匹配密钥解密，验证不落盘、可编辑、保存退出自动加密回写。
+    await clickVault(app, '#file-encryption-decrypt-memory')
+    await clickVault(app, '#file-encryption-choose')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-name").textContent'))
+      .toBe('secrets.json.cai-enc')
+    expect(
+      await inVault(app, 'document.querySelector("#file-encryption-decrypt-vault").checked')
+    ).toBe(true)
+    expect(
+      await inVault(app, 'document.querySelector("#file-encryption-submit").textContent')
+    ).toBe('解密并编辑')
+    await clickVault(app, '#file-encryption-submit')
+
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#memory-editor-dialog").open'))
+      .toBe(true)
+    expect(await inVault(app, 'document.querySelector("#file-encryption-dialog").open')).toBe(false)
+    expect(await inVault(app, 'document.querySelector("#memory-editor-textarea").value')).toBe(
+      initialContent
+    )
+    // 确认工作目录下仅有原加密文件，没有落盘任何明文或临时文件。
+    expect(await fs.readdir(workDir)).toEqual(['secrets.json.cai-enc'])
+
+    await fillVaultInput(app, '#memory-editor-textarea', editedContent)
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#memory-editor-dirty").hidden'))
+      .toBe(false)
+    await captureVaultView(app, info.outputPath('password-vault-memory-editor.png'))
+    await clickVault(app, '#memory-editor-save-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#memory-editor-dialog").open'))
+      .toBe(false)
+
+    const encryptedAfterEdit = await fs.readFile(encrypted)
+    expect(encryptedAfterEdit.equals(encryptedBeforeEdit)).toBe(false)
+    expect(await fs.readdir(workDir)).toEqual(['secrets.json.cai-enc'])
+
+    // 4. 再次以内存模式打开并验证已保存修改生效，且未保存取消需二次确认后才放弃。
+    await clickVault(app, '#file-encryption-btn')
+    await fillVaultInput(app, '#file-encryption-mode', 'decrypt')
+    await clickVault(app, '#file-encryption-decrypt-memory')
+    await clickVault(app, '#file-encryption-choose')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-name").textContent'))
+      .toBe('secrets.json.cai-enc')
+    await clickVault(app, '#file-encryption-vault-suggest-btn')
+    await clickVault(app, '#file-encryption-submit')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#memory-editor-dialog").open'))
+      .toBe(true)
+    expect(await inVault(app, 'document.querySelector("#memory-editor-textarea").value')).toBe(
+      editedContent
+    )
+
+    await fillVaultInput(app, '#memory-editor-textarea', 'unsaved-temp-change')
+    await clickVault(app, '#memory-editor-cancel-btn')
+    // 第一次点击取消时应拦截关闭并提示「放弃修改」。
+    expect(await inVault(app, 'document.querySelector("#memory-editor-dialog").open')).toBe(true)
+    expect(await inVault(app, 'document.querySelector("#memory-editor-discard-btn").hidden')).toBe(
+      false
+    )
+    await clickVault(app, '#memory-editor-discard-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#memory-editor-dialog").open'))
+      .toBe(false)
+    expect(await inVault(app, 'document.querySelector("#memory-editor-textarea").value')).toBe('')
+    expect((await fs.readFile(encrypted)).equals(encryptedAfterEdit)).toBe(true)
   } finally {
     await closeVaultTestApp(app)
   }

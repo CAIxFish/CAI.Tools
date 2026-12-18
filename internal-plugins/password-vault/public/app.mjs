@@ -2178,7 +2178,8 @@ const clearFileEncryption = setupFileEncryption(
     if (currentView === viewRevision && item?.title) {
       showToast(`已自动添加密码项：${item.title}`)
     }
-  }
+  },
+  showToast
 )
 
 for (const dialog of [itemDialog, settingsDialog, confirmDialog, importDialog]) {

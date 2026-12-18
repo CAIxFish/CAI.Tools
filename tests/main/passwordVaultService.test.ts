@@ -941,4 +941,46 @@ describe('PasswordVaultService', () => {
 
     service.cleanup()
   })
+
+  it('retrieves file decryption password internally with audit entry and rejects locked or empty items', async () => {
+    const store = createMemoryStore()
+    const service = new PasswordVaultService({
+      store,
+      platform: 'win32',
+      scryptParams: FAST_TEST_SCRYPT
+    })
+
+    await service.initialize({
+      masterPassword: 'FileDecryptVault#2026',
+      confirmPassword: 'FileDecryptVault#2026'
+    })
+    const withPwd = service.createItem({
+      title: '文件加密：secret.json.cai-enc',
+      password: '  VaultFileKey#2026!  ',
+      category: 'api-key',
+      tags: ['文件加密']
+    })
+    const withoutPwd = service.createItem({
+      title: '无密码条目',
+      username: 'alice',
+      category: 'note'
+    })
+
+    expect(service.getItemPasswordForFileDecryption(withPwd.id)).toEqual({
+      id: withPwd.id,
+      title: '文件加密：secret.json.cai-enc',
+      password: '  VaultFileKey#2026!  '
+    })
+    expect(service.getAuditLog()[0]).toMatchObject({
+      action: 'file_decrypt_key_used',
+      summary: '使用密码项解密文件：文件加密：secret.json.cai-enc'
+    })
+    expect(() => service.getItemPasswordForFileDecryption(withoutPwd.id)).toThrow(
+      '所选密码项未保存密码'
+    )
+
+    await service.lock()
+    expect(() => service.getItemPasswordForFileDecryption(withPwd.id)).toThrow()
+    service.cleanup()
+  })
 })
