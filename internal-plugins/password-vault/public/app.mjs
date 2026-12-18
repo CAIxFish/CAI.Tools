@@ -2163,7 +2163,23 @@ for (const closeBtn of document.querySelectorAll('[data-close-dialog]')) {
   })
 }
 
-const clearFileEncryption = setupFileEncryption(invokeVault, () => currentStatus?.unlocked === true)
+const clearFileEncryption = setupFileEncryption(
+  invokeVault,
+  () => currentStatus?.unlocked === true,
+  /**
+   * 文件加密自动新增密码项后同步刷新工作台列表并提示用户。
+   * @param {object} item 主进程返回的新建条目摘要。
+   * @returns {Promise<void>} 列表刷新完成后的 Promise。
+   */
+  async (item) => {
+    const currentView = viewRevision
+    if (item?.id) activeId = item.id
+    await loadItems()
+    if (currentView === viewRevision && item?.title) {
+      showToast(`已自动添加密码项：${item.title}`)
+    }
+  }
+)
 
 for (const dialog of [itemDialog, settingsDialog, confirmDialog, importDialog]) {
   dialog.addEventListener('close', () => {

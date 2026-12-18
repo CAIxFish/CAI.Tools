@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcMainInvokeEvent } from 'electron'
 import { EventEmitter } from 'node:events'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -9,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   powerListeners: new Map<string, Set<() => void>>(),
   pluginInfo: vi.fn(),
   readClipboardText: vi.fn<() => string>(),
+  showOpenDialog: vi.fn(),
+  showSaveDialog: vi.fn(),
   withBlurHideSuppressed: vi.fn(async (fn: () => Promise<any>) => fn()),
   getAllWindows: vi.fn((): unknown[] => []),
   isDevRuntime: true
@@ -17,6 +21,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: mocks.getAllWindows },
   clipboard: { readText: mocks.readClipboardText },
+  dialog: {
+    showOpenDialog: mocks.showOpenDialog,
+    showSaveDialog: mocks.showSaveDialog
+  },
   app: {
     on: vi.fn(),
     once: vi.fn()
@@ -107,6 +115,8 @@ describe('passwordVault IPC authorization and lifecycle', () => {
     mocks.pluginInfo.mockReset()
     mocks.isDevRuntime = true
     mocks.readClipboardText.mockReset()
+    mocks.showOpenDialog.mockReset()
+    mocks.showSaveDialog.mockReset()
     mocks.getAllWindows.mockReturnValue([])
     mocks.withBlurHideSuppressed.mockClear()
   })
@@ -495,4 +505,137 @@ describe('passwordVault IPC authorization and lifecycle', () => {
     expect(copyRes).toMatchObject({ success: true, formatLabel: 'Java YAML' })
     expect(copyConnection).toHaveBeenCalledWith('imp-0', 'java-yaml')
   })
+
+  it('creates a vault item only when saveToVault is enabled during completed encryption', async () => {
+    const folder = await mkdtemp(path.join(os.tmpdir(), 'cai-ipc-file-enc-'))
+    const source = path.join(folder, 'secret.txt')
+    const encryptedWithItem = path.join(folder, 'secret-with-item.cai-enc')
+    const encryptedWithoutItem = path.join(folder, 'secret-no-item.cai-enc')
+    const encryptedWarning = path.join(folder, 'secret-warning.cai-enc')
+    const restored = path.join(folder, 'restored.txt')
+    const filePassword = 'StrongFilePassword2026!'
+    await writeFile(source, 'vault file encryption payload', 'utf8')
+
+    const createItem = vi.fn((input: Record<string, unknown>) => ({
+      id: 'item-file-1',
+      title: input.title,
+      username: input.username,
+      url: input.url,
+      category: input.category,
+      tags: input.tags,
+      favorite: false,
+      hasPassword: true,
+      hasTotp: false,
+      hasNotes: true,
+      createdAt: 1,
+      updatedAt: 1
+    }))
+    const service = {
+      onLocked: vi.fn(() => () => {}),
+      onViewHidden: vi.fn(() => () => {}),
+      isUnlocked: vi.fn(() => true),
+      createItem,
+      cleanup: vi.fn()
+    } as unknown as PasswordVaultService
+
+    try {
+      registerPasswordVaultIPC({ getPluginInfoByWebContents: mocks.pluginInfo }, service)
+      const handler = mocks.handlers.get('password-vault:invoke')!
+      mocks.pluginInfo.mockReturnValue({
+        isBundledInternal: true,
+        name: 'password-vault',
+        path: pluginPath
+      })
+      const vaultEvent = createAuthorizedEvent()
+      const owner = {
+        id: 1,
+        isVisible: () => true,
+        isMinimized: () => false,
+        isDestroyed: () => false,
+        contentView: { children: [{ webContents: vaultEvent.sender, getVisible: () => true }] }
+      }
+      mocks.getAllWindows.mockReturnValue([owner])
+
+      // 1. 加密且开启 saveToVault 时自动创建一条密码项。
+      mocks.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [source] })
+      mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: encryptedWithItem })
+      await handler(vaultEvent, 'selectEncryptionFile', { mode: 'encrypt' })
+      const withItemRes = await handler(vaultEvent, 'runFileEncryption', {
+        password: filePassword,
+        confirmation: filePassword,
+        saveToVault: true
+      })
+      expect(withItemRes).toMatchObject({
+        success: true,
+        name: 'secret-with-item.cai-enc',
+        item: { id: 'item-file-1', title: '文件加密：secret-with-item.cai-enc' }
+      })
+      expect(createItem).toHaveBeenCalledTimes(1)
+      expect(createItem).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: '文件加密：secret-with-item.cai-enc',
+          password: filePassword,
+          category: 'api-key',
+          tags: ['文件加密'],
+          notes: '源文件：secret.txt\n加密文件：secret-with-item.cai-enc'
+        })
+      )
+
+      // 2. 加密未开启 saveToVault 时不创建密码项。
+      mocks.showSaveDialog.mockResolvedValueOnce({
+        canceled: false,
+        filePath: encryptedWithoutItem
+      })
+      const withoutItemRes = await handler(vaultEvent, 'runFileEncryption', {
+        password: filePassword,
+        confirmation: filePassword
+      })
+      expect(withoutItemRes).toEqual({ success: true, name: 'secret-no-item.cai-enc' })
+      expect(createItem).toHaveBeenCalledTimes(1)
+
+      // 3. 保存对话框取消时即使开启 saveToVault 也不创建密码项。
+      mocks.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath: '' })
+      const cancelledRes = await handler(vaultEvent, 'runFileEncryption', {
+        password: filePassword,
+        confirmation: filePassword,
+        saveToVault: true
+      })
+      expect(cancelledRes).toEqual({ success: true, cancelled: true })
+      expect(createItem).toHaveBeenCalledTimes(1)
+
+      // 4. 创建密码项失败时文件加密结果仍成功返回，并给出安全警告且不泄露内部异常文本。
+      createItem.mockImplementationOnce(() => {
+        throw new Error('sensitive internal db path /private/vault')
+      })
+      mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: encryptedWarning })
+      const warnRes = await handler(vaultEvent, 'runFileEncryption', {
+        password: filePassword,
+        confirmation: filePassword,
+        saveToVault: true
+      })
+      expect(warnRes).toEqual({
+        success: true,
+        name: 'secret-warning.cai-enc',
+        itemWarning: '已保存加密副本 secret-warning.cai-enc，但自动添加密码项失败，请手动记录密码。'
+      })
+      expect(JSON.stringify(warnRes)).not.toContain('/private/vault')
+
+      // 5. 解密模式下即使传入 saveToVault: true 也不得创建密码项。
+      mocks.showOpenDialog.mockResolvedValueOnce({
+        canceled: false,
+        filePaths: [encryptedWithItem]
+      })
+      mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: restored })
+      await handler(vaultEvent, 'selectEncryptionFile', { mode: 'decrypt' })
+      const decryptRes = await handler(vaultEvent, 'runFileEncryption', {
+        password: filePassword,
+        saveToVault: true
+      })
+      expect(decryptRes).toEqual({ success: true, name: 'restored.txt' })
+      expect(createItem).toHaveBeenCalledTimes(2)
+      expect(await readFile(restored, 'utf8')).toBe('vault file encryption payload')
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  }, 20_000)
 })

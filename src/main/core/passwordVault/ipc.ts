@@ -19,6 +19,7 @@ import { parseCredentialText, type CredentialDraft } from './parseCredentialText
 import { convertDatabaseDraft } from './convertDatabaseDraft'
 import { testVaultConnection } from './testConnection'
 import {
+  buildEncryptedFileVaultItemInput,
   ENCRYPTED_FILE_EXTENSION,
   getFileOutputSuggestion,
   transformVaultFile,
@@ -35,6 +36,7 @@ import {
   type ConnectionCopyFormat,
   type VaultCategory,
   type VaultEnvironment,
+  type VaultItemSummary,
   type VaultServiceEngine
 } from './types'
 
@@ -811,7 +813,25 @@ export function registerPasswordVaultIPC(
                 password,
                 selection.lifetime.signal
               )
-              return { success: true, name: path.basename(target) }
+              const outputName = path.basename(target)
+              let item: VaultItemSummary | undefined
+              let itemWarning: string | undefined
+              // 仅在加密成功且用户明确勾选时写入密码箱，保存失败不掩盖已完成的加密结果。
+              if (selection.mode === 'encrypt' && input.saveToVault === true) {
+                try {
+                  item = service.createItem(
+                    buildEncryptedFileVaultItemInput(source, target, password)
+                  )
+                } catch {
+                  itemWarning = `已保存加密副本 ${outputName}，但自动添加密码项失败，请手动记录密码。`
+                }
+              }
+              return {
+                success: true,
+                name: outputName,
+                ...(item ? { item } : {}),
+                ...(itemWarning ? { itemWarning } : {})
+              }
             } finally {
               activeFileJob = null
             }

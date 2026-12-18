@@ -248,6 +248,161 @@ test('文件加密与解密使用独立文件密码，并保留原文件' /**
   }
 })
 
+test('文件加密支持自动生成密码与自动添加密码项到密码箱', /**
+ * 验证自动生成密码、重新生成、自动添加密码项、显式查看并使用该密码解密以及手动模式不自动入库的完整链路。
+ * @returns 校验及隔离环境清理后的 Promise。
+ */ async () => {
+  const info = test.info()
+  const root = info.outputPath('isolated-file-encryption-auto')
+  const legacy = path.join(root, 'legacy')
+  await fs.mkdir(legacy, { recursive: true })
+  const source = path.join(root, '自动密钥测试.bin')
+  const encryptedAuto = path.join(root, '自动加密副本.cai-enc')
+  const restoredAuto = path.join(root, '自动解密结果.bin')
+  const encryptedManual = path.join(root, '手动加密副本.cai-enc')
+  const payload = Buffer.from([11, 22, 33, 44, 55, 66, 77, 88])
+  await fs.writeFile(source, payload)
+
+  const app = await electron.launch({
+    args: [projectRoot],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      ZTOOLS_DATA_ROOT: path.join(root, 'data'),
+      ZTOOLS_LEGACY_USER_DATA_PATH: legacy,
+      ZTOOLS_E2E: '1',
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+    }
+  })
+  try {
+    await app.evaluate(
+      /**
+       * 按测试步骤顺序提供隔离文件选择器路径。
+       * @param electronApi Electron 主进程 API。
+       * @param paths 测试源路径与输出路径集合。
+       * @returns 无返回值。
+       */
+      ({ dialog }, paths) => {
+        const sources = [paths.source, paths.encryptedAuto, paths.source]
+        const targets = [paths.encryptedAuto, paths.restoredAuto, paths.encryptedManual]
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [sources.shift()!] })
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath: targets.shift()! })
+      },
+      { source, encryptedAuto, restoredAuto, encryptedManual }
+    )
+    const host = await app.firstWindow()
+    const search = host.locator('.search-input')
+    await expect(search).toBeVisible()
+    await search.fill('密码箱')
+    await host.locator('.app-item, .list-item').filter({ hasText: '密码箱' }).first().click()
+    await fillVaultInput(app, '#setup-password', 'VaultFixtureMaster1!')
+    await fillVaultInput(app, '#setup-confirm', 'VaultFixtureMaster1!')
+    await clickVault(app, '#setup-submit')
+
+    // 打开文件加密弹窗并选择源文件。
+    await clickVault(app, '#file-encryption-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-dialog").open'))
+      .toBe(true)
+    await clickVault(app, '#file-encryption-choose')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-name").textContent'))
+      .toBe('自动密钥测试.bin')
+
+    // 切换到自动生成密码：自动填入 >= 12 位随机密码、明文显示并隐藏确认密码框。
+    await clickVault(app, '#file-encryption-password-auto')
+    await expect
+      .poll(() =>
+        inVault(app, 'document.querySelector("#file-encryption-password").value.length >= 12')
+      )
+      .toBe(true)
+    expect(await inVault(app, 'document.querySelector("#file-encryption-password").type')).toBe(
+      'text'
+    )
+    expect(
+      await inVault(app, 'document.querySelector("#file-encryption-confirm-field").hidden')
+    ).toBe(true)
+    const firstPassword = await inVault<string>(
+      app,
+      'document.querySelector("#file-encryption-password").value'
+    )
+
+    // 点击重新生成应替换为新的随机密码。
+    await clickVault(app, '#file-encryption-regenerate')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-password").value'))
+      .not.toBe(firstPassword)
+    const generatedPassword = (await inVault<string>(
+      app,
+      'document.querySelector("#file-encryption-password").value'
+    ))!
+    expect(Array.from(generatedPassword).length).toBeGreaterThanOrEqual(12)
+
+    // 勾选“加密后自动添加密码项到密码箱”并提交加密。
+    await clickVault(app, '#file-encryption-save-item')
+    expect(await inVault(app, 'document.querySelector("#file-encryption-save-item").checked')).toBe(
+      true
+    )
+    await captureVaultView(app, info.outputPath('password-vault-file-encryption-auto.png'))
+    await clickVault(app, '#file-encryption-submit')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-message").textContent'))
+      .toContain('并已自动添加密码项')
+    expect(await fs.readFile(encryptedAuto)).not.toEqual(payload)
+
+    // 关闭弹窗后，密码箱列表应已自动包含该条目，且明文密码与生成值一致。
+    await clickVault(app, '[data-close-dialog="file-encryption-dialog"]')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#vault-count-badge").textContent'))
+      .toBe('1')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#item-list").textContent'))
+      .toContain('文件加密：自动加密副本.cai-enc')
+    await clickVault(app, '#detail-reveal-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#detail-password").textContent'))
+      .toBe(generatedPassword)
+
+    // 使用该保存的密码解密刚才生成的加密副本，确认字节完全还原。
+    await clickVault(app, '#file-encryption-btn')
+    await fillVaultInput(app, '#file-encryption-mode', 'decrypt')
+    await clickVault(app, '#file-encryption-choose')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-name").textContent'))
+      .toBe('自动加密副本.cai-enc')
+    await fillVaultInput(app, '#file-encryption-password', generatedPassword)
+    await clickVault(app, '#file-encryption-submit')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-message").textContent'))
+      .toContain('已保存解密文件')
+    expect(await fs.readFile(restoredAuto)).toEqual(payload)
+
+    // 切回手动加密且不勾选自动添加密码项，应保留原条目总数 1。
+    await fillVaultInput(app, '#file-encryption-mode', 'encrypt')
+    expect(
+      await inVault(app, 'document.querySelector("#file-encryption-password-manual").checked')
+    ).toBe(true)
+    expect(await inVault(app, 'document.querySelector("#file-encryption-save-item").checked')).toBe(
+      false
+    )
+    await clickVault(app, '#file-encryption-choose')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-name").textContent'))
+      .toBe('自动密钥测试.bin')
+    const manualPassword = 'ManualFilePassword2026!'
+    await fillVaultInput(app, '#file-encryption-password', manualPassword)
+    await fillVaultInput(app, '#file-encryption-confirm', manualPassword)
+    await clickVault(app, '#file-encryption-submit')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#file-encryption-message").textContent'))
+      .toContain('已保存加密副本')
+    expect(await fs.readFile(encryptedManual)).not.toEqual(payload)
+    expect(await inVault(app, 'document.querySelector("#vault-count-badge").textContent')).toBe('1')
+  } finally {
+    await closeVaultTestApp(app)
+  }
+})
+
 test('旧主密码可以解锁，更新达标后移除提醒', /**
  * 验证旧密码箱通过真实页面和设备库完成改密。
  * @returns 迁移场景验证和测试实例清理后的 Promise。

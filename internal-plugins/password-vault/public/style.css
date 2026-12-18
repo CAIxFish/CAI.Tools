@@ -847,6 +847,51 @@ kbd {
   display: none;
 }
 
+.file-encryption-mode-group {
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.file-encryption-mode-group legend {
+  padding: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.file-encryption-radio-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.radio-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.radio-option input[type='radio'] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.radio-option label {
+  cursor: pointer;
+}
+
+#file-encryption-password[readonly] {
+  background: var(--panel);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
 .env-pill {
   display: inline-flex;
   align-items: center;

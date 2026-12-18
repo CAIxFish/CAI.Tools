@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, it } from 'vitest'
 import {
+  buildEncryptedFileVaultItemInput,
   getFileOutputSuggestion,
   transformVaultFile,
   validateFilePassword
@@ -84,4 +85,32 @@ it('requires a separate confirmed password and suggests a safe ordinary filename
   expect(validateFilePassword('decrypt', ` ${PASSWORD} `)).toBe(` ${PASSWORD} `)
   expect(getFileOutputSuggestion('decrypt', 'orders.csv.cai-enc')).toBe('orders.csv')
   expect(getFileOutputSuggestion('decrypt', '..cai-enc')).toBe('..cai-enc.decrypted')
+})
+
+it('builds a vault item payload with basenames only, verbatim password, and safe title truncation' /**
+ * Verify that auto-created vault items exclude full directory paths and keep passwords intact.
+ * @returns No value.
+ */, () => {
+  const secret = '  auto-secret-key!  '
+  const item = buildEncryptedFileVaultItemInput(
+    'C:\\secret\\dir\\report.pdf',
+    '/Users/alice/out/report.pdf.cai-enc',
+    secret
+  )
+  expect(item).toEqual({
+    title: '文件加密：report.pdf.cai-enc',
+    username: '',
+    password: secret,
+    url: '',
+    category: 'api-key',
+    tags: ['文件加密'],
+    notes: '源文件：report.pdf\n加密文件：report.pdf.cai-enc',
+    favorite: false
+  })
+
+  // 超长文件名与代理对字符截断后不得超过 120 个 UTF-16 码元，且不得留下孤立代理项。
+  const longTarget = '/tmp/' + '🔐'.repeat(80) + '.cai-enc'
+  const longItem = buildEncryptedFileVaultItemInput('/tmp/source.bin', longTarget, 'Password123!')
+  expect(longItem.title.length).toBeLessThanOrEqual(120)
+  expect(longItem.title).not.toMatch(/[\uD800-\uDBFF]$/)
 })

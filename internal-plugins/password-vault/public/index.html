@@ -1131,7 +1131,7 @@
           <p class="hint">在本机加密或解密，结果另存为新文件。</p>
           <div class="field-group">
             <label for="file-encryption-mode">操作</label>
-            <select id="file-encryption-mode" autofocus>
+            <select id="file-encryption-mode" name="mode" autofocus>
               <option value="encrypt">加密文件</option>
               <option value="decrypt">解密文件</option>
             </select>
@@ -1143,29 +1143,85 @@
               <span id="file-encryption-name" class="hint" aria-live="polite">尚未选择文件</span>
             </div>
           </div>
+          <fieldset id="file-encryption-password-mode" class="file-encryption-mode-group">
+            <legend>密码方式</legend>
+            <div class="file-encryption-radio-row">
+              <div class="radio-option">
+                <input
+                  id="file-encryption-password-manual"
+                  type="radio"
+                  name="passwordMode"
+                  value="manual"
+                  checked
+                />
+                <label for="file-encryption-password-manual">手动设置密码</label>
+              </div>
+              <div class="radio-option">
+                <input
+                  id="file-encryption-password-auto"
+                  type="radio"
+                  name="passwordMode"
+                  value="auto"
+                />
+                <label for="file-encryption-password-auto">自动生成密码</label>
+              </div>
+            </div>
+          </fieldset>
           <div class="field-group">
-            <label for="file-encryption-password">文件密码</label>
-            <input
-              id="file-encryption-password"
-              type="password"
-              autocomplete="new-password"
-              maxlength="1024"
-              aria-describedby="file-encryption-password-hint"
-              required
-            />
+            <div class="label-with-action">
+              <label for="file-encryption-password">文件密码</label>
+              <button id="file-encryption-regenerate" type="button" class="text-link-btn" hidden>
+                重新生成
+              </button>
+            </div>
+            <div class="password-input-row">
+              <input
+                id="file-encryption-password"
+                name="password"
+                type="password"
+                autocomplete="new-password"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                maxlength="1024"
+                aria-describedby="file-encryption-password-hint"
+                required
+              />
+              <button
+                id="file-encryption-password-toggle"
+                type="button"
+                class="icon-toggle"
+                data-toggle-password="file-encryption-password"
+                aria-pressed="false"
+                aria-label="显示文件密码"
+              >
+                显示
+              </button>
+              <button id="file-encryption-copy" type="button" class="icon-toggle" hidden>
+                复制
+              </button>
+            </div>
             <span id="file-encryption-password-hint" class="hint"
-              >文件密码单独设置，换设备后也可以用它解密。</span
+              >至少 12 个字符；文件密码单独设置，换设备后也可以用它解密。</span
             >
           </div>
           <div id="file-encryption-confirm-field" class="field-group">
             <label for="file-encryption-confirm">确认文件密码</label>
             <input
               id="file-encryption-confirm"
+              name="confirmation"
               type="password"
               autocomplete="new-password"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
               maxlength="1024"
               required
             />
+          </div>
+          <div id="file-encryption-save-item-field" class="checkbox-row">
+            <input id="file-encryption-save-item" name="saveToVault" type="checkbox" />
+            <label for="file-encryption-save-item">加密后自动添加密码项到密码箱</label>
           </div>
           <p id="file-encryption-message" class="hint file-encryption-message" role="status"></p>
         </div>

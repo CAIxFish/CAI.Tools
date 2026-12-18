@@ -17,6 +17,7 @@ import path from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { derivePasswordKey } from './crypto'
+import type { UpsertVaultItemInput } from './service'
 import { PasswordVaultError } from './types'
 
 export const ENCRYPTED_FILE_EXTENSION = '.cai-enc'
@@ -70,6 +71,49 @@ export function getFileOutputSuggestion(mode: FileEncryptionMode, source: string
     if (name && name !== '.' && name !== '..') return path.join(path.dirname(source), name)
   }
   return source + '.decrypted'
+}
+
+/**
+ * 按 Unicode 码点截断文本，确保 UTF-16 长度不超过上限且不拆断代理对。
+ * @param text 原始文本。
+ * @param maxLength 允许的最大 UTF-16 长度。
+ * @returns 截断后的文本。
+ */
+function truncateUtf16(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text
+  let result = ''
+  for (const ch of text) {
+    if (result.length + ch.length > maxLength) break
+    result += ch
+  }
+  return result
+}
+
+/**
+ * 为已加密文件构造密码箱条目载荷，仅保留文件名与文件密码。
+ * @param source 用户选择的源文件路径。
+ * @param target 已生成的加密文件输出路径。
+ * @param password 加密时使用的文件密码（保留原样，不做裁剪）。
+ * @returns 可直接传给密码箱服务的条目输入。
+ */
+export function buildEncryptedFileVaultItemInput(
+  source: string,
+  target: string,
+  password: string
+): UpsertVaultItemInput {
+  const sourceName = path.basename(source)
+  const targetName = path.basename(target)
+  const displayName = targetName.trim() || '未命名文件'
+  return {
+    title: truncateUtf16(`文件加密：${displayName}`, 120),
+    username: '',
+    password,
+    url: '',
+    category: 'api-key',
+    tags: ['文件加密'],
+    notes: `源文件：${sourceName}\n加密文件：${targetName}`,
+    favorite: false
+  }
 }
 
 /**
