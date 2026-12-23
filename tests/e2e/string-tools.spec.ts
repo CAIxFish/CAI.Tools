@@ -1000,6 +1000,8 @@ test('手动复制和快捷键使用真实宿主剪贴板，输入不自动复�
   let previous: string | undefined
   try {
     app = await launch(root)
+    const host = await app.firstWindow()
+    await expect(host.locator('.search-input')).toBeVisible()
     const formats = await app.evaluate(({ clipboard }) => clipboard.availableFormats())
     test.skip(
       formats.some((format) => format !== 'text/plain'),

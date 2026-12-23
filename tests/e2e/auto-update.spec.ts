@@ -2,7 +2,7 @@ import { expect, test, _electron as electron, type ElectronApplication } from '@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
-import { GITHUB_RELEASES_URL } from '../../src/shared/updateSource'
+import { GITHUB_RELEASES_URL, isPreviewVersion } from '../../src/shared/updateSource'
 
 const projectRoot = path.resolve(__dirname, '../..')
 
@@ -132,7 +132,7 @@ test('公开发布入口、自动检查偏好及本地数据重启保留', /**
         (win) => win.url().includes('updater.html')
       )
     ).toBe(false)
-    // 用户可以关闭默认的自动检查，并开启预览通道更新；重启后继续保留两项偏好。
+    // 用户可以关闭默认的自动检查，并切换预览更新通道偏好；重启后继续保留两项偏好。
     await inSettings(app, `document.querySelector(${JSON.stringify(autoCheck)}).click(); true`)
     await expect
       .poll(() =>
@@ -144,11 +144,15 @@ test('公开发布入口、自动检查偏好及本地数据重启保留', /**
       .toBe(false)
 
     const previewChannel = '#about-preview-channel'
+    // 预览版默认开启预览通道，正式版默认关闭；以实际运行版本推导预期状态。
+    const appVersion = await inSettings(app, 'window.ztools.internal.getAppVersion()')
+    const defaultPreviewChannel = isPreviewVersion(appVersion)
+    const toggledPreviewChannel = !defaultPreviewChannel
     await expect
       .poll(() =>
         inSettings(app, `document.querySelector(${JSON.stringify(previewChannel)})?.checked`)
       )
-      .toBe(false)
+      .toBe(defaultPreviewChannel)
     await inSettings(app, `document.querySelector(${JSON.stringify(previewChannel)}).click(); true`)
     await expect
       .poll(() =>
@@ -157,12 +161,12 @@ test('公开发布入口、自动检查偏好及本地数据重启保留', /**
           "window.ztools.internal.dbGet('settings-general').then(data => data?.previewUpdateChannel)"
         )
       )
-      .toBe(true)
+      .toBe(toggledPreviewChannel)
     await expect
       .poll(() =>
         inSettings(app, 'document.querySelector(\'.about-update [role="status"]\')?.textContent')
       )
-      .toContain('已切换到预览通道')
+      .toContain(toggledPreviewChannel ? '已切换到预览通道' : '已切换到正式通道')
     const pluginsBefore = await inSettings(app, 'window.ztools.internal.getAllPlugins()')
     await inSettings(
       app,
@@ -186,13 +190,13 @@ test('公开发布入口、自动检查偏好及本地数据重启保留', /**
         application,
         `window.ztools.internal.dbGet('settings-general').then(data => data?.previewUpdateChannel)`
       )
-    ).toBe(true)
+    ).toBe(toggledPreviewChannel)
     await inSettings(application, `location.hash = '#/about'; true`)
     await expect
       .poll(() =>
         inSettings(application, `document.querySelector('#about-preview-channel')?.checked`)
       )
-      .toBe(true)
+      .toBe(toggledPreviewChannel)
     expect(
       await inSettings(application, `window.ztools.db.get('update-retention-sentinel')`)
     ).toMatchObject({ data: { value: 'preserved' } })

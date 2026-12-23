@@ -908,6 +908,8 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
      */
     () => {
       if (memorySaving) return
+      // 原生 dialog.close() 会先同步置 open = false 再异步派发 close 事件，需先擦除明文避免残留。
+      memoryTextarea.value = ''
       if (memoryDialog.open) memoryDialog.close('discard')
     }
   )

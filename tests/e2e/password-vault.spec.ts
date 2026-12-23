@@ -602,7 +602,9 @@ test('解密文件支持从密码箱直接导入与内存模式编辑回写', /*
     await expect
       .poll(() => inVault(app, 'document.querySelector("#memory-editor-dialog").open'))
       .toBe(false)
-    expect(await inVault(app, 'document.querySelector("#memory-editor-textarea").value')).toBe('')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#memory-editor-textarea").value'))
+      .toBe('')
     expect((await fs.readFile(encrypted)).equals(encryptedAfterEdit)).toBe(true)
   } finally {
     await closeVaultTestApp(app)
