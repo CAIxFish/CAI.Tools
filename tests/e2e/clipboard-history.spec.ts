@@ -224,29 +224,153 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
       }
     })
     await inPlugin(app, 'document.querySelector("[data-id=e2e-first]").click()')
-    expect(await inPlugin(app, 'document.querySelector("#detail .content").textContent')).toBe(
-      firstText
+    // 单击预览行只切换选中态，不自动展开详情，且小眼睛按钮位于行尾最后一项。
+    const firstRowPreview = await inPlugin(
+      app,
+      `(() => {
+        const row = document.querySelector('[data-id=e2e-first]')
+        const copyArea = row.querySelector('.item-copy')
+        const tail = row.querySelector('.item-tail')
+        const eye = row.querySelector('[data-action=toggle-detail]')
+        const detail = document.querySelector('#detail')
+        return {
+          active: row.classList.contains('active'),
+          detailHidden: detail.hidden,
+          isLastInTail: tail.lastElementChild === eye,
+          eyeRightOfCopy: eye.getBoundingClientRect().left >= copyArea.getBoundingClientRect().right,
+          ariaExpanded: eye.getAttribute('aria-expanded')
+        }
+      })()`
     )
+    expect(firstRowPreview).toEqual({
+      active: true,
+      detailHidden: true,
+      isLastInTail: true,
+      eyeRightOfCopy: true,
+      ariaExpanded: 'false'
+    })
+    // 未展开详情时点击复制仍应写入完整原文。
     await inPlugin(app, 'document.querySelector("[data-action=copy]").click()')
     await expect
       .poll(() => app.evaluate(() => Reflect.get(globalThis, 'clipboardHistoryE2EWrites')))
       .toEqual([firstText])
 
+    // 点击行尾小眼睛按钮展开详情，再次点击收起，切换到其他行预览时自动收起。
+    await inPlugin(
+      app,
+      'document.querySelector("[data-id=e2e-first] [data-action=toggle-detail]").click()'
+    )
+    expect(
+      await inPlugin(
+        app,
+        `({
+          hidden: document.querySelector('#detail').hidden,
+          text: document.querySelector('#detail .content')?.textContent,
+          expanded: document.querySelector('[data-id=e2e-first] [data-action=toggle-detail]').getAttribute('aria-expanded')
+        })`
+      )
+    ).toEqual({ hidden: false, text: firstText, expanded: 'true' })
+    await inPlugin(
+      app,
+      'document.querySelector("[data-id=e2e-first] [data-action=toggle-detail]").click()'
+    )
+    expect(
+      await inPlugin(
+        app,
+        `({
+          hidden: document.querySelector('#detail').hidden,
+          expanded: document.querySelector('[data-id=e2e-first] [data-action=toggle-detail]').getAttribute('aria-expanded')
+        })`
+      )
+    ).toEqual({ hidden: true, expanded: 'false' })
+    await inPlugin(
+      app,
+      'document.querySelector("[data-id=e2e-first] [data-action=toggle-detail]").click()'
+    )
+    await inPlugin(app, 'document.querySelector("[data-id=e2e-second]").click()')
+    expect(
+      await inPlugin(
+        app,
+        `({
+          hidden: document.querySelector('#detail').hidden,
+          firstExpanded: document.querySelector('[data-id=e2e-first] [data-action=toggle-detail]').getAttribute('aria-expanded'),
+          secondActive: document.querySelector('[data-id=e2e-second]').classList.contains('active')
+        })`
+      )
+    ).toEqual({ hidden: true, firstExpanded: 'false', secondActive: true })
+
+    // 双击小眼睛按钮不应触发粘贴操作。
+    const doubleClickEye = await inPlugin(
+      app,
+      `(async () => {
+        const bridge = window.clipboardHistory
+        const calls = []
+        window.clipboardHistory = {
+          invoke: async (op, payload) => {
+            calls.push(op)
+            return { success: true, pasted: false }
+          }
+        }
+        try {
+          const eye = document.querySelector('[data-id=e2e-first] [data-action=toggle-detail]')
+          const rect = eye.getBoundingClientRect()
+          const init = { bubbles: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }
+          eye.dispatchEvent(new MouseEvent('click', { ...init, detail: 1 }))
+          eye.dispatchEvent(new MouseEvent('click', { ...init, detail: 2 }))
+          eye.dispatchEvent(new MouseEvent('dblclick', { ...init, detail: 2 }))
+          await new Promise(resolve => setTimeout(resolve, 0))
+          return calls
+        } finally {
+          window.clipboardHistory = bridge
+        }
+      })()`
+    )
+    expect(doubleClickEye).toEqual([])
+    await inPlugin(
+      app,
+      'document.querySelector("[data-id=e2e-first] [data-action=toggle-detail]").click()'
+    )
+
+    // 多选模式下点击小眼睛查看单条详情，不应改变勾选状态。
     await inPlugin(app, 'document.querySelector("#multi-mode").click()')
     await inPlugin(app, 'document.querySelector("[data-id=e2e-second]").click()')
     await inPlugin(app, 'document.querySelector("[data-id=e2e-first]").click()')
+    await inPlugin(
+      app,
+      'document.querySelector("[data-id=e2e-image] [data-action=toggle-detail]").click()'
+    )
+    expect(
+      await inPlugin(
+        app,
+        `({
+          imageSelected: document.querySelector('[data-id=e2e-image]').classList.contains('selected'),
+          firstSelected: document.querySelector('[data-id=e2e-first]').classList.contains('selected'),
+          secondSelected: document.querySelector('[data-id=e2e-second]').classList.contains('selected'),
+          detailExpanded: document.querySelector('[data-id=e2e-image] [data-action=toggle-detail]').getAttribute('aria-expanded'),
+          batchPreview: document.querySelector('#detail').classList.contains('batch-preview')
+        })`
+      )
+    ).toEqual({
+      imageSelected: false,
+      firstSelected: true,
+      secondSelected: true,
+      detailExpanded: 'true',
+      batchPreview: false
+    })
     await inPlugin(app, 'document.querySelector("[data-action=copy]").click()')
     await expect
       .poll(() => app.evaluate(() => Reflect.get(globalThis, 'clipboardHistoryE2EWrites')))
       .toEqual([firstText, `${firstText}\n${secondText}`])
     await inPlugin(app, 'document.querySelector("#multi-mode").click()')
 
-    // 单击超长文本时，预览的排版范围有上限，鼠标命中测试留到第二击。
+    // 单击超长文本预览行时不展开详情；点击小眼睛后预览的排版范围有上限，鼠标命中测试留到第二击。
     const longPreview = await inPlugin(
       app,
       `(() => {
         const row = document.querySelector('[data-id=e2e-second]')
+        const eye = row.querySelector('[data-action=toggle-detail]')
         const point = row.getBoundingClientRect()
+        const eyePoint = eye.getBoundingClientRect()
         const hitTest = document.elementFromPoint
         let hitTests = 0
         document.elementFromPoint = function (...args) {
@@ -257,7 +381,12 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
           row.dispatchEvent(new MouseEvent('click', {
             bubbles: true, detail: 1, clientX: point.left + 10, clientY: point.top + 10
           }))
+          const hiddenAfterRowClick = document.querySelector('#detail').hidden
+          eye.dispatchEvent(new MouseEvent('click', {
+            bubbles: true, detail: 1, clientX: eyePoint.left + 5, clientY: eyePoint.top + 5
+          }))
           return {
+            hiddenAfterRowClick,
             text: row.nextElementSibling.querySelector('.content').textContent,
             note: row.nextElementSibling.querySelector('.detail-info')?.textContent,
             hitTests
@@ -268,15 +397,14 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
       })()`
     )
     expect(longPreview).toEqual({
+      hiddenAfterRowClick: true,
       text: secondText.slice(0, 8192),
       note: '仅显示开头部分，复制或粘贴可获取全文。',
       hitTests: 0
     })
 
     await inPlugin(app, 'document.querySelector("[data-id=e2e-image]").click()')
-    await expect
-      .poll(() => inPlugin(app, 'document.querySelector("#detail img")?.naturalWidth ?? 0'))
-      .toBeGreaterThan(0)
+    expect(await inPlugin(app, 'document.querySelector("#detail").hidden')).toBe(true)
     await expect
       .poll(() =>
         inPlugin(
@@ -291,7 +419,29 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
         )
       )
       .toBe(true)
-    // 等图片预览进入画面，再截取插件正文。
+    // 先截取仅显示预览与行尾小眼睛按钮的列表视图。
+    await inPlugin(
+      app,
+      'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
+    )
+    const previewScreenshot = await app.evaluate(async ({ webContents }, entry) => {
+      const view = webContents.getAllWebContents().find((item) => item.getURL().includes(entry))
+      return (await view!.capturePage()).toPNG().toString('base64')
+    }, pluginEntry)
+    await fs.writeFile(
+      info.outputPath('clipboard-history-preview.png'),
+      Buffer.from(previewScreenshot, 'base64')
+    )
+
+    // 再点击小眼睛展开图片详情并截取展开视图。
+    await inPlugin(
+      app,
+      'document.querySelector("[data-id=e2e-image] [data-action=toggle-detail]").click()'
+    )
+    await expect
+      .poll(() => inPlugin(app, 'document.querySelector("#detail img")?.naturalWidth ?? 0'))
+      .toBeGreaterThan(0)
+    // 等图片详情进入画面，再截取插件正文。
     await inPlugin(
       app,
       'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'

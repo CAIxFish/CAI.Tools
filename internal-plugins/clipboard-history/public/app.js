@@ -8,6 +8,7 @@ const icons = {
   star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>',
   box: '<rect x="4" y="6" width="16" height="15" rx="2"/><path d="M3 3h18v4H3zM9 11h6"/>',
   trash: '<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/>',
+  eye: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   settings:
     '<path d="M4 7h2m6 0h8M4 17h8m6 0h2"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>'
 }
@@ -181,7 +182,7 @@ function itemTitle(item) {
 }
 
 /**
- * 创建带有真实记录信息的列表行。
+ * 创建带有真实记录信息和行尾详情按钮的列表行。
  * @param {object} item 当前记录。
  * @param {number} index 筛选后的位置。
  * @returns {string} 安全的条目标记。
@@ -210,6 +211,15 @@ function rowMarkup(item, index) {
     <div class="item-tail">
       ${item.favorite ? `<span class="star" title="已收藏" aria-label="已收藏">${icon('star')}</span>` : ''}
       <span class="affordance"></span>
+      <button
+        type="button"
+        class="icon-button detail-toggle"
+        data-action="toggle-detail"
+        aria-label="查看详情"
+        aria-expanded="false"
+        title="查看详情"
+        tabindex="-1"
+      >${icon('eye')}</button>
     </div>
   </div>`
 }
@@ -552,29 +562,34 @@ async function paintImage(item, container) {
 }
 
 /**
- * 显示单条原位预览或固定在操作区上方的合并预览。
+ * 仅在通过详情按钮展开时显示单条原位详情，或在多选多项时于操作区上方显示合并预览。
  * @param {Array<object>} group 当前选择，顺序与列表一致。
  * @param {string} warning 当前内容的可用性提示。
  * @returns {void} 无返回值。
  */
 function paintDetail(group, warning) {
-  const [item] = group
-  const batch = group.length > 1
-  if (!item || (!batch && expandedId !== item.id && !warning)) {
+  let expandedItem = expandedId ? items.find((entry) => entry.id === expandedId) : null
+  if (expandedItem && !rows.has(expandedItem.id)) expandedItem = null
+  if (expandedId && !expandedItem) expandedId = null
+  const batch = !expandedItem && group.length > 1
+  if (!expandedItem && !batch) {
     detail.hidden = true
     detail.replaceChildren()
     inlinePreviewId = null
     return
   }
+  const targetGroup = batch ? group : [expandedItem]
+  const [item] = targetGroup
+  const detailWarning = batch ? warning : unavailableReason(targetGroup)
   if (!batch && inlinePreviewId === item.id && !detail.hidden) return
   inlinePreviewId = batch ? null : item.id
   detail.hidden = false
   detail.classList.toggle('batch-preview', batch)
   detail.innerHTML = `
     ${batch ? '<div class="merge-header"><h2>合并预览</h2><button data-action="deselect" class="text-button">退出多选</button></div>' : ''}
-    ${warning ? `<p class="warning">${escape(warning)}</p>` : ''}
+    ${detailWarning ? `<p class="warning">${escape(detailWarning)}</p>` : ''}
     <div class="content"></div>
-    ${batch && !warning ? `<p class="detail-info">已选 ${group.length} 条，按列表顺序合并${item.type === 'text' ? '，文本间换行' : ''}</p>` : ''}
+    ${batch && !detailWarning ? `<p class="detail-info">已选 ${group.length} 条，按列表顺序合并${item.type === 'text' ? '，文本间换行' : ''}</p>` : ''}
   `
   const content = detail.querySelector('.content')
 
@@ -582,11 +597,11 @@ function paintDetail(group, warning) {
   else rows.get(item.id).after(detail)
 
   // 禁止合并的内容只显示原因，避免预览暗示部分结果会被写入。
-  if (batch && warning) return
+  if (batch && detailWarning) return
   if (item.type === 'text') {
-    paintText(group, content)
+    paintText(targetGroup, content)
   } else if (item.type === 'file') {
-    content.innerHTML = fileMarkup(group.flatMap((entry) => entry.files ?? []))
+    content.innerHTML = fileMarkup(targetGroup.flatMap((entry) => entry.files ?? []))
   } else if (item.available) {
     content.textContent = '正在读取图片…'
     void paintImage(item, content)
@@ -594,18 +609,20 @@ function paintDetail(group, warning) {
 }
 
 /**
- * 更新键盘焦点、勾选标记、预览和操作可用性，保留行节点供双击。
+ * 更新键盘焦点、勾选标记、详情按钮状态、预览和操作可用性，保留行节点供双击。
  * @returns {void} 无返回值。
  */
 function paintSelection() {
   const active = rows.get(activeId)
   if (active) list.setAttribute('aria-activedescendant', active.id)
   else list.removeAttribute('aria-activedescendant')
+  if (expandedId && !rows.has(expandedId)) expandedId = null
 
   items.forEach((item, index) => {
     const row = rows.get(item.id)
     const focused = item.id === activeId
     const checked = selection.has(item.id)
+    const expanded = item.id === expandedId
     row.classList.toggle('active', focused)
     row.classList.toggle('selected', checked)
     row.setAttribute('aria-selected', String(multiMode ? checked : focused))
@@ -617,6 +634,15 @@ function paintSelection() {
       affordance.firstElementChild.textContent = checked ? '✓' : ''
     } else if (affordance.firstElementChild?.matches('.check') || !affordance.firstElementChild) {
       affordance.innerHTML = index < 5 ? `<kbd class="quick-key">Alt+${index + 1}</kbd>` : ''
+    }
+    const toggle = row.querySelector('[data-action="toggle-detail"]')
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', String(expanded))
+      toggle.title = expanded ? '收起详情' : '查看详情'
+      // 仅让当前活动行的详情按钮参与 Tab 顺序，避免长列表产生大量停靠点。
+      toggle.tabIndex = focused ? 0 : -1
+      if (expanded) toggle.setAttribute('aria-controls', 'detail')
+      else toggle.removeAttribute('aria-controls')
     }
   })
 
@@ -836,7 +862,25 @@ function toggleSelection(range) {
 }
 
 /**
- * 单击记录时展开原位预览，或在多选模式勾选记录。
+ * 展开或收起指定记录的详情面板，避免鼠标点击影响后续双击或键盘操作。
+ * @param {HTMLElement} row 目标记录行元素。
+ * @param {boolean} returnFocusToList 操作后是否将焦点交回列表以保留键盘浏览。
+ * @returns {void} 无返回值。
+ */
+function toggleDetail(row, returnFocusToList) {
+  const id = row.dataset.id
+  if (!id) return
+  rowClickOrigin = null
+  activeId = id
+  expandedId = expandedId === id ? null : id
+  paintControls()
+  paintSelection()
+  if (returnFocusToList) list.focus({ preventScroll: true })
+  if (expandedId === id) detail.scrollIntoView({ block: 'nearest' })
+}
+
+/**
+ * 单击预览行时仅切换选中或在多选模式勾选记录，不自动展开详情。
  * @param {MouseEvent} event 当前点击事件。
  * @returns {void} 无返回值。
  */
@@ -844,9 +888,15 @@ function onRowClick(event) {
   const row = event.target.closest('[data-id]')
   if (event.detail <= 1) rowClickOrigin = null
   if (!row || (!multiMode && event.detail > 1)) return
+  // 放在 rowClickOrigin 守卫之后，避免重排时第二击落到小眼睛按钮提前清空首击记录。
+  if (event.target.closest('[data-action="toggle-detail"]')) return
   activeId = row.dataset.id
-  if (multiMode) toggleSelection(event.shiftKey)
-  else expandedId = expandedId === activeId ? null : activeId
+  if (multiMode) {
+    expandedId = null
+    toggleSelection(event.shiftKey)
+  } else if (expandedId && expandedId !== activeId) {
+    expandedId = null
+  }
   paintControls()
   paintSelection()
   list.focus({ preventScroll: true })
@@ -885,7 +935,10 @@ function isRetargetedClick(event) {
  */
 function onRowDoubleClick(event) {
   const id = rowClickOrigin?.id
-  const row = event.target.closest('#list [data-id]')
+  // 忽略直接落在详情按钮上的双击，同时保留重排导致的 isRetargetedClick 兜底粘贴。
+  const row = event.target.closest('[data-action="toggle-detail"]')
+    ? null
+    : event.target.closest('#list [data-id]')
   const sameTarget = id === row?.dataset.id || isRetargetedClick(event)
   rowClickOrigin = null
   if (!id || !sameTarget || multiMode || event.shiftKey || event.ctrlKey || event.metaKey) return
@@ -957,15 +1010,15 @@ function onKeyDown(event) {
   }
   const modal = confirmDialog.open ? confirmDialog : settingsDialog.open ? settingsDialog : null
   if (event.key === 'Escape') {
-    // 有页内状态时先处理；普通列表的 Esc 继续交给宿主返回搜索。
+    // 有页内状态时先处理，展开的详情优先于搜索词和多选模式收起。
     if (modal) modal.close()
     else if (!menu.hidden) menu.hidden = true
-    else if (query) setSearch('')
-    else if (multiMode) setMultiMode(false)
     else if (expandedId) {
       expandedId = null
       paintSelection()
-    } else if (document.activeElement === search) list.focus({ preventScroll: true })
+    } else if (query) setSearch('')
+    else if (multiMode) setMultiMode(false)
+    else if (document.activeElement === search) list.focus({ preventScroll: true })
     else return
     quickPasteId = null
     event.preventDefault()
@@ -1009,6 +1062,7 @@ function onKeyDown(event) {
       if (!multiMode) break
       event.preventDefault()
       if (event.repeat) break
+      expandedId = null
       toggleSelection(event.shiftKey)
       paintControls()
       paintSelection()
@@ -1249,6 +1303,11 @@ function onClick(event) {
     case 'deselect':
       setMultiMode(false)
       break
+    case 'toggle-detail': {
+      const row = button.closest('[data-id]')
+      if (row) toggleDetail(row, event.detail > 0)
+      break
+    }
     case 'favorite':
     case 'delete':
     case 'board':

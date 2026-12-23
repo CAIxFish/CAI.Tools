@@ -396,6 +396,36 @@ kbd {
   min-width: 39px;
   text-align: center;
 }
+.affordance:empty {
+  display: none;
+}
+.detail-toggle {
+  width: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.detail-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+.detail-toggle:hover:not(:disabled) {
+  background: var(--symbol);
+  color: var(--accent);
+}
+.detail-toggle[aria-expanded='true'] {
+  background: var(--selected);
+  color: var(--accent);
+}
+/* 选中行本身使用 --selected 底色，悬停或展开时切回 --surface 保持足够对比度。 */
+.item.active .detail-toggle:hover:not(:disabled),
+.item.selected .detail-toggle:hover:not(:disabled),
+.item.active .detail-toggle[aria-expanded='true'],
+.item.selected .detail-toggle[aria-expanded='true'] {
+  background: var(--surface);
+  color: var(--accent);
+}
 .star,
 .detail-tools .favorite {
   color: var(--file-ink);
