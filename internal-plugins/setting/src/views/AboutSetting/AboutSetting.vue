@@ -4,7 +4,8 @@ import { useToast } from '@/components'
 import {
   GITHUB_ISSUES_URL,
   GITHUB_RELEASES_URL,
-  GITHUB_RELEASES_PRIVATE
+  GITHUB_RELEASES_PRIVATE,
+  isPreviewVersion
 } from '@shared/updateSource'
 import { LOCAL_MAINTAINER_NAME, LOCAL_PRODUCT_NAME } from '@shared/localEdition'
 
@@ -14,6 +15,7 @@ const versionReadFailed = ref(false)
 const upstreamBase = ref('')
 const isCheckingUpdate = ref(false)
 const autoCheckUpdate = ref(false)
+const previewUpdateChannel = ref(false)
 const updateMessage = ref('')
 
 /**
@@ -33,6 +35,10 @@ async function loadLocalEdition(): Promise<void> {
     if (!GITHUB_RELEASES_PRIVATE) {
       const settings = await window.ztools.internal.dbGet('settings-general')
       autoCheckUpdate.value = settings?.autoCheckUpdate !== false
+      previewUpdateChannel.value =
+        typeof settings?.previewUpdateChannel === 'boolean'
+          ? settings.previewUpdateChannel
+          : isPreviewVersion(version)
     }
   } catch (cause) {
     versionReadFailed.value = true
@@ -107,6 +113,34 @@ async function changeAutoCheck(): Promise<void> {
   }
 }
 
+/**
+ * 保存预览更新通道偏好并同步主进程更新器配置。
+ * @returns 预览通道设置保存并应用完成后的 Promise。
+ */
+async function changePreviewChannel(): Promise<void> {
+  const targetValue = previewUpdateChannel.value
+  try {
+    // 合并现有文档，保留自动检查、主题等其他偏好。
+    const old = await window.ztools.internal.dbGet('settings-general')
+    const saved = await window.ztools.internal.dbPut('settings-general', {
+      ...(old || {}),
+      previewUpdateChannel: targetValue
+    })
+    if (!saved.ok) throw new Error(saved.error || '设置写入失败')
+    const applied = await window.ztools.internal.updaterSetPreviewChannel(targetValue)
+    if (!applied.success) throw new Error(applied.error || '预览通道应用失败')
+    const enabled = typeof applied.enabled === 'boolean' ? applied.enabled : targetValue
+    previewUpdateChannel.value = enabled
+    updateMessage.value = enabled
+      ? '已切换到预览通道，点击「检查更新」可获取预览版更新。'
+      : '已切换到正式通道。'
+  } catch (cause) {
+    previewUpdateChannel.value = !targetValue
+    error('保存预览通道设置失败')
+    console.error(cause)
+  }
+}
+
 onMounted(loadLocalEdition)
 </script>
 
@@ -152,10 +186,28 @@ onMounted(loadLocalEdition)
       </div>
       <div v-if="!GITHUB_RELEASES_PRIVATE" class="about-update">
         <p role="status">{{ updateMessage }}</p>
-        <label>
-          <input v-model="autoCheckUpdate" type="checkbox" @change="changeAutoCheck" />
-          自动检查更新（下载和安装前需确认）
-        </label>
+        <div class="about-update-options">
+          <div class="about-checkbox-row">
+            <input
+              id="about-auto-check-update"
+              v-model="autoCheckUpdate"
+              name="autoCheckUpdate"
+              type="checkbox"
+              @change="changeAutoCheck"
+            />
+            <label for="about-auto-check-update">自动检查更新（下载和安装前需确认）</label>
+          </div>
+          <div class="about-checkbox-row">
+            <input
+              id="about-preview-channel"
+              v-model="previewUpdateChannel"
+              name="previewUpdateChannel"
+              type="checkbox"
+              @change="changePreviewChannel"
+            />
+            <label for="about-preview-channel">接收预览通道更新（包含预发布版本）</label>
+          </div>
+        </div>
       </div>
 
       <div class="about-attribution">
@@ -301,6 +353,27 @@ onMounted(loadLocalEdition)
 
 .about-update p:empty {
   margin: 0;
+}
+
+.about-update-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.about-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.about-checkbox-row input[type='checkbox'] {
+  flex: none;
+  margin: 0;
+}
+
+.about-checkbox-row label {
+  cursor: pointer;
 }
 
 .about-attribution {

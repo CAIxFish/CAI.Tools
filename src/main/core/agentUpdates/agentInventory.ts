@@ -165,11 +165,14 @@ async function readWin32Installation(
     // 只映射已知的官方渠道，应用文件里的任意 URL 不会触发网络请求。
     if (
       id === 'dsh' &&
-      updater.url === `${DSH_FEED}${architecture}/` &&
-      updater.channel === 'nightly'
+      [`${DSH_FEED}${architecture}`, `${DSH_FEED}${architecture}/`].includes(String(updater.url))
     ) {
-      channel = 'Nightly'
-      feed = 'nightly'
+      if (updater.channel === 'nightly') {
+        channel = 'Nightly'
+        feed = 'nightly'
+      } else if (updater.channel === 'stable') {
+        feed = 'stable'
+      }
     } else if (id === 'qoder' && [QODER_FEED, `${QODER_FEED}/`].includes(String(updater.url))) {
       channel += entry.scope === 'user' ? ' · 用户安装' : ' · 系统安装'
       feed = 'qoder-app'

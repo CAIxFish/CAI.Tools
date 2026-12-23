@@ -19,6 +19,7 @@ class MacPlatformUpdater implements PlatformUpdaterService {
   private updater: ElectronUpdaterService | null = null
   private compatibility: MacInstallCompatibility | null = null
   private migrationPromptShown = false
+  private previewChannelEnabled?: boolean
 
   /**
    * 创建 macOS 标准更新适配器。
@@ -42,7 +43,17 @@ class MacPlatformUpdater implements PlatformUpdaterService {
 
     // 兼容性通过后再加载标准更新器，避免 legacy 安装提前注册更新事件。
     const { ElectronUpdaterService } = await import('../electronUpdater')
-    this.updater = new ElectronUpdaterService(this.callbacks)
+    this.updater = new ElectronUpdaterService(this.callbacks, this.previewChannelEnabled)
+  }
+
+  /**
+   * 设置是否启用预览通道，并在更新器已初始化时立即生效。
+   * @param enabled 是否启用预览通道。
+   * @returns 无返回值。
+   */
+  public setPreviewChannel(enabled: boolean): void {
+    this.previewChannelEnabled = enabled
+    this.updater?.setPreviewChannel(enabled)
   }
 
   /**

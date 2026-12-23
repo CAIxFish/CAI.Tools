@@ -342,13 +342,15 @@
                   </div>
 
                   <div class="detail-card" id="detail-password-row">
-                    <span class="detail-label">密码 / 密钥</span>
+                    <div class="detail-card-head">
+                      <span class="detail-label">密码 / 密钥</span>
+                      <span id="detail-reveal-hint" class="detail-reveal-hint" hidden></span>
+                    </div>
                     <div class="detail-value-row">
                       <code id="detail-password" class="detail-value secret-mask"
                         >••••••••••••</code
                       >
                       <div class="inline-actions">
-                        <span id="detail-reveal-hint" class="detail-reveal-hint" hidden></span>
                         <button
                           id="detail-reveal-btn"
                           type="button"
@@ -1131,7 +1133,7 @@
           <p class="hint">在本机加密或解密，结果另存为新文件。</p>
           <div class="field-group">
             <label for="file-encryption-mode">操作</label>
-            <select id="file-encryption-mode" autofocus>
+            <select id="file-encryption-mode" name="mode" autofocus>
               <option value="encrypt">加密文件</option>
               <option value="decrypt">解密文件</option>
             </select>
@@ -1142,30 +1144,160 @@
               <button id="file-encryption-choose" type="button" class="subtle-btn">选择文件</button>
               <span id="file-encryption-name" class="hint" aria-live="polite">尚未选择文件</span>
             </div>
+            <div id="file-encryption-vault-suggest" class="file-encryption-vault-suggest" hidden>
+              <span id="file-encryption-vault-suggest-text" class="hint"></span>
+              <button id="file-encryption-vault-suggest-btn" type="button" class="text-link-btn">
+                直接导入
+              </button>
+            </div>
           </div>
-          <div class="field-group">
-            <label for="file-encryption-password">文件密码</label>
-            <input
-              id="file-encryption-password"
-              type="password"
-              autocomplete="new-password"
-              maxlength="1024"
-              aria-describedby="file-encryption-password-hint"
-              required
-            />
+          <fieldset id="file-encryption-decrypt-mode" class="file-encryption-mode-group" hidden>
+            <legend>解密方式</legend>
+            <div class="file-encryption-radio-row">
+              <div class="radio-option">
+                <input
+                  id="file-encryption-decrypt-disk"
+                  type="radio"
+                  name="decryptMode"
+                  value="disk"
+                  checked
+                />
+                <label for="file-encryption-decrypt-disk">另存为明文文件</label>
+              </div>
+              <div class="radio-option">
+                <input
+                  id="file-encryption-decrypt-memory"
+                  type="radio"
+                  name="decryptMode"
+                  value="memory"
+                />
+                <label for="file-encryption-decrypt-memory"
+                  >内存模式（不落盘直接编辑，保存退出自动加密回写）</label
+                >
+              </div>
+            </div>
+          </fieldset>
+          <fieldset id="file-encryption-decrypt-source" class="file-encryption-mode-group" hidden>
+            <legend>解密密码来源</legend>
+            <div class="file-encryption-radio-row">
+              <div class="radio-option">
+                <input
+                  id="file-encryption-decrypt-manual"
+                  type="radio"
+                  name="decryptPasswordSource"
+                  value="manual"
+                  checked
+                />
+                <label for="file-encryption-decrypt-manual">手动输入密码</label>
+              </div>
+              <div class="radio-option">
+                <input
+                  id="file-encryption-decrypt-vault"
+                  type="radio"
+                  name="decryptPasswordSource"
+                  value="vault"
+                />
+                <label for="file-encryption-decrypt-vault">从密码箱导入</label>
+              </div>
+            </div>
+          </fieldset>
+          <fieldset id="file-encryption-password-mode" class="file-encryption-mode-group">
+            <legend>密码方式</legend>
+            <div class="file-encryption-radio-row">
+              <div class="radio-option">
+                <input
+                  id="file-encryption-password-manual"
+                  type="radio"
+                  name="passwordMode"
+                  value="manual"
+                  checked
+                />
+                <label for="file-encryption-password-manual">手动设置密码</label>
+              </div>
+              <div class="radio-option">
+                <input
+                  id="file-encryption-password-auto"
+                  type="radio"
+                  name="passwordMode"
+                  value="auto"
+                />
+                <label for="file-encryption-password-auto">自动生成密码</label>
+              </div>
+            </div>
+          </fieldset>
+          <div id="file-encryption-password-field" class="field-group">
+            <div class="label-with-action">
+              <label for="file-encryption-password">文件密码</label>
+              <button id="file-encryption-regenerate" type="button" class="text-link-btn" hidden>
+                重新生成
+              </button>
+            </div>
+            <div class="password-input-row">
+              <input
+                id="file-encryption-password"
+                name="password"
+                type="password"
+                autocomplete="new-password"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                maxlength="1024"
+                aria-describedby="file-encryption-password-hint"
+                required
+              />
+              <button
+                id="file-encryption-password-toggle"
+                type="button"
+                class="icon-toggle"
+                data-toggle-password="file-encryption-password"
+                aria-pressed="false"
+                aria-label="显示文件密码"
+              >
+                显示
+              </button>
+              <button id="file-encryption-copy" type="button" class="icon-toggle" hidden>
+                复制
+              </button>
+            </div>
             <span id="file-encryption-password-hint" class="hint"
-              >文件密码单独设置，换设备后也可以用它解密。</span
+              >至少 12 个字符；文件密码单独设置，换设备后也可以用它解密。</span
+            >
+          </div>
+          <div id="file-encryption-vault-field" class="field-group" hidden>
+            <label for="file-encryption-vault-item">选择密码箱条目</label>
+            <input
+              id="file-encryption-vault-filter"
+              name="vaultFilter"
+              type="search"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              placeholder="搜索条目名称、标签或账号…"
+              aria-label="筛选密码箱条目"
+            />
+            <select id="file-encryption-vault-item" name="vaultItemId"></select>
+            <span id="file-encryption-vault-hint" class="hint"
+              >所选条目的密码仅在主进程中用于解密，不会明文暴露到页面。</span
             >
           </div>
           <div id="file-encryption-confirm-field" class="field-group">
             <label for="file-encryption-confirm">确认文件密码</label>
             <input
               id="file-encryption-confirm"
+              name="confirmation"
               type="password"
               autocomplete="new-password"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
               maxlength="1024"
               required
             />
+          </div>
+          <div id="file-encryption-save-item-field" class="checkbox-row">
+            <input id="file-encryption-save-item" name="saveToVault" type="checkbox" />
+            <label for="file-encryption-save-item">加密后自动添加密码项到密码箱</label>
           </div>
           <p id="file-encryption-message" class="hint file-encryption-message" role="status"></p>
         </div>
@@ -1176,6 +1308,76 @@
           <button id="file-encryption-submit" type="submit" class="primary-btn" disabled>
             加密并保存
           </button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog
+      id="memory-editor-dialog"
+      class="memory-editor-dialog"
+      aria-labelledby="memory-editor-title"
+    >
+      <form
+        id="memory-editor-form"
+        class="modal-form memory-editor-form"
+        method="dialog"
+        novalidate
+      >
+        <header class="modal-header">
+          <div class="memory-editor-title-group">
+            <h1 id="memory-editor-title">内存编辑</h1>
+            <span class="pill">仅内存 · 不落盘</span>
+            <span id="memory-editor-dirty" class="pill subtle-pill" hidden>未保存修改</span>
+          </div>
+          <button
+            id="memory-editor-close-x"
+            type="button"
+            class="close-btn"
+            aria-label="关闭内存编辑器"
+          >
+            ×
+          </button>
+        </header>
+        <div class="modal-body memory-editor-body">
+          <div class="memory-editor-meta">
+            <span class="hint"
+              >明文仅驻留当前会话内存，保存并退出后将重新加密回写原文件（Ctrl+S）。</span
+            >
+            <span id="memory-editor-stats" class="hint"></span>
+          </div>
+          <textarea
+            id="memory-editor-textarea"
+            name="content"
+            class="memory-editor-textarea"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            autofocus
+            aria-label="内存编辑文件内容"
+          ></textarea>
+          <p id="memory-editor-message" class="hint file-encryption-message" role="status"></p>
+          <p
+            id="memory-editor-discard-note"
+            class="memory-editor-discard-note"
+            role="status"
+            aria-live="polite"
+            data-visible="false"
+          >
+            内容已修改但尚未保存，点击「放弃修改」将清空内存且不回写文件。
+          </p>
+        </div>
+        <footer class="modal-footer memory-editor-footer">
+          <button
+            id="memory-editor-discard-btn"
+            type="button"
+            class="danger-outline-btn"
+            aria-describedby="memory-editor-discard-note"
+            hidden
+          >
+            放弃修改
+          </button>
+          <button id="memory-editor-cancel-btn" type="button" class="subtle-btn">取消</button>
+          <button id="memory-editor-save-btn" type="submit" class="primary-btn">保存并退出</button>
         </footer>
       </form>
     </dialog>

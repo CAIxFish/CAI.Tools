@@ -7,6 +7,7 @@ import {
   lstat,
   mkdtemp,
   open,
+  rename,
   rmdir,
   stat,
   unlink,
@@ -17,10 +18,23 @@ import path from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { derivePasswordKey } from './crypto'
+import type { UpsertVaultItemInput } from './service'
 import { PasswordVaultError } from './types'
 
 export const ENCRYPTED_FILE_EXTENSION = '.cai-enc'
+export const MAX_MEMORY_EDIT_BYTES = 10 * 1024 * 1024
 export type FileEncryptionMode = 'encrypt' | 'decrypt'
+
+/**
+ * 内存模式解密得到的文本内容与原文件版本元数据。
+ */
+export interface MemoryDecryptedFile {
+  content: string
+  hadBom: boolean
+  byteLength: number
+  initialSize: number
+  initialMtimeMs: number
+}
 
 const MAGIC = Buffer.from('CAIFILE\x01', 'latin1')
 const SALT_SIZE = 16
@@ -70,6 +84,49 @@ export function getFileOutputSuggestion(mode: FileEncryptionMode, source: string
     if (name && name !== '.' && name !== '..') return path.join(path.dirname(source), name)
   }
   return source + '.decrypted'
+}
+
+/**
+ * 按 Unicode 码点截断文本，确保 UTF-16 长度不超过上限且不拆断代理对。
+ * @param text 原始文本。
+ * @param maxLength 允许的最大 UTF-16 长度。
+ * @returns 截断后的文本。
+ */
+function truncateUtf16(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text
+  let result = ''
+  for (const ch of text) {
+    if (result.length + ch.length > maxLength) break
+    result += ch
+  }
+  return result
+}
+
+/**
+ * 为已加密文件构造密码箱条目载荷，仅保留文件名与文件密码。
+ * @param source 用户选择的源文件路径。
+ * @param target 已生成的加密文件输出路径。
+ * @param password 加密时使用的文件密码（保留原样，不做裁剪）。
+ * @returns 可直接传给密码箱服务的条目输入。
+ */
+export function buildEncryptedFileVaultItemInput(
+  source: string,
+  target: string,
+  password: string
+): UpsertVaultItemInput {
+  const sourceName = path.basename(source)
+  const targetName = path.basename(target)
+  const displayName = targetName.trim() || '未命名文件'
+  return {
+    title: truncateUtf16(`文件加密：${displayName}`, 120),
+    username: '',
+    password,
+    url: '',
+    category: 'api-key',
+    tags: ['文件加密'],
+    notes: `源文件：${sourceName}\n加密文件：${targetName}`,
+    favorite: false
+  }
 }
 
 /**
@@ -266,6 +323,228 @@ export async function transformVaultFile(
     key?.fill(0)
     await input?.close().catch(() => {})
     if (temporary) await unlink(temporary).catch(() => {})
+    if (temporaryDirectory) await rmdir(temporaryDirectory).catch(() => {})
+  }
+}
+
+/**
+ * 判断缓冲区是否以 UTF-8 BOM（EF BB BF）开头。
+ * @param buffer 待检查的字节缓冲区。
+ * @returns 包含 UTF-8 BOM 时返回 true。
+ */
+function hasUtf8Bom(buffer: Buffer): boolean {
+  return buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf
+}
+
+/**
+ * 将加密文件直接解密为内存中的 UTF-8 文本，全程不在磁盘写入任何明文或临时文件。
+ * @param source 已由用户选择的加密文件路径。
+ * @param password 校验后的独立文件密码。
+ * @param signal 密码箱锁定、页面关闭或用户取消的信号。
+ * @returns 解密后的文本内容与原文件校验元数据。
+ * @throws 密码错误、文件格式损坏、超限、非 UTF-8 文本或取消时抛错。
+ */
+export async function decryptVaultFileToMemory(
+  source: string,
+  password: string,
+  signal: AbortSignal
+): Promise<MemoryDecryptedFile> {
+  let input: FileHandle | undefined
+  let key: Buffer | undefined
+  let plaintext: Buffer | undefined
+  try {
+    signal.throwIfAborted()
+    input = await open(source, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
+    const initial = await input.stat()
+    if (!initial.isFile()) throw new PasswordVaultError('请选择普通文件。', 'INVALID_FILE')
+
+    const length = initial.size - HEADER_SIZE - TAG_SIZE
+    if (length < 0) throw new PasswordVaultError('加密文件格式无效或已损坏。', 'INVALID_FILE')
+    if (length > MAX_MEMORY_EDIT_BYTES) {
+      throw new PasswordVaultError(
+        '内存模式仅支持 10 MB 以内的文本文件，请改用另存为文件解密。',
+        'FILE_TOO_LARGE'
+      )
+    }
+
+    const header = await readExact(input, HEADER_SIZE, 0)
+    if (
+      !header.subarray(0, MAGIC.length).equals(MAGIC) ||
+      header.readBigUInt64BE(SIZE_OFFSET) !== BigInt(length)
+    ) {
+      throw new PasswordVaultError('加密文件格式无效或已损坏。', 'INVALID_FILE')
+    }
+
+    const salt = header.subarray(MAGIC.length, MAGIC.length + SALT_SIZE)
+    const iv = header.subarray(MAGIC.length + SALT_SIZE, SIZE_OFFSET)
+    const tag = await readExact(input, TAG_SIZE, HEADER_SIZE + length)
+    key = await derivePasswordKey(password, salt, FILE_SCRYPT)
+    signal.throwIfAborted()
+
+    // 仅在内存中读取密文并完成 AES-GCM 解密认证，不创建任何磁盘临时文件。
+    const ciphertext = length > 0 ? await readExact(input, length, HEADER_SIZE) : Buffer.alloc(0)
+    const decipher = createFileDecipher(key, iv, header, tag)
+    plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()])
+
+    const after = await input.stat()
+    if (after.size !== initial.size || after.mtimeMs !== initial.mtimeMs) {
+      throw new PasswordVaultError('源文件在处理时发生变化，请重试。', 'FILE_CHANGED')
+    }
+    signal.throwIfAborted()
+
+    // 含 NUL 字节或非法 UTF-8 序列视作二进制文件，拒绝进入文本编辑器以防保存损毁。
+    if (plaintext.includes(0)) {
+      throw new PasswordVaultError(
+        '该文件不是 UTF-8 文本文件，内存模式暂不支持二进制编辑，请改用另存为文件解密。',
+        'UNSUPPORTED_BINARY_FILE'
+      )
+    }
+    const hadBom = hasUtf8Bom(plaintext)
+    const body = hadBom ? plaintext.subarray(3) : plaintext
+    let content: string
+    try {
+      content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body)
+    } catch (error) {
+      if (error instanceof TypeError) {
+        throw new PasswordVaultError(
+          '该文件不是 UTF-8 文本文件，内存模式暂不支持二进制编辑，请改用另存为文件解密。',
+          'UNSUPPORTED_BINARY_FILE'
+        )
+      }
+      throw error
+    }
+
+    return {
+      content,
+      hadBom,
+      byteLength: plaintext.length,
+      initialSize: initial.size,
+      initialMtimeMs: initial.mtimeMs
+    }
+  } catch (error) {
+    if (signal.aborted) throw new PasswordVaultError('文件操作已取消。', 'FILE_CANCELLED')
+    if (error instanceof PasswordVaultError) throw error
+    if (error instanceof Error && /authenticate data/i.test(error.message)) {
+      throw new PasswordVaultError('文件密码不正确，或加密文件已损坏。', 'FILE_AUTH_FAILED')
+    }
+    throw new PasswordVaultError('无法读取或解密文件，请检查路径和权限。', 'FILE_IO_FAILED')
+  } finally {
+    key?.fill(0)
+    plaintext?.fill(0)
+    await input?.close().catch(() => {})
+  }
+}
+
+/**
+ * 将内存编辑后的文本重新加密并原子回写到原加密文件，磁盘上仅写入密文。
+ * @param target 原加密文件路径。
+ * @param content 编辑后的文本内容。
+ * @param password 当前会话保留的文件密码。
+ * @param expected 打开文件时记录的 BOM 与原文件尺寸/修改时间基线。
+ * @param signal 密码箱锁定、页面关闭或用户取消的信号。
+ * @returns 回写完成后目标文件的新尺寸与修改时间。
+ * @throws 文件被外部改动、超限、写权限不足或操作取消时抛错。
+ */
+export async function encryptMemoryContentToVaultFile(
+  target: string,
+  content: string,
+  password: string,
+  expected: { hadBom: boolean; expectedSize: number; expectedMtimeMs: number },
+  signal: AbortSignal
+): Promise<{ size: number; mtimeMs: number }> {
+  let key: Buffer | undefined
+  let plaintext: Buffer | undefined
+  let temporaryDirectory: string | undefined
+  let temporary: string | undefined
+  let published = false
+  try {
+    signal.throwIfAborted()
+    const bodyBuf = Buffer.from(content, 'utf8')
+    plaintext =
+      expected.hadBom && !content.startsWith('\uFEFF')
+        ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), bodyBuf])
+        : bodyBuf
+    if (plaintext.length > MAX_MEMORY_EDIT_BYTES) {
+      throw new PasswordVaultError('文本内容超过内存模式 10 MB 大小上限。', 'FILE_TOO_LARGE')
+    }
+
+    // 回写前核对原文件仍存在且未被外部改写，防止覆盖他人并发修改。
+    let current
+    try {
+      current = await lstat(target)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        throw new PasswordVaultError('原加密文件已不存在，无法回写。', 'INVALID_FILE')
+      }
+      throw error
+    }
+    if (!current.isFile()) {
+      throw new PasswordVaultError('目标路径不是普通文件，无法回写。', 'INVALID_FILE')
+    }
+    if (current.size !== expected.expectedSize || current.mtimeMs !== expected.expectedMtimeMs) {
+      throw new PasswordVaultError(
+        '原加密文件在编辑期间已被外部修改，为避免覆盖已中止回写。',
+        'FILE_CHANGED'
+      )
+    }
+
+    // 每次回写都重新生成随机 salt 和 IV，再在内存中完成 AES-256-GCM 加密。
+    const header = Buffer.concat([
+      MAGIC,
+      randomBytes(SALT_SIZE),
+      randomBytes(IV_SIZE),
+      Buffer.alloc(8)
+    ])
+    header.writeBigUInt64BE(BigInt(plaintext.length), SIZE_OFFSET)
+    const salt = header.subarray(MAGIC.length, MAGIC.length + SALT_SIZE)
+    const iv = header.subarray(MAGIC.length + SALT_SIZE, SIZE_OFFSET)
+    key = await derivePasswordKey(password, salt, FILE_SCRYPT)
+    signal.throwIfAborted()
+
+    const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_SIZE })
+    cipher.setAAD(header)
+    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()])
+    const authTag = cipher.getAuthTag()
+    const outputBytes = Buffer.concat([header, ciphertext, authTag])
+
+    // 临时文件只写入已认证加密的密文载荷，明文始终不落盘。
+    temporaryDirectory = await mkdtemp(path.join(path.dirname(target), '.cai-file-'))
+    temporary = path.join(temporaryDirectory, 'output.part')
+    await writeFile(temporary, outputBytes, { flag: 'wx', mode: 0o600 })
+
+    const tempStat = await stat(temporary)
+    if (tempStat.size !== HEADER_SIZE + plaintext.length + TAG_SIZE) {
+      throw new PasswordVaultError('加密写入校验失败，请重试。', 'FILE_IO_FAILED')
+    }
+
+    const latest = await lstat(target)
+    if (latest.size !== expected.expectedSize || latest.mtimeMs !== expected.expectedMtimeMs) {
+      throw new PasswordVaultError(
+        '原加密文件在编辑期间已被外部修改，为避免覆盖已中止回写。',
+        'FILE_CHANGED'
+      )
+    }
+    signal.throwIfAborted()
+
+    await rename(temporary, target)
+    published = true
+    const after = await stat(target)
+    return { size: after.size, mtimeMs: after.mtimeMs }
+  } catch (error) {
+    if (signal.aborted) throw new PasswordVaultError('文件操作已取消。', 'FILE_CANCELLED')
+    if (error instanceof PasswordVaultError) throw error
+    const code = (error as NodeJS.ErrnoException)?.code
+    if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') {
+      throw new PasswordVaultError(
+        '无法回写加密文件，请检查文件是否被其他程序占用或只读。',
+        'FILE_IO_FAILED'
+      )
+    }
+    throw new PasswordVaultError('无法回写加密文件，请检查路径和权限。', 'FILE_IO_FAILED')
+  } finally {
+    key?.fill(0)
+    plaintext?.fill(0)
+    if (!published && temporary) await unlink(temporary).catch(() => {})
     if (temporaryDirectory) await rmdir(temporaryDirectory).catch(() => {})
   }
 }

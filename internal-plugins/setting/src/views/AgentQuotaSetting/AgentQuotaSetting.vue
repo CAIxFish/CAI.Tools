@@ -48,7 +48,6 @@ const time = new Intl.DateTimeFormat('zh-CN', {
 const now = ref(Date.now())
 let timer: ReturnType<typeof setInterval> | undefined
 let clockTimer: ReturnType<typeof setInterval> | undefined
-let passiveSyncTimer: ReturnType<typeof setInterval> | undefined
 
 /**
  * 计算并格式化距离额度重置的实时倒计时文案。
@@ -100,7 +99,7 @@ async function request(card: QuotaCard, action: AgentQuotaAction): Promise<void>
 
 onMounted(
   /**
-   * 回读仍在运行的授权，并在页面打开期间驱动倒计时与 Antigravity 被动快照同步。
+   * 回读仍在运行的授权，并在页面打开期间驱动倒计时更新。
    * @returns 无返回值。
    */
   () => {
@@ -113,10 +112,6 @@ onMounted(
     clockTimer = setInterval(() => {
       now.value = Date.now()
     }, 30_000)
-    passiveSyncTimer = setInterval(() => {
-      const antigravity = cards.find((card) => card.id === 'antigravity')
-      if (antigravity && !isBusy(antigravity)) void request(antigravity, 'inspect')
-    }, 10_000)
   }
 )
 
@@ -128,7 +123,6 @@ onUnmounted(
   () => {
     clearInterval(timer)
     clearInterval(clockTimer)
-    clearInterval(passiveSyncTimer)
   }
 )
 </script>
@@ -248,16 +242,13 @@ onUnmounted(
               官网用量
             </button>
             <button
-              v-if="
-                (card.id === 'trae-cn' || card.id === 'qoder' || card.id === 'antigravity') &&
-                card.state.status !== 'idle'
-              "
+              v-if="(card.id === 'trae-cn' || card.id === 'qoder') && card.state.status !== 'idle'"
               type="button"
               class="btn btn-sm"
               :disabled="card.pending"
               @click="request(card, 'disconnect')"
             >
-              {{ card.id === 'antigravity' ? '移除桥接' : '清除授权' }}
+              清除授权
             </button>
           </template>
         </div>

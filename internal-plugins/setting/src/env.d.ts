@@ -463,6 +463,11 @@ declare global {
           success: boolean
           error?: string
         }>
+        updaterSetPreviewChannel: (enabled: boolean) => Promise<{
+          success: boolean
+          enabled?: boolean
+          error?: string
+        }>
 
         // 指令管理
         // 返回设置页使用的原始指令快照，用于构建 alias 目标列表（commands 文本指令 + regexCommands 中可直接触发的 window 指令）
@@ -1147,7 +1152,7 @@ declare global {
           running?: boolean
           error?: string
         }>
-        // 当前已安装插件声明的 MCP 工具列表
+        // 当前内置与已安装插件中声明的 MCP 工具列表
         mcpServerTools: () => Promise<{
           success: boolean
           data?: Array<{
@@ -1188,6 +1193,7 @@ declare global {
             enabled: boolean
             toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
             pluginPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            domainAllowlist: string[]
             createdAt: number
             lastSeenAt?: number
           }>
@@ -1207,6 +1213,7 @@ declare global {
               enabled: boolean
               toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
               pluginPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+              domainAllowlist: string[]
               createdAt: number
               lastSeenAt?: number
             }
@@ -1222,6 +1229,7 @@ declare global {
             enabled?: boolean
             toolPolicies?: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
             pluginPolicies?: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            domainAllowlist?: string[]
           }
         ) => Promise<{
           success: boolean
@@ -1233,6 +1241,7 @@ declare global {
             enabled: boolean
             toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
             pluginPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+            domainAllowlist: string[]
             createdAt: number
             lastSeenAt?: number
           }
@@ -1249,6 +1258,7 @@ declare global {
               enabled: boolean
               toolPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
               pluginPolicies: Record<string, 'allow' | 'ask' | 'ask_once' | 'deny'>
+              domainAllowlist: string[]
               createdAt: number
               lastSeenAt?: number
             }
@@ -1264,21 +1274,30 @@ declare global {
           success: boolean
           data?: {
             redactSecrets: boolean
+            privacyAppBlacklist: string[]
+            allowFavoriteClipboardSearch: boolean
             maxTextResponseBytes: number
             rateLimitPerMinute: number
+            browserDomainAllowlist: string[]
           }
           error?: string
         }>
         mcpDataGuardSave: (patch: {
           redactSecrets?: boolean
+          privacyAppBlacklist?: string[]
+          allowFavoriteClipboardSearch?: boolean
           maxTextResponseBytes?: number
           rateLimitPerMinute?: number
+          browserDomainAllowlist?: string[]
         }) => Promise<{
           success: boolean
           data?: {
             redactSecrets: boolean
+            privacyAppBlacklist: string[]
+            allowFavoriteClipboardSearch: boolean
             maxTextResponseBytes: number
             rateLimitPerMinute: number
+            browserDomainAllowlist: string[]
           }
           error?: string
         }>
@@ -1312,6 +1331,69 @@ declare global {
           success: boolean
           error?: string
         }>
+        mcpOnboardingDetect: () => Promise<{
+          success: boolean
+          data?: Array<{
+            agentId: 'antigravity' | 'codex' | 'trae' | 'qoder'
+            displayName: string
+            installed: boolean
+            configPath: string
+            configFormat: 'json' | 'toml'
+            configured: boolean
+            supportsAutoApply: boolean
+            hasBackup: boolean
+          }>
+          error?: string
+        }>
+        mcpOnboardingPreview: (
+          agentId: 'antigravity' | 'codex' | 'trae' | 'qoder',
+          plainToken?: string
+        ) => Promise<{
+          success: boolean
+          data?: {
+            agentId: 'antigravity' | 'codex' | 'trae' | 'qoder'
+            configPath: string
+            expectedHash: string | null
+            httpSnippet: string
+            stdioSnippet: string
+            mergedConfigPreview: string
+            supportsAutoApply: boolean
+          }
+          error?: string
+        }>
+        mcpOnboardingApply: (
+          agentId: 'antigravity' | 'codex' | 'trae' | 'qoder',
+          plainToken: string,
+          expectedHash: string | null
+        ) => Promise<{
+          success: boolean
+          data?: {
+            agentId: 'antigravity' | 'codex' | 'trae' | 'qoder'
+            configPath: string
+            expectedHash: string | null
+            httpSnippet: string
+            stdioSnippet: string
+            mergedConfigPreview: string
+            supportsAutoApply: boolean
+          }
+          error?: string
+        }>
+        mcpOnboardingRollback: (agentId: 'antigravity' | 'codex' | 'trae' | 'qoder') => Promise<{
+          success: boolean
+          error?: string
+        }>
+        mcpOnboardingProbe: (plainToken: string) => Promise<{
+          success: boolean
+          data?: {
+            ok: boolean
+            latencyMs: number
+            toolCount: number
+            protocolVersion?: string
+            error?: string
+          }
+          error?: string
+        }>
+
         // 调试日志
         logEnable: () => Promise<{ success: boolean }>
         logDisable: () => Promise<{ success: boolean }>

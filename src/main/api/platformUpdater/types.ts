@@ -64,6 +64,7 @@ export interface PlatformUpdaterService {
   cancelUpdate(): Promise<PlatformUpdateActionResult> | PlatformUpdateActionResult
   installDownloadedUpdate(): Promise<PlatformUpdateActionResult> | PlatformUpdateActionResult
   getDownloadStatus(): PlatformDownloadStatus
+  setPreviewChannel?(enabled: boolean): void
   cleanup(): void
 }
 

@@ -7,7 +7,7 @@ import { NativeLogger } from '../../core/native/index.js'
 import clipboardManager from '../../managers/clipboardManager.js'
 import detachedWindowManager from '../../core/detachedWindowManager.js'
 import httpServer from '../../core/httpServer.js'
-import mcpServer from '../../core/mcpServer.js'
+import mcpServer, { mcpOnboarding } from '../../core/mcpServer.js'
 import superPanelManager from '../../core/superPanelManager.js'
 import translationManager from '../../core/translationManager.js'
 import { localNeuralVoiceManager } from '../../core/voice/voiceProviderRegistry'
@@ -36,6 +36,7 @@ import type {
   McpClientCreateInput,
   McpClientUpdatePatch,
   McpDataGuardConfig,
+  McpOnboardingAgentId,
   McpServerConfig
 } from '../../../shared/mcp/mcpTypes'
 import agentUpdates from '../../core/agentUpdates/agentUpdatesMonitor'
@@ -1558,6 +1559,23 @@ export class InternalPluginAPI {
       return { success: true, enabled: appliedEnabled }
     })
 
+    /**
+     * 应用受信任插件请求的预览更新通道开关；私有分发返回实际关闭状态。
+     * @param event 用于验证插件身份的 IPC 事件。
+     * @param enabled 是否接收预览通道更新。
+     * @returns 已应用的预览通道状态。
+     * @throws 调用方不是内置插件时拒绝访问。
+     */
+    ipcMain.handle('internal:updater-set-preview-channel', async (event, enabled: boolean) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:updater-set-preview-channel')
+      }
+      // 私有分发不允许启用预览通道联网更新，返回实际生效状态。
+      const appliedEnabled = Boolean(enabled) && !GITHUB_RELEASES_PRIVATE
+      updater.setPreviewChannel(appliedEnabled)
+      return { success: true, enabled: appliedEnabled }
+    })
+
     // ==================== 其他 API ====================
     ipcMain.handle('internal:reveal-in-finder', async (event, path: string) => {
       if (!requireInternalPlugin(this.pluginManager, event)) {
@@ -2009,6 +2027,100 @@ export class InternalPluginAPI {
       }
       mcpServer.clearAuditLogs()
       return { success: true }
+    })
+
+    // 探测本机支持一键接入的 AI 客户端及配置状态
+    ipcMain.handle('internal:mcp-onboarding-detect', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-onboarding-detect')
+      }
+      try {
+        const data = await mcpOnboarding.detect()
+        return { success: true, data }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '探测本机 Agent 失败'
+        }
+      }
+    })
+
+    // 生成指定客户端的 MCP 接入配置预览与原文件哈希
+    ipcMain.handle(
+      'internal:mcp-onboarding-preview',
+      async (event, agentId: McpOnboardingAgentId, plainToken?: string) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-onboarding-preview')
+        }
+        try {
+          const data = await mcpOnboarding.preview(agentId, plainToken)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '生成接入配置预览失败'
+          }
+        }
+      }
+    )
+
+    // 校验原文件哈希后安全备份并写入目标客户端配置
+    ipcMain.handle(
+      'internal:mcp-onboarding-apply',
+      async (
+        event,
+        agentId: McpOnboardingAgentId,
+        plainToken: string,
+        expectedHash: string | null
+      ) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-onboarding-apply')
+        }
+        try {
+          const data = await mcpOnboarding.apply(agentId, plainToken, expectedHash)
+          return { success: true, data }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '写入配置失败'
+          }
+        }
+      }
+    )
+
+    // 从备份快照回滚目标客户端配置
+    ipcMain.handle(
+      'internal:mcp-onboarding-rollback',
+      async (event, agentId: McpOnboardingAgentId) => {
+        if (!requireInternalPlugin(this.pluginManager, event)) {
+          throw new PermissionDeniedError('internal:mcp-onboarding-rollback')
+        }
+        try {
+          await mcpOnboarding.rollback(agentId)
+          return { success: true }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '回滚配置失败'
+          }
+        }
+      }
+    )
+
+    // 向本机 MCP 服务发起真实连通性探测
+    ipcMain.handle('internal:mcp-onboarding-probe', async (event, plainToken: string) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:mcp-onboarding-probe')
+      }
+      try {
+        const data = await mcpOnboarding.probe(plainToken)
+        return { success: true, data }
+      } catch (error: unknown) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : '连通性探测失败'
+        }
+      }
     })
   }
 }

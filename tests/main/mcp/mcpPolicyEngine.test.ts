@@ -17,6 +17,7 @@ function makeClient(overrides: Partial<McpClientProfile> = {}): McpClientProfile
     enabled: true,
     toolPolicies: {},
     pluginPolicies: {},
+    domainAllowlist: [],
     createdAt: 1000,
     ...overrides
   }

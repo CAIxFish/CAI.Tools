@@ -586,6 +586,35 @@ export class PasswordVaultService {
   }
 
   /**
+   * 仅限主进程内部调用：按条目 ID 读取密码用于文件解密，不向渲染层暴露明文。
+   * @param id 条目唯一标识。
+   * @returns 条目 ID、标题和明文密码。
+   * @throws 当密码箱已锁定、条目不存在或条目未保存密码时抛错。
+   */
+  public getItemPasswordForFileDecryption(id: string): {
+    id: string
+    title: string
+    password: string
+  } {
+    const vaultKey = this.requireUnlockedKey()
+    const cache = this.requireUnlockedCache()
+    const entry = this.requireItem(cache, id)
+    this.touchActivity()
+
+    return this.withDecryptedItemSecrets(vaultKey, entry, (secrets) => {
+      if (!secrets.password) {
+        throw new PasswordVaultError('所选密码项未保存密码。', 'INVALID_FILE_PASSWORD')
+      }
+      this.appendAuditEntry('file_decrypt_key_used', `使用密码项解密文件：${entry.title}`)
+      return {
+        id: entry.id,
+        title: entry.title,
+        password: secrets.password
+      }
+    })
+  }
+
+  /**
    * 为页面自动刷新验证码，保留原有的空闲锁定期限。
    * @param id 条目唯一标识。
    * @returns 当前验证码及其有效期，不含密码和种子。

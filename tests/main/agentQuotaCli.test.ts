@@ -3,7 +3,11 @@ import { win32 } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { codexQuotaAdapter, mapCodexQuota } from '../../src/main/core/agentQuota/codexQuota'
-import { harnessQuotaAdapter } from '../../src/main/core/agentQuota/harnessQuota'
+import {
+  formatHarnessBalance,
+  harnessQuotaAdapter,
+  projectHarnessMetrics
+} from '../../src/main/core/agentQuota/harnessQuota'
 
 const mocks = vi.hoisted(() => ({
   spawn: vi.fn(),
@@ -89,6 +93,36 @@ describe('DeepSeek Harness CLI 发现', () => {
       expect(result).toMatchObject({ status: 'prerequisite' })
     }
   )
+
+  it('将 DeepSeek Harness 钱包余额格式化为两位小数且过滤溢出或非法项', () => {
+    expect(formatHarnessBalance('8.7413203600000000')).toBe('8.74')
+    expect(formatHarnessBalance('0.0000000000000000')).toBe('0.00')
+    expect(formatHarnessBalance('-0.0000000000000000')).toBe('0.00')
+    expect(formatHarnessBalance('-0.001')).toBe('0.00')
+    expect(formatHarnessBalance('12')).toBe('12.00')
+    expect(formatHarnessBalance('12.0000000000000000')).toBe('12.00')
+    expect(formatHarnessBalance('86.4')).toBe('86.40')
+    expect(formatHarnessBalance('1234.5678')).toBe('1234.57')
+    expect(formatHarnessBalance('-5.5')).toBe('-5.50')
+    expect(formatHarnessBalance('1e309')).toBeNull()
+    expect(formatHarnessBalance('abc')).toBeNull()
+
+    expect(
+      projectHarnessMetrics(
+        [
+          { currency: 'CNY', balance: '8.7413203600000000' },
+          { currency: 'USD', balance: '1234.5678' },
+          { currency: 'CNY', balance: '1e309' },
+          { currency: 'cny', balance: '10' },
+          { currency: 'CNY', balance: 'abc' }
+        ],
+        '充值余额'
+      )
+    ).toEqual([
+      { label: '充值余额', unit: 'CNY', remaining: '8.74' },
+      { label: '充值余额', unit: 'USD', remaining: '1234.57' }
+    ])
+  })
 })
 
 describe('Codex 只读额度', () => {

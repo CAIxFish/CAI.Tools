@@ -5,7 +5,9 @@ import {
   GITHUB_LATEST_RELEASE_URL,
   GITHUB_RELEASES_URL,
   GITHUB_REPOSITORY_URL,
-  isInAppUpdateSource
+  isInAppUpdateSource,
+  isPreviewVersion,
+  resolveGitHubUpdateChannel
 } from '../../src/shared/updateSource'
 
 describe('GitHub update source', () => {
@@ -59,5 +61,22 @@ describe('GitHub update source', () => {
     ).toBe(true)
     expect(isInAppUpdateSource({ id: 2, platformName: '夸克网盘', isDirect: false })).toBe(false)
     expect(isInAppUpdateSource({ id: 3, platformName: 'GitHub', isDirect: true })).toBe(false)
+  })
+
+  it('detects preview versions and resolves effective update channels from user preference', () => {
+    expect(isPreviewVersion('3.5.0-preview.1')).toBe(true)
+    expect(isPreviewVersion('3.5.0')).toBe(false)
+    expect(isPreviewVersion('3.2.0-local.4')).toBe(false)
+
+    // 未显式配置时按版本后缀推断通道；显式启用/关闭时严格服从用户偏好。
+    expect(resolveGitHubUpdateChannel('3.4.4')).toBe('latest')
+    expect(resolveGitHubUpdateChannel('3.5.0-preview.1')).toBe('preview')
+    expect(resolveGitHubUpdateChannel('3.2.0-local.4')).toBe('local')
+
+    expect(resolveGitHubUpdateChannel('3.4.4', true)).toBe('preview')
+    expect(resolveGitHubUpdateChannel('3.4.4', false)).toBe('latest')
+    expect(resolveGitHubUpdateChannel('3.5.0-preview.1', true)).toBe('preview')
+    expect(resolveGitHubUpdateChannel('3.5.0-preview.1', false)).toBe('latest')
+    expect(resolveGitHubUpdateChannel('3.2.0-local.4', true)).toBe('preview')
   })
 })

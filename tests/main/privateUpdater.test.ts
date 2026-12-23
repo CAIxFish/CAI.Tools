@@ -139,7 +139,7 @@ describe('private release updater policy' /**
       vi.stubEnv('ZTOOLS_E2E', '0')
       mocks.handlers.clear()
       mocks.listeners.clear()
-      mocks.dbGet.mockReturnValue({ autoCheckUpdate: true })
+      mocks.dbGet.mockReturnValue({ autoCheckUpdate: true, previewUpdateChannel: true })
       mocks.createPlatformUpdater.mockReturnValue({
         initialize: mocks.initialize,
         checkForUpdates: mocks.checkForUpdates,
@@ -169,8 +169,10 @@ describe('private release updater policy' /**
    */, async () => {
     expect(GITHUB_RELEASES_PRIVATE).toBe(true)
     updater.setAutoCheck(true)
+    updater.setPreviewChannel(true)
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000)
-    expect(mocks.send).toHaveBeenLastCalledWith('auto-check-update-changed', false)
+    expect(mocks.send).toHaveBeenCalledWith('auto-check-update-changed', false)
+    expect(mocks.send).toHaveBeenLastCalledWith('preview-update-channel-changed', false)
     expect(vi.getTimerCount()).toBe(0)
     expect(mocks.createPlatformUpdater).not.toHaveBeenCalled()
     expect(mocks.initialize).not.toHaveBeenCalled()

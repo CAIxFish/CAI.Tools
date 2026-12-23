@@ -204,6 +204,33 @@ class ClipboardMonitor {
     }
     return false
   }
+
+  /**
+   * 在单次 Win32 剪贴板事务中同时写入排除标记和敏感文本。
+   * @param {string} formatName Windows 自定义剪贴板排除格式名。
+   * @param {Buffer} marker 16 字节单次写入随机标记。
+   * @param {string} text 待写入的敏感明文文本。
+   * @returns {boolean} 写入成功返回 true，失败或非 Windows 平台返回 false。
+   */
+  static writeSensitiveClipboardText(formatName, marker, text) {
+    if (platform !== 'win32' || typeof addon.writeSensitiveClipboardText !== 'function') {
+      return false
+    }
+    return addon.writeSensitiveClipboardText(formatName, marker, text)
+  }
+
+  /**
+   * 复核剪贴板中的单次写入标记并清空剪贴板。
+   * @param {string} formatName Windows 自定义剪贴板排除格式名。
+   * @param {Buffer} marker 16 字节单次写入随机标记。
+   * @returns {boolean} 标记匹配并已清空返回 true，否则返回 false。
+   */
+  static clearSensitiveClipboardByMarker(formatName, marker) {
+    if (platform !== 'win32' || typeof addon.clearSensitiveClipboardByMarker !== 'function') {
+      return false
+    }
+    return addon.clearSensitiveClipboardByMarker(formatName, marker)
+  }
 }
 
 class WindowMonitor {

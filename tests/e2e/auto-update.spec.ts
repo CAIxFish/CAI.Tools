@@ -132,7 +132,7 @@ test('公开发布入口、自动检查偏好及本地数据重启保留', /**
         (win) => win.url().includes('updater.html')
       )
     ).toBe(false)
-    // 用户可以关闭默认的自动检查，重启后继续使用自己的偏好。
+    // 用户可以关闭默认的自动检查，并开启预览通道更新；重启后继续保留两项偏好。
     await inSettings(app, `document.querySelector(${JSON.stringify(autoCheck)}).click(); true`)
     await expect
       .poll(() =>
@@ -142,6 +142,27 @@ test('公开发布入口、自动检查偏好及本地数据重启保留', /**
         )
       )
       .toBe(false)
+
+    const previewChannel = '#about-preview-channel'
+    await expect
+      .poll(() =>
+        inSettings(app, `document.querySelector(${JSON.stringify(previewChannel)})?.checked`)
+      )
+      .toBe(false)
+    await inSettings(app, `document.querySelector(${JSON.stringify(previewChannel)}).click(); true`)
+    await expect
+      .poll(() =>
+        inSettings(
+          app,
+          "window.ztools.internal.dbGet('settings-general').then(data => data?.previewUpdateChannel)"
+        )
+      )
+      .toBe(true)
+    await expect
+      .poll(() =>
+        inSettings(app, 'document.querySelector(\'.about-update [role="status"]\')?.textContent')
+      )
+      .toContain('已切换到预览通道')
     const pluginsBefore = await inSettings(app, 'window.ztools.internal.getAllPlugins()')
     await inSettings(
       app,
@@ -160,6 +181,18 @@ test('公开发布入口、自动检查偏好及本地数据重启保留', /**
         `window.ztools.internal.dbGet('settings-general').then(data => data?.autoCheckUpdate)`
       )
     ).toBe(false)
+    expect(
+      await inSettings(
+        application,
+        `window.ztools.internal.dbGet('settings-general').then(data => data?.previewUpdateChannel)`
+      )
+    ).toBe(true)
+    await inSettings(application, `location.hash = '#/about'; true`)
+    await expect
+      .poll(() =>
+        inSettings(application, `document.querySelector('#about-preview-channel')?.checked`)
+      )
+      .toBe(true)
     expect(
       await inSettings(application, `window.ztools.db.get('update-retention-sentinel')`)
     ).toMatchObject({ data: { value: 'preserved' } })

@@ -15,6 +15,12 @@ const RESPONSE_LIMIT = 32 * 1024
 const CONFIG_LIMIT = 512 * 1024
 const CURRENCY = /^[A-Z]{3}$/
 const MONEY = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i
+// 保持无千分位分组，避免破坏调度摘要等调用方对剩余额度的数值解析。
+const BALANCE_FORMAT = new Intl.NumberFormat('en-US', {
+  useGrouping: false,
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+})
 const launch = promisify(execFile)
 
 interface HarnessInstallation {
@@ -246,24 +252,33 @@ async function installBundle(
 }
 
 /**
- * 将钱包响应转换为保留各币种与原始精度的独立额度。
+ * 将钱包余额原始字符串校验并格式化为保留两位小数的十进制金额。
+ * @param raw 厂商返回的原始余额字符串。
+ * @returns 格式化后的两位小数字符串，格式非法或数值溢出时返回 null。
+ */
+export function formatHarnessBalance(raw: string): string | null {
+  if (raw.length > 80 || !MONEY.test(raw)) return null
+  const amount = Number(raw)
+  // 过滤 1e309 等超出有限浮点数范围的溢出输入。
+  if (!Number.isFinite(amount)) return null
+  const formatted = BALANCE_FORMAT.format(amount)
+  return formatted === '-0.00' ? '0.00' : formatted
+}
+
+/**
+ * 将钱包响应转换为按币种与两位小数金额展示的独立额度。
  * @param wallets 厂商钱包数组。
  * @param label 每项额度的用户可见名称。
- * @returns 合法的钱包额度。
+ * @returns 合法的钱包额度列表。
  */
-function projectMetrics(wallets: unknown, label: string): AgentQuotaMetric[] {
+export function projectHarnessMetrics(wallets: unknown, label: string): AgentQuotaMetric[] {
   if (!Array.isArray(wallets)) return []
-  return wallets
-    .slice(0, 32)
-    .flatMap((wallet) =>
-      typeof wallet?.currency === 'string' &&
-      CURRENCY.test(wallet.currency) &&
-      typeof wallet.balance === 'string' &&
-      wallet.balance.length <= 80 &&
-      MONEY.test(wallet.balance)
-        ? [{ label, unit: wallet.currency, remaining: wallet.balance }]
-        : []
-    )
+  return wallets.slice(0, 32).flatMap((wallet) => {
+    if (typeof wallet?.currency !== 'string' || !CURRENCY.test(wallet.currency)) return []
+    if (typeof wallet.balance !== 'string') return []
+    const remaining = formatHarnessBalance(wallet.balance)
+    return remaining !== null ? [{ label, unit: wallet.currency, remaining }] : []
+  })
 }
 
 /**
@@ -306,8 +321,8 @@ function projectResponse(
     return { status: 'unavailable', reading: null, message: 'DeepSeek 暂时无法返回余额，请重试。' }
   }
   const metrics = [
-    ...projectMetrics(response.wallets, '充值余额'),
-    ...projectMetrics(response.bonusWallets, '赠金余额')
+    ...projectHarnessMetrics(response.wallets, '充值余额'),
+    ...projectHarnessMetrics(response.bonusWallets, '赠金余额')
   ]
   if (metrics.length === 0) {
     return { status: 'unavailable', reading: null, message: 'DeepSeek 没有返回可读的钱包余额。' }
