@@ -211,8 +211,9 @@ export class PluginFeatureAPI {
   }
 
   /**
-   * 通知渲染进程插件列表已变化（带防抖处理）
-   * 如果3秒内没有新的通知请求，才会真正发送通知
+   * 通知渲染进程插件列表已变化（带防抖处理）。
+   * 如果 3 秒内没有新的通知请求，才会真正发送通知。
+   * @returns 无返回值。
    */
   private notifyPluginsChanged(): void {
     // 如果已有定时器在运行，清除它
@@ -221,12 +222,13 @@ export class PluginFeatureAPI {
       this.notifyTimer = null
     }
 
-    // 设置新的定时器，3秒后执行实际通知
+    // 设置新的定时器，3 秒后执行实际通知
     this.notifyTimer = setTimeout(() => {
       this.commandsCacheInvalidator?.()
 
+      // 延迟发送前确认主窗口及渲染进程仍存活，避免销毁后抛错。
       const mainWindow = windowManager.getMainWindow()
-      if (mainWindow) {
+      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
         mainWindow.webContents.send('plugins-changed')
       }
 

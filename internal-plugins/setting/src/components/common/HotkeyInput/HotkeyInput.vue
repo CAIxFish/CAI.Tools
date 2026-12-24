@@ -105,6 +105,8 @@ const recordedKeys = ref<string[]>([])
 const lastModifierOnlyTap = ref<{ modifier: string; time: number } | null>(null)
 const doubleTapTimer = ref<ReturnType<typeof setTimeout> | null>(null)
 const mainKeyPressed = ref(false)
+// 递增会话号用于在异步启动录制返回时识别是否已被取消或重新开始。
+let recordingSessionId = 0
 
 function getModifierName(code: string): string {
   switch (code) {
@@ -138,15 +140,32 @@ const displayHotkey = computed(() => {
   return props.modelValue || props.placeholder
 })
 
+/**
+ * 开始快捷键录制，并同步通知主进程暂停内置快捷键拦截和监听特殊组合键。
+ * @returns 启动流程完成后结束的 Promise。
+ */
 async function startRecording(): Promise<void> {
+  recordingSessionId += 1
+  const sessionId = recordingSessionId
   isRecording.value = true
   recordedKeys.value = []
   mainKeyPressed.value = false
   lastModifierOnlyTap.value = null
   clearDoubleTapTimer()
 
+  // 先挂载前端监听，确保异步通知主进程期间的快速按键或 Esc 不会被丢弃。
+  document.addEventListener('keydown', handleKeyDown)
+  document.addEventListener('keyup', handleKeyUp)
+
   try {
     const result = await window.ztools.internal.startHotkeyRecording()
+    if (!isRecording.value || sessionId !== recordingSessionId) {
+      // 启动完成前已取消或卸载时补发停止通知，避免残留全局临时快捷键。
+      void window.ztools.internal.stopHotkeyRecording?.().catch((error) => {
+        console.error('停止后端快捷键监听异常:', error)
+      })
+      return
+    }
     if (result.success) {
       console.log('已启动后端快捷键监听')
     } else {
@@ -155,18 +174,30 @@ async function startRecording(): Promise<void> {
   } catch (error) {
     console.error('启动后端快捷键监听异常，使用前端监听:', error)
   }
-
-  document.addEventListener('keydown', handleKeyDown)
-  document.addEventListener('keyup', handleKeyUp)
 }
 
+/**
+ * 停止快捷键录制；仅当当前实例确实处于录制中时才通知主进程清理临时状态。
+ * @returns 无返回值。
+ */
 function stopRecording(): void {
+  const wasRecording = isRecording.value
+  if (wasRecording) {
+    recordingSessionId += 1
+  }
   isRecording.value = false
   mainKeyPressed.value = false
   lastModifierOnlyTap.value = null
   clearDoubleTapTimer()
   document.removeEventListener('keydown', handleKeyDown)
   document.removeEventListener('keyup', handleKeyUp)
+
+  // 避免未处于录制态的组件在卸载时误清理其他输入框的录制会话。
+  if (wasRecording) {
+    void window.ztools.internal.stopHotkeyRecording?.().catch((error) => {
+      console.error('停止后端快捷键监听异常:', error)
+    })
+  }
 }
 
 /**

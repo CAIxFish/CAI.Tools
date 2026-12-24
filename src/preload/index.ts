@@ -389,8 +389,9 @@ const api = {
     shortcut: string,
     config: { autoCopy: boolean; preScreenshotOptimization: boolean }
   ) => ipcRenderer.invoke('update-global-shortcut-config', shortcut, config),
-  // 快捷键录制（临时注册，触发后自动注销）
+  // 快捷键录制（临时注册，触发或停止后自动注销）
   startHotkeyRecording: () => ipcRenderer.invoke('start-hotkey-recording'),
+  stopHotkeyRecording: () => ipcRenderer.invoke('stop-hotkey-recording'),
   onHotkeyRecorded: (callback: (shortcut: string) => void) => {
     ipcRenderer.on('hotkey-recorded', (_event, shortcut) => callback(shortcut))
   },
@@ -762,6 +763,9 @@ declare global {
         shortcut: string,
         config: { autoCopy: boolean; preScreenshotOptimization: boolean }
       ) => Promise<{ success: boolean; error?: string }>
+      startHotkeyRecording: () => Promise<{ success: boolean; error?: string }>
+      stopHotkeyRecording: () => Promise<{ success: boolean; error?: string }>
+      onHotkeyRecorded: (callback: (shortcut: string) => void) => void
       // 窗口相关
       windowPaste: () => Promise<{ success: boolean; error?: string }>
       // 子输入框相关

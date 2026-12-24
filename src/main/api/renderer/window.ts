@@ -12,6 +12,26 @@ export class WindowAPI {
   private mainWindow: Electron.BrowserWindow | null = null
   private lockedSize: { width: number; height: number } | null = null
   private currentAssemblyTarget: string | null = null
+  private moveTimeout: NodeJS.Timeout | null = null
+
+  /**
+   * 判断主窗口引用是否仍然有效且未被销毁。
+   * @returns 主窗口存在且未销毁时返回 true，否则返回 false。
+   */
+  private isMainWindowAlive(): boolean {
+    return Boolean(this.mainWindow && !this.mainWindow.isDestroyed())
+  }
+
+  /**
+   * 清理窗口移动防抖定时器，避免窗口销毁后回调继续执行。
+   * @returns 无返回值。
+   */
+  private clearMoveTimeout(): void {
+    if (this.moveTimeout) {
+      clearTimeout(this.moveTimeout)
+      this.moveTimeout = null
+    }
+  }
 
   public init(mainWindow: Electron.BrowserWindow): void {
     this.mainWindow = mainWindow
@@ -30,7 +50,7 @@ export class WindowAPI {
     )
     // 拖动控制：锁定/解锁窗口尺寸
     ipcMain.on('set-window-size-lock', (_event, lock: boolean) => {
-      if (!this.mainWindow) return
+      if (!this.mainWindow || this.mainWindow.isDestroyed()) return
 
       if (lock) {
         // 锁定：记录当前尺寸（宽度使用固定常量，避免多显示器 DPI 缩放导致尺寸漂移）
@@ -67,19 +87,32 @@ export class WindowAPI {
     ipcMain.on('open-settings', () => this.openSettings())
   }
 
+  /**
+   * 绑定主窗口移动防抖与关闭清理事件，防止销毁后访问窗口位置抛错。
+   * @returns 无返回值。
+   */
   private setupWindowEvents(): void {
-    let moveTimeout: NodeJS.Timeout | null = null
+    // 窗口已失效时跳过绑定，避免对销毁对象注册事件。
+    if (!this.isMainWindowAlive()) return
+
     this.mainWindow?.on('move', () => {
-      if (moveTimeout) clearTimeout(moveTimeout)
-      moveTimeout = setTimeout(() => {
-        if (this.mainWindow) {
-          const [x, y] = this.mainWindow.getPosition()
-          const displayId = windowManager.getCurrentDisplayId()
-          if (displayId !== null) {
-            windowManager.saveWindowPosition(displayId, x, y)
-          }
+      this.clearMoveTimeout()
+      // 延迟记录窗口位置，触发时先确认窗口仍未销毁。
+      this.moveTimeout = setTimeout(() => {
+        this.moveTimeout = null
+        if (!this.mainWindow || this.mainWindow.isDestroyed()) return
+        const [x, y] = this.mainWindow.getPosition()
+        const displayId = windowManager.getCurrentDisplayId()
+        if (displayId !== null) {
+          windowManager.saveWindowPosition(displayId, x, y)
         }
       }, 500)
+    })
+
+    // 窗口关闭后立即取消待执行定时器并释放引用。
+    this.mainWindow?.on('closed', () => {
+      this.clearMoveTimeout()
+      this.mainWindow = null
     })
   }
 
@@ -93,7 +126,7 @@ export class WindowAPI {
    * @returns 无返回值。
    */
   public resizeWindow(height: number): void {
-    if (this.mainWindow) {
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       // 使用固定宽度常量，避免多显示器 DPI 缩放导致 getSize() 返回被缩放的值
       const width = WINDOW_WIDTH
       // 限制高度范围：最小为当前顶部栏高度，最大不超过当前屏幕可用高度。
@@ -115,16 +148,28 @@ export class WindowAPI {
     }
   }
 
+  /**
+   * 获取主窗口当前坐标。
+   * @returns 窗口左上角坐标；窗口不存在或已销毁时返回原点坐标。
+   */
   public getWindowPosition(): { x: number; y: number } {
-    if (this.mainWindow) {
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       const [x, y] = this.mainWindow.getPosition()
       return { x, y }
     }
     return { x: 0, y: 0 }
   }
 
+  /**
+   * 更新主窗口坐标，拖动锁定时同时保持锁定尺寸。
+   * @param x 目标左上角横坐标。
+   * @param y 目标左上角纵坐标。
+   * @returns 无返回值。
+   */
   public setWindowPosition(x: number, y: number): void {
-    if (this.mainWindow && this.lockedSize) {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return
+
+    if (this.lockedSize) {
       // 拖动时强制保持锁定的尺寸
       this.mainWindow.setBounds({
         x: Math.round(x),
@@ -132,13 +177,18 @@ export class WindowAPI {
         width: this.lockedSize.width,
         height: this.lockedSize.height
       })
-    } else if (this.mainWindow) {
+    } else {
       this.mainWindow.setPosition(x, y)
     }
   }
 
+  /**
+   * 设置主窗口不透明度并限制在安全范围内。
+   * @param opacity 目标不透明度，范围为 0.3 到 1。
+   * @returns 无返回值。
+   */
   public setWindowOpacity(opacity: number): void {
-    if (this.mainWindow) {
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       const clampedOpacity = Math.max(0.3, Math.min(1, opacity))
       this.mainWindow.setOpacity(clampedOpacity)
       console.log('[WindowAPI] 设置窗口不透明度:', clampedOpacity)

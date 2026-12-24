@@ -328,7 +328,10 @@ export class PluginAssemblyCoordinator {
   }
 
   /**
-   * 等待视图进入 dom-ready（含已就绪命中与超时兜底）
+   * 等待视图进入 dom-ready（含已就绪命中、销毁提前结束与超时兜底）。
+   * @param view 待等待就绪的插件视图。
+   * @param timeoutMs 最大等待毫秒数，默认 5000ms。
+   * @returns 等待结束后完成的 Promise。
    */
   public async waitForDomReady(view: WebContentsView, timeoutMs: number = 5000): Promise<void> {
     const webContents = view.webContents
@@ -336,47 +339,68 @@ export class PluginAssemblyCoordinator {
       console.warn('[插件][DomReady] 跳过等待：webContents 已销毁')
       return
     }
-    if (this.domReadyViews.has(webContents.id)) {
+    // 提前缓存 ID，避免销毁后在定时器或收尾日志中读取已销毁对象属性。
+    const webContentsId = webContents.id
+    if (this.domReadyViews.has(webContentsId)) {
       console.log('[插件][DomReady] 命中已就绪缓存', {
-        webContentsId: webContents.id
+        webContentsId
       })
       return
     }
 
     console.log('[插件][DomReady] 开始等待', {
-      webContentsId: webContents.id,
+      webContentsId,
       timeoutMs
     })
 
     await new Promise<void>((resolve) => {
       let done = false
       const startedAt = Date.now()
+      let timeout: ReturnType<typeof setTimeout> | null = null
+
       const finish = (): void => {
         if (done) return
         done = true
-        clearTimeout(timeout)
+        if (timeout) {
+          clearTimeout(timeout)
+          timeout = null
+        }
+        // 仅在对象仍存活时移除监听，避免销毁期间重复操作。
+        if (!webContents.isDestroyed()) {
+          webContents.removeListener('dom-ready', onDomReady)
+          webContents.removeListener('destroyed', onDestroyed)
+        }
         console.log('[插件][DomReady] 等待结束', {
-          webContentsId: webContents.id,
+          webContentsId,
           durationMs: Date.now() - startedAt
         })
         resolve()
       }
 
-      const timeout = setTimeout(() => {
-        // 兜底：防止某些复用场景下 dom-ready 监听不到造成永久等待
+      const onDomReady = (): void => {
+        // 首次就绪后做缓存，后续可直接命中快速返回。
+        this.markDomReady(webContentsId)
+        console.log('[插件][DomReady] 收到 dom-ready 事件', { webContentsId })
+        finish()
+      }
+
+      const onDestroyed = (): void => {
+        // 视图提前销毁时立即收尾，防止挂起至超时。
+        console.warn('[插件][DomReady] webContents 在等待期间销毁', { webContentsId })
+        finish()
+      }
+
+      timeout = setTimeout(() => {
+        // 兜底：防止某些复用场景下 dom-ready 监听不到造成永久等待。
         console.warn('[插件][DomReady] 触发超时兜底', {
-          webContentsId: webContents.id,
+          webContentsId,
           timeoutMs
         })
         finish()
       }, timeoutMs)
 
-      webContents.once('dom-ready', () => {
-        // 首次就绪后做缓存，后续可直接命中快速返回
-        this.markDomReady(webContents.id)
-        console.log('[插件][DomReady] 收到 dom-ready 事件', { webContentsId: webContents.id })
-        finish()
-      })
+      webContents.once('dom-ready', onDomReady)
+      webContents.once('destroyed', onDestroyed)
     })
   }
 }

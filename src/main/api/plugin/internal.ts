@@ -1116,7 +1116,14 @@ export class InternalPluginAPI {
       if (!requireInternalPlugin(this.pluginManager, event)) {
         throw new PermissionDeniedError('internal:start-hotkey-recording')
       }
-      return await settingsAPI.startHotkeyRecording()
+      return settingsAPI.startHotkeyRecording(event.sender)
+    })
+
+    ipcMain.handle('internal:stop-hotkey-recording', async (event) => {
+      if (!requireInternalPlugin(this.pluginManager, event)) {
+        throw new PermissionDeniedError('internal:stop-hotkey-recording')
+      }
+      return settingsAPI.stopHotkeyRecording()
     })
 
     ipcMain.handle('internal:get-current-shortcut', async (event) => {

@@ -398,6 +398,17 @@ export class PluginManager {
   private pluginDefaultHeight: number = WINDOW_DEFAULT_HEIGHT - STANDARD_MAIN_WINDOW_HEADER_HEIGHT
   // 跟踪每个插件上次进入的状态（用于单例重入判断）
   private pluginLastEnterState: Map<string, PluginLastEnterState> = new Map()
+  // 快捷键录制期间暂停插件视图的内置快捷键拦截，避免误触发分离或终止插件。
+  private hotkeyRecordingActive = false
+
+  /**
+   * 切换快捷键录制状态，用于暂停插件视图中的内置快捷键拦截。
+   * @param active 是否正在录制快捷键。
+   * @returns 无返回值。
+   */
+  public setHotkeyRecordingActive(active: boolean): void {
+    this.hotkeyRecordingActive = active
+  }
 
   /**
    * 获取插件默认高度
@@ -862,6 +873,11 @@ export class PluginManager {
 
     // Cmd+D / Ctrl+D 和 Cmd+Q / Ctrl+Q 快捷键
     view.webContents.on('before-input-event', (event, input) => {
+      // 快捷键录制期间放行全部按键，避免录制 Cmd/Ctrl+D 或 Q 时误分离/终止设置插件。
+      if (this.hotkeyRecordingActive) {
+        return
+      }
+
       if (
         input.type === 'keyDown' &&
         (input.key === 'd' || input.key === 'D') &&
@@ -924,9 +940,14 @@ export class PluginManager {
     registerExternalLinkInterceptor(view.webContents)
   }
 
-  // 发送消息到插件
+  /**
+   * 向当前主窗口挂载的插件视图发送事件消息。
+   * @param eventName 目标 IPC 事件名称。
+   * @param data 要传递的事件载荷。
+   * @returns 无返回值。
+   */
   public sendPluginMessage(eventName: string, data: any): void {
-    if (this.pluginView && this.pluginView.webContents) {
+    if (this.pluginView && !this.pluginView.webContents.isDestroyed()) {
       this.pluginView.webContents.send(eventName, data)
     }
   }
@@ -1169,8 +1190,12 @@ export class PluginManager {
     this.forceRepaintView(this.pluginView)
   }
 
+  /**
+   * 将焦点切换到当前主窗口挂载的插件视图。
+   * @returns 无返回值。
+   */
   public focusPluginView(): void {
-    if (this.pluginView && this.pluginView.webContents) {
+    if (this.pluginView && !this.pluginView.webContents.isDestroyed()) {
       console.log('[Plugin] 插件视图获取焦点')
       this.pluginView.webContents.focus()
     }
@@ -2342,13 +2367,23 @@ export class PluginManager {
   }
 
   /**
-   * 根据插件名称获取插件的 WebContents
-   * @param name 插件名称
-   * @returns WebContents 实例，如果未找到则返回 null
+   * 根据插件名称获取运行中且未销毁的插件 WebContents（含主窗口与分离窗口）。
+   * @param name 插件名称。
+   * @returns 存活的 WebContents 实例；未找到或已销毁时返回 null。
    */
   public getPluginWebContentsByName(name: string): WebContents | null {
-    const plugin = this.pluginViews.find((v) => v.name === name)
-    return plugin ? plugin.view.webContents : null
+    const plugin = this.pluginViews.find(
+      (v) => v.name === name && !v.view.webContents.isDestroyed()
+    )
+    if (plugin) return plugin.view.webContents
+
+    // 主窗口未命中时继续查找分离窗口实例，确保分离后的设置页也能接收录制事件。
+    const detachedWindow = detachedWindowManager
+      .getAllWindows()
+      .find(
+        (windowInfo) => windowInfo.pluginName === name && !windowInfo.view.webContents.isDestroyed()
+      )
+    return detachedWindow?.view.webContents ?? null
   }
 
   /**

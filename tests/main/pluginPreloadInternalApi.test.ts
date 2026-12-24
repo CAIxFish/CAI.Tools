@@ -79,6 +79,18 @@ describe('plugin preload internal api bridge', () => {
     )
   })
 
+  it('exposes stopHotkeyRecording for internal plugin runtimes', async () => {
+    require(preloadPath)
+
+    const internalApi = (globalThis as any).window.ztools?.internal
+
+    expect(internalApi?.stopHotkeyRecording).toBeTypeOf('function')
+
+    await internalApi.stopHotkeyRecording()
+
+    expect(ipcInvoke).toHaveBeenCalledWith('internal:stop-hotkey-recording')
+  })
+
   it('exposes accountDelete through the account IPC channel', async () => {
     require(preloadPath)
 

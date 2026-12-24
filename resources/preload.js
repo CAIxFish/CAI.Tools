@@ -1227,6 +1227,8 @@ window.ztools = {
       await electron.ipcRenderer.invoke('internal:update-global-shortcut-config', shortcut, config),
     startHotkeyRecording: async () =>
       await electron.ipcRenderer.invoke('internal:start-hotkey-recording'),
+    stopHotkeyRecording: async () =>
+      await electron.ipcRenderer.invoke('internal:stop-hotkey-recording'),
     updateShortcut: async (shortcut) =>
       await electron.ipcRenderer.invoke('internal:update-shortcut', shortcut),
     getCurrentShortcut: async () =>

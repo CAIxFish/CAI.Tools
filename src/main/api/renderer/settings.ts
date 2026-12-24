@@ -56,9 +56,11 @@ export class SettingsAPI {
   }
 
   /**
-   * 停止设置模块持有的 native 快捷键监听资源。
+   * 停止设置模块持有的 native 快捷键监听及临时录制资源。
+   * @returns 无返回值。
    */
   public cleanup(): void {
+    this.cleanupRecordingShortcuts()
     if (process.platform === 'win32') {
       OptimizedShortcutManager.stopListener()
     }
@@ -67,6 +69,8 @@ export class SettingsAPI {
 
   // 临时快捷键录制相关
   private recordingShortcuts: string[] = []
+  private recordingTargetWebContents: Electron.WebContents | null = null
+  private recordingTargetDestroyedListener: (() => void) | null = null
   // 全局快捷键配置映射（存储每个快捷键的 autoCopy 等配置）
   private globalShortcutConfigs: Map<
     string,
@@ -260,7 +264,8 @@ export class SettingsAPI {
     )
 
     // 临时快捷键录制
-    ipcMain.handle('start-hotkey-recording', () => this.startHotkeyRecording())
+    ipcMain.handle('start-hotkey-recording', (event) => this.startHotkeyRecording(event.sender))
+    ipcMain.handle('stop-hotkey-recording', () => this.stopHotkeyRecording())
   }
 
   /**
@@ -811,32 +816,54 @@ export class SettingsAPI {
     this.onGlobalShortcutTriggered = handler
   }
 
-  // 开始快捷键录制（注册临时快捷键监听）
-  public startHotkeyRecording(): { success: boolean; error?: string } {
+  /**
+   * 开始快捷键录制，临时监听系统易拦截组合键并暂停插件内置快捷键拦截。
+   * @param targetWebContents 发起录制的渲染进程页面，用于回传事件与监听销毁清理。
+   * @returns 是否成功进入录制状态及可选错误信息。
+   */
+  public startHotkeyRecording(targetWebContents?: Electron.WebContents): {
+    success: boolean
+    error?: string
+  } {
     try {
-      // 如果已经在录制，先注销之前的临时快捷键
-      if (this.recordingShortcuts.length > 0) {
-        this.cleanupRecordingShortcuts()
+      // 每次开始录制前先清空旧会话，避免残留临时快捷键或销毁监听器。
+      this.cleanupRecordingShortcuts()
+      this.pluginManager?.setHotkeyRecordingActive(true)
+
+      if (targetWebContents && !targetWebContents.isDestroyed()) {
+        this.recordingTargetWebContents = targetWebContents
+        this.recordingTargetDestroyedListener = () => {
+          this.cleanupRecordingShortcuts()
+        }
+        // 录制页面意外关闭或销毁时立即释放临时快捷键与拦截暂停状态。
+        targetWebContents.once('destroyed', this.recordingTargetDestroyedListener)
       }
 
-      // 定义需要临时注册的快捷键（常见的快捷键组合）
-      const commonShortcuts = ['Alt+Space', 'Option+Space']
+      // 仅注册当前平台的常见系统级组合键，避免 Alt+Space 与 Option+Space 重复别名冲突。
+      const commonShortcuts = process.platform === 'darwin' ? ['Option+Space'] : ['Alt+Space']
 
-      // 注册所有快捷键
+      // 注册所有尚未占用的临时快捷键。
       for (const shortcut of commonShortcuts) {
         try {
+          if (globalShortcut.isRegistered(shortcut)) {
+            console.log(`临时快捷键已被占用，跳过覆盖注册: ${shortcut}`)
+            continue
+          }
+
           const success = globalShortcut.register(shortcut, () => {
             // 快捷键被触发，发送到设置插件
             console.log(`临时快捷键触发: ${shortcut}`)
 
-            // 获取设置插件的 webContents 并发送事件
-            if (this.pluginManager) {
-              const settingWebContents = this.pluginManager.getPluginWebContentsByName('setting')
-              if (settingWebContents) {
-                settingWebContents.send('hotkey-recorded', shortcut)
-              } else {
-                console.warn('[Settings] 设置插件未找到，无法发送快捷键录制事件')
-              }
+            const preferredWebContents =
+              this.recordingTargetWebContents && !this.recordingTargetWebContents.isDestroyed()
+                ? this.recordingTargetWebContents
+                : null
+            const settingWebContents =
+              preferredWebContents ?? this.pluginManager?.getPluginWebContentsByName('setting')
+            if (settingWebContents && !settingWebContents.isDestroyed()) {
+              settingWebContents.send('hotkey-recorded', shortcut)
+            } else {
+              console.warn('[Settings] 设置插件未找到或已销毁，无法发送快捷键录制事件')
             }
 
             // 立即注销所有临时快捷键（只能触发一次）
@@ -857,13 +884,40 @@ export class SettingsAPI {
       console.log(`开始快捷键录制，已注册 ${this.recordingShortcuts.length} 个临时快捷键`)
       return { success: true }
     } catch (error: unknown) {
+      this.cleanupRecordingShortcuts()
       console.error('[Settings] 开始快捷键录制失败:', error)
       return { success: false, error: error instanceof Error ? error.message : '未知错误' }
     }
   }
 
-  // 清理临时快捷键（内部方法）
+  /**
+   * 停止当前快捷键录制会话，释放临时快捷键并恢复插件内置快捷键拦截。
+   * @returns 停止操作是否成功及可选错误信息。
+   */
+  public stopHotkeyRecording(): { success: boolean; error?: string } {
+    this.cleanupRecordingShortcuts()
+    return { success: true }
+  }
+
+  /**
+   * 清理临时快捷键、销毁监听器与录制状态标记。
+   * @returns 无返回值。
+   */
   private cleanupRecordingShortcuts(): void {
+    if (
+      this.recordingTargetWebContents &&
+      !this.recordingTargetWebContents.isDestroyed() &&
+      this.recordingTargetDestroyedListener
+    ) {
+      this.recordingTargetWebContents.removeListener(
+        'destroyed',
+        this.recordingTargetDestroyedListener
+      )
+    }
+    this.recordingTargetWebContents = null
+    this.recordingTargetDestroyedListener = null
+    this.pluginManager?.setHotkeyRecordingActive(false)
+
     for (const shortcut of this.recordingShortcuts) {
       try {
         globalShortcut.unregister(shortcut)

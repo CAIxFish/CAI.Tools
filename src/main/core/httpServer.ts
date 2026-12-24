@@ -494,15 +494,27 @@ class HttpServer {
     }
   }
 
+  /**
+   * 显示主窗口并按需延迟填入搜索文本。
+   * @param body HTTP 请求体，包含可选的 text 搜索文本。
+   * @returns 统一格式的 API 响应结果。
+   */
   private handleShowWindow(body: Record<string, unknown>): ApiResponse {
     try {
       windowManager.showWindow()
 
       const text = typeof body.text === 'string' ? body.text : undefined
       if (text !== undefined) {
-        const mainWindow = windowManager.getMainWindow()
         setTimeout(() => {
-          mainWindow?.webContents.send('set-search-text', text)
+          // 延迟投递前重新读取主窗口并确认未销毁，避免发送至失效 webContents。
+          const targetWindow = windowManager.getMainWindow()
+          if (
+            targetWindow &&
+            !targetWindow.isDestroyed() &&
+            !targetWindow.webContents.isDestroyed()
+          ) {
+            targetWindow.webContents.send('set-search-text', text)
+          }
         }, 100)
       }
 

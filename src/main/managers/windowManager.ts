@@ -101,6 +101,7 @@ class WindowManager {
   private isRestoringFocus: boolean = false // 是否正在恢复焦点状态（防止 focus 事件监听器干扰）
   private clipboardEditor: WebContents | null = null
   private suppressBlurHide: boolean = false // 临时抑制 blur 事件隐藏窗口（文件关联打开等场景）
+  private suppressBlurHideReleaseTimer: ReturnType<typeof setTimeout> | null = null
   // 原生模态对话框关闭前后可能发出排队的 blur/mouseup 事件。
   private modalDialogBlurHideSuppressed: boolean = false
   private modalDialogBlurHideReleaseTimer: ReturnType<typeof setTimeout> | null = null
@@ -133,6 +134,55 @@ class WindowManager {
   }
 
   /**
+   * 判断当前主窗口实例是否仍存在且未被销毁。
+   * @returns 主窗口可用时返回 true，否则返回 false。
+   */
+  private isMainWindowAlive(): boolean {
+    return Boolean(this.mainWindow && !this.mainWindow.isDestroyed())
+  }
+
+  /**
+   * 统一清理主窗口关联的延迟定时器并重置关联状态，防止窗口关闭后回调继续运行。
+   * @returns 无返回值。
+   */
+  private clearWindowTimers(): void {
+    this.pendingBlurHideOnMouseUp = false
+    this.clearPendingBlurHideTimer()
+    this.cancelAutoBackToSearchTimer()
+
+    if (this.blurHideTimer) {
+      clearTimeout(this.blurHideTimer)
+      this.blurHideTimer = null
+    }
+    if (this.doubleTapFocusTimer) {
+      clearTimeout(this.doubleTapFocusTimer)
+      this.doubleTapFocusTimer = null
+    }
+    if (this.windowsHotkeyFocusTimer) {
+      clearTimeout(this.windowsHotkeyFocusTimer)
+      this.windowsHotkeyFocusTimer = null
+    }
+    if (this.transientBlurSuppressTimer) {
+      clearTimeout(this.transientBlurSuppressTimer)
+      this.transientBlurSuppressTimer = null
+    }
+    this.transientBlurSuppressUntil = 0
+
+    if (this.modalDialogBlurHideReleaseTimer) {
+      clearTimeout(this.modalDialogBlurHideReleaseTimer)
+      this.modalDialogBlurHideReleaseTimer = null
+    }
+    this.modalDialogBlurHideSuppressed = false
+    this.modalDialogBlurHideSuppressionDepth = 0
+
+    if (this.suppressBlurHideReleaseTimer) {
+      clearTimeout(this.suppressBlurHideReleaseTimer)
+      this.suppressBlurHideReleaseTimer = null
+    }
+    this.suppressBlurHide = false
+  }
+
+  /**
    * 更新焦点目标（供外部调用,如 pluginManager）
    */
   public updateFocusTarget(target: 'mainWindow' | 'plugin'): void {
@@ -141,10 +191,18 @@ class WindowManager {
   }
 
   /**
-   * 通知渲染进程返回搜索页面
+   * 通知渲染进程返回搜索页面。
+   * @returns 无返回值。
    */
   public notifyBackToSearch(): void {
-    this.mainWindow?.webContents.send('back-to-search')
+    if (
+      !this.mainWindow ||
+      this.mainWindow.isDestroyed() ||
+      this.mainWindow.webContents.isDestroyed()
+    ) {
+      return
+    }
+    this.mainWindow.webContents.send('back-to-search')
   }
 
   /**
@@ -168,8 +226,13 @@ class WindowManager {
     return Number(button) === 1
   }
 
+  /**
+   * 判断屏幕坐标是否落在当前主窗口范围内。
+   * @param point 待检测的屏幕坐标。
+   * @returns 主窗口存活且坐标在其边界内时返回 true。
+   */
   private isPointInsideMainWindow(point: { x: number; y: number }): boolean {
-    if (!this.mainWindow) return false
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return false
 
     const bounds = this.mainWindow.getBounds()
     return (
@@ -198,9 +261,11 @@ class WindowManager {
       if (this.clipboardEditor === source) this.clipboardEditor = null
       return true
     }
-    // 缓存、分离或已隐藏的插件不得固定主窗口。
+    // 缓存、分离、已销毁或已隐藏的插件不得固定主窗口。
     if (
-      !this.mainWindow?.isVisible() ||
+      !this.mainWindow ||
+      this.mainWindow.isDestroyed() ||
+      !this.mainWindow.isVisible() ||
       source.isDestroyed() ||
       pluginManager.getCurrentPluginView()?.webContents !== source
     )
@@ -314,6 +379,7 @@ class WindowManager {
 
       this.pendingBlurHideOnMouseUp = false
       if (this.isBlurHideSuppressed()) return
+      if (!this.isMainWindowAlive()) return
       if (this.mainWindow?.isFocused()) return
       if (pluginManager.isPluginViewFocused()) return
 
@@ -329,8 +395,12 @@ class WindowManager {
     this.resolveMouseUpVisibility()
   }
 
+  /**
+   * 在全局鼠标抬起后决定保持还是隐藏主窗口。
+   * @returns 无返回值。
+   */
   private resolveMouseUpVisibility(): void {
-    if (!this.mainWindow?.isVisible()) return
+    if (!this.mainWindow || this.mainWindow.isDestroyed() || !this.mainWindow.isVisible()) return
     if (this.isBlurHideSuppressed()) return
 
     // 拖拽最终落在窗口内时保持窗口；落在窗口外时按普通外部点击处理并关闭。
@@ -388,10 +458,11 @@ class WindowManager {
   }
 
   /**
-   * 获取当前显示器 ID（基于窗口位置）
+   * 获取当前显示器 ID（基于窗口位置）。
+   * @returns 主窗口所在显示器 ID；窗口不存在或已销毁时返回 null。
    */
   public getCurrentDisplayId(): number | null {
-    if (!this.mainWindow) return null
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return null
     const [x, y] = this.mainWindow.getPosition()
     const display = screen.getDisplayNearestPoint({ x, y })
     return display.id
@@ -590,6 +661,7 @@ class WindowManager {
         this.blurHideTimer = setTimeout(() => {
           this.blurHideTimer = null
           if (this.isBlurHideSuppressed()) return
+          if (!this.isMainWindowAlive()) return
           // 主窗口重新获焦 → 不隐藏
           if (this.mainWindow?.isFocused()) return
           // 插件视图持有焦点（应用内部切换）→ 不隐藏
@@ -655,6 +727,12 @@ class WindowManager {
 
         this.mainWindow?.hide()
       }
+    })
+
+    // 窗口真正销毁后清理关联定时器并释放主窗口引用。
+    this.mainWindow.on('closed', () => {
+      this.clearWindowTimers()
+      this.mainWindow = null
     })
     // clipboardManager.setWindowFloating(this.mainWindow.getNativeWindowHandle())
 
@@ -1089,9 +1167,13 @@ class WindowManager {
     return isFullscreenWindow(activeWindow)
   }
 
+  /**
+   * 双击唤出后在 Windows 上重新补齐搜索界面或插件视图焦点。
+   * @returns 无返回值。
+   */
   private refocusSearchAfterDoubleTap(): void {
     if (!platform.isWindows) return
-    if (!this.mainWindow?.isVisible()) return
+    if (!this.mainWindow || this.mainWindow.isDestroyed() || !this.mainWindow.isVisible()) return
 
     this.refocusActiveContentOnWindows()
   }
@@ -1114,7 +1196,7 @@ class WindowManager {
     if (!platform.isWindows) return
     // 系统模态弹窗或 Windows 认证进行期间禁止补聚焦抢占前台，避免遮挡系统对话框。
     if (this.modalDialogBlurHideSuppressed) return
-    if (!this.mainWindow?.isVisible()) return
+    if (!this.mainWindow || this.mainWindow.isDestroyed() || !this.mainWindow.isVisible()) return
 
     app.focus({ steal: true })
     this.mainWindow.show()
@@ -1128,8 +1210,11 @@ class WindowManager {
       return
     }
 
-    this.mainWindow.webContents.focus()
-    this.mainWindow.webContents.send('focus-search', this.previousActiveWindow || null)
+    // 仅在渲染进程仍存活时恢复搜索框焦点并投递事件。
+    if (!this.mainWindow.webContents.isDestroyed()) {
+      this.mainWindow.webContents.focus()
+      this.mainWindow.webContents.send('focus-search', this.previousActiveWindow || null)
+    }
   }
 
   /**
@@ -1288,16 +1373,17 @@ class WindowManager {
    * @returns 无返回值。
    */
   public hideWindow(_restoreFocus: boolean = true): void {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return
     console.log('[Window] 隐藏窗口', _restoreFocus)
 
-    const wasMainWindowVisible = this.mainWindow?.isVisible() === true
+    const wasMainWindowVisible = this.mainWindow.isVisible() === true
 
     // 只有主窗口实际显示过，才记录并恢复其隐藏前的焦点状态。
     if (wasMainWindowVisible) {
       this.recordFocusState()
     }
 
-    this.mainWindow?.hide()
+    this.mainWindow.hide()
     if (_restoreFocus && wasMainWindowVisible) {
       void this.restorePreviousWindow()
     }
@@ -1395,10 +1481,11 @@ class WindowManager {
   }
 
   /**
-   * 返回搜索界面
+   * 返回搜索界面。
+   * @returns 无返回值。
    */
   private backToSearch(): void {
-    if (!this.mainWindow) return
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return
 
     pluginManager.hidePluginView()
     // 通知渲染进程返回搜索并切换模式
@@ -1859,6 +1946,10 @@ class WindowManager {
 
       if (!result.success) {
         console.error('[Window] 启动插件安装页面失败:', result.error)
+        if (this.suppressBlurHideReleaseTimer) {
+          clearTimeout(this.suppressBlurHideReleaseTimer)
+          this.suppressBlurHideReleaseTimer = null
+        }
         this.suppressBlurHide = false
         return
       }
@@ -1882,11 +1973,19 @@ class WindowManager {
       }
 
       // 延迟恢复 blur 隐藏行为，确保窗口已稳定获取焦点
-      setTimeout(() => {
+      if (this.suppressBlurHideReleaseTimer) {
+        clearTimeout(this.suppressBlurHideReleaseTimer)
+      }
+      this.suppressBlurHideReleaseTimer = setTimeout(() => {
+        this.suppressBlurHideReleaseTimer = null
         this.suppressBlurHide = false
       }, 500)
     } catch (error) {
       console.error('[Window] 打开插件安装页面失败:', error)
+      if (this.suppressBlurHideReleaseTimer) {
+        clearTimeout(this.suppressBlurHideReleaseTimer)
+        this.suppressBlurHideReleaseTimer = null
+      }
       this.suppressBlurHide = false
     }
   }

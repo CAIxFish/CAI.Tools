@@ -352,6 +352,7 @@ declare global {
 
         // 快捷键相关
         startHotkeyRecording: () => Promise<{ success: boolean; error?: string }>
+        stopHotkeyRecording: () => Promise<{ success: boolean; error?: string }>
         updateShortcut: (shortcut: string) => Promise<{ success: boolean; error?: string }>
         getCurrentShortcut: () => Promise<string>
         registerGlobalShortcut: (
