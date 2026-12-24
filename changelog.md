@@ -1,3 +1,10 @@
+# CAI.Tools 3.4.6-preview.2
+
+- 修复设置快捷键时可能触发主进程 `TypeError: Object has been destroyed` 弹窗崩溃的问题：补全窗口移动防抖定时器、主窗口定时器及插件装配/IPC 延迟回调的销毁检查与关闭清理。
+- 优化快捷键录制生命周期：新增 `stopHotkeyRecording` 停止清理链路，录制取消或页面销毁时自动释放临时全局快捷键；跳过已被占用的 `Alt+Space`/`Option+Space` 避免覆盖已有绑定，并在录制期间暂停 `Cmd/Ctrl+D` 与 `Cmd/Ctrl+Q` 拦截以防误分离或关闭设置页。
+
+---
+
 # CAI.Tools 3.4.6-preview.1
 
 - 剪贴板历史列表调整为默认仅显示单行预览，单击预览行仅切换选中状态，不再自动展开详情面板。
