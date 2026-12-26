@@ -8,6 +8,7 @@ import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { AfdianPaymentMethod, AfdianPaymentWindowState } from '@shared/afdianPaymentWindow'
 import type { AgentQuotaId } from '@shared/agentQuota'
 import type { AgentDispatchResult, AgentDispatchTarget } from '@shared/agentDispatch'
+import type { SnippetItem } from '@shared/snippets'
 
 /**
  * 上次匹配状态接口
@@ -460,6 +461,19 @@ declare global {
         data?: AgentDispatchResult
         error?: string
       }>
+      // 快捷短语与提示词库（主搜索框）
+      searchSnippets: (query: string, limit?: number) => Promise<SnippetItem[]>
+      executeSnippet: (
+        id: string,
+        variableValues?: Record<string, string>,
+        mode?: 'copy' | 'paste'
+      ) => Promise<{
+        success: boolean
+        mode: 'copy' | 'paste'
+        text: string
+        cursorOffsetLeft: number
+      }>
+      openSnippetInSettings: (snippetId?: string) => Promise<{ success: boolean }>
     }
   }
 }

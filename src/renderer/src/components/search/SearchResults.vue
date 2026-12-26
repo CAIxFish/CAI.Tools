@@ -12,6 +12,8 @@
       :pasted-image="pastedImage"
       :pasted-files="pastedFiles"
       :pasted-text="pastedText"
+      :instant-answer="instantAnswer"
+      :snippet-results="snippetResults"
       :best-search-results="bestSearchResults"
       :best-matches="bestMatches"
       :recommendations="recommendationItems"
@@ -32,6 +34,11 @@
       @select-recommendation="handleRecommendationSelect"
       @select-main-push="handleMainPushSelectAction"
       @enter-main-push-app="handleEnterMainPushApp"
+      @copy-instant-answer="handleCopyInstantAnswer"
+      @regenerate-instant-answer="handleRegenerateInstantAnswer"
+      @select-snippet="handleSelectSnippet"
+      @copy-snippet="handleCopySnippet"
+      @open-snippets-manage="handleOpenSnippetsManage"
       @contextmenu="handleAppContextMenu"
       @update:pinned-order="updatePinnedOrder"
       @height-changed="emit('height-changed')"
@@ -39,6 +46,21 @@
 
     <!-- 列表模式 -->
     <div v-if="searchMode === 'list' && hasSearchContent" class="list-mode-results">
+      <InstantAnswerCard
+        v-if="instantAnswer"
+        :answer="instantAnswer"
+        :selected="isListInstantAnswerSelected"
+        @copy="handleCopyInstantAnswer"
+        @regenerate="handleRegenerateInstantAnswer"
+      />
+      <SnippetResultList
+        v-if="snippetResults.length > 0"
+        :items="snippetResults"
+        :selected-index="listModeSnippetSelectedIndex"
+        @select="handleSelectSnippet"
+        @copy="handleCopySnippet"
+        @open-manage="handleOpenSnippetsManage"
+      />
       <VerticalList
         :apps="allListModeResults"
         :selected-index="listModeSelectedIndex"
@@ -53,6 +75,8 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onUnmounted, ref, toRaw, watch } from 'vue'
+import { evaluateInstantAnswer } from '@shared/instantAnswer'
+import { hasInteractiveVariables, type SnippetItem } from '@shared/snippets'
 import { normalizeConfigList } from '@shared/pluginSettings'
 import {
   useMainPushResults,
@@ -69,7 +93,9 @@ import { useCommandDataStore } from '../../stores/commandDataStore'
 import { useWindowStore } from '../../stores/windowStore'
 import VerticalList from '../common/VerticalList.vue'
 import AggregateView from './AggregateView.vue'
-import { buildAggregateNavigationGrid } from './navigationGrid'
+import InstantAnswerCard from './InstantAnswerCard.vue'
+import SnippetResultList from './SnippetResultList.vue'
+import { buildAggregateNavigationGrid, type NavigationGridRow } from './navigationGrid'
 
 // MatchFile 接口（传递给插件的文件格式）
 interface MatchFile {
@@ -233,6 +259,49 @@ const isSearchResultsExpanded = ref(false)
 const isBestMatchesExpanded = ref(false)
 const isRecommendationsExpanded = ref(false)
 
+// 万能即时答案（计算器/进制/单位换算/时间戳/色块/Cron/UUID）
+const instantAnswerSeed = ref(0)
+const instantAnswer = computed(() => {
+  // 显式读取 seed 以支持点击「换一个」重新生成 UUID / 随机密码。
+  void instantAnswerSeed.value
+  if (props.pastedImage || props.pastedFiles) return null
+  const input = props.searchQuery.trim() || props.pastedText?.trim() || ''
+  if (!input) return null
+  return evaluateInstantAnswer(input)
+})
+
+// 快捷短语与提示词实时检索结果（通过自增请求序号防止异步竞态覆盖）。
+const snippetResults = ref<SnippetItem[]>([])
+let snippetSearchSeq = 0
+
+watch(
+  [() => props.searchQuery, () => props.pastedImage, () => props.pastedFiles],
+  async () => {
+    const seq = ++snippetSearchSeq
+    const query = props.searchQuery.trim()
+    if (!query || props.pastedImage || props.pastedFiles) {
+      if (snippetResults.value.length > 0) {
+        snippetResults.value = []
+        emit('height-changed')
+      }
+      return
+    }
+
+    try {
+      const results = await window.ztools.searchSnippets(query, 6)
+      if (seq !== snippetSearchSeq) return
+      snippetResults.value = Array.isArray(results) ? results : []
+      nextTick(() => emit('height-changed'))
+    } catch (error) {
+      if (seq === snippetSearchSeq) {
+        snippetResults.value = []
+      }
+      console.error('检索快捷短语失败:', error)
+    }
+  },
+  { immediate: true }
+)
+
 // 构建导航网格
 const navigationGrid = computed(() => {
   // 列表模式：使用一维数组（每个项目占一行）
@@ -240,11 +309,23 @@ const navigationGrid = computed(() => {
     if (!hasSearchContent.value) {
       return []
     }
-    return allListModeResults.value.map((item: any) => ({ type: 'listItem', items: [item] }))
+    const rows: NavigationGridRow[] = []
+    if (instantAnswer.value) {
+      rows.push({ type: 'instantAnswer', items: [instantAnswer.value] })
+    }
+    for (const snippet of snippetResults.value) {
+      rows.push({ type: 'snippet', items: [snippet] })
+    }
+    for (const item of allListModeResults.value) {
+      rows.push({ type: 'listItem', items: [item] })
+    }
+    return rows
   }
 
   return buildAggregateNavigationGrid({
     hasSearchContent: hasSearchContent.value,
+    instantAnswer: instantAnswer.value,
+    snippetResults: snippetResults.value,
     bestSearchResults: bestSearchResults.value,
     bestMatches: bestMatches.value,
     recommendations: recommendationItems.value,
@@ -272,7 +353,29 @@ const {
   resetSelection
 } = useNavigation(searchMode, navigationGrid)
 
-// 列表模式的选中索引（一维索引）
+const isListInstantAnswerSelected = computed(() => {
+  if (searchMode.value !== 'list') return false
+  const row = navigationGrid.value[selectedRow.value]
+  return row?.type === 'instantAnswer'
+})
+
+// 列表模式下快捷短语区块的选中索引。
+const listModeSnippetSelectedIndex = computed(() => {
+  if (searchMode.value !== 'list') return -1
+  const grid = navigationGrid.value
+  if (grid.length === 0 || selectedRow.value >= grid.length) return -1
+  if (grid[selectedRow.value]?.type !== 'snippet') return -1
+  let startRow = 0
+  for (let i = 0; i < grid.length; i += 1) {
+    if (grid[i].type === 'snippet') {
+      startRow = i
+      break
+    }
+  }
+  return selectedRow.value - startRow
+})
+
+// 列表模式的选中索引（一维索引，排除顶部即时答案与快捷短语行偏移）
 const listModeSelectedIndex = computed(() => {
   if (searchMode.value !== 'list') {
     return -1
@@ -283,9 +386,17 @@ const listModeSelectedIndex = computed(() => {
     return -1
   }
 
-  // 计算一维索引
+  if (
+    grid[selectedRow.value]?.type === 'instantAnswer' ||
+    grid[selectedRow.value]?.type === 'snippet'
+  ) {
+    return -1
+  }
+
+  // 计算 VerticalList 内部的相对索引
   let index = 0
   for (let i = 0; i < selectedRow.value; i++) {
+    if (grid[i].type === 'instantAnswer' || grid[i].type === 'snippet') continue
     index += grid[i].items.length
   }
   index += selectedCol.value
@@ -337,8 +448,11 @@ function scrollToSelectedItem(): void {
   nextTick(() => {
     let selectedElement: HTMLElement | null = null
 
-    // 列表模式：查找 .list-item.selected
-    if (searchMode.value === 'list') {
+    const selectedSnippet = container.querySelector('.snippet-result-item.selected')
+    if (selectedSnippet) {
+      selectedElement = selectedSnippet as HTMLElement
+    } else if (searchMode.value === 'list') {
+      // 列表模式：查找 .list-item.selected
       const listItems = container.querySelectorAll('.list-item.selected')
       if (listItems && listItems.length > 0) {
         selectedElement = listItems[0] as HTMLElement
@@ -394,6 +508,14 @@ watch(
     emit('height-changed')
   },
   { deep: true }
+)
+
+// 监听即时答案卡片出现或变化，及时同步主窗口高度
+watch(
+  () => instantAnswer.value?.id,
+  () => {
+    emit('height-changed')
+  }
 )
 
 // 监听固定列表变化，调整窗口高度
@@ -777,6 +899,77 @@ async function handleEnterMainPushApp(group: MainPushGroup): Promise<void> {
   }
 }
 
+/**
+ * 复制即时答案文本到系统剪贴板，普通回车复制后自动收起搜索窗口。
+ * @param payload 待复制文本及是否保持窗口打开的选项。
+ * @returns 复制流程完成后结束的 Promise。
+ */
+async function handleCopyInstantAnswer(payload: {
+  text: string
+  keepOpen?: boolean
+}): Promise<void> {
+  if (!payload.text) return
+  try {
+    await window.ztools.copyToClipboard(payload.text)
+    if (!payload.keepOpen) {
+      window.ztools.hideWindow()
+    }
+  } catch (error) {
+    console.error('复制即时答案失败:', error)
+  }
+}
+
+/**
+ * 重新生成随机类即时答案（UUID / 随机密码）。
+ * @returns 无返回值。
+ */
+function handleRegenerateInstantAnswer(): void {
+  instantAnswerSeed.value++
+}
+
+/**
+ * 选中搜索框中的快捷短语：含交互填空时跳转设置页填参，无填空时直接粘贴到上一个活动窗口。
+ * @param item 被选中的短语条目。
+ * @param copyOnly 是否强制改为仅复制模式（例如 Shift+Enter）。
+ * @returns 操作完成后结束的 Promise。
+ */
+async function handleSelectSnippet(item: SnippetItem, copyOnly = false): Promise<void> {
+  try {
+    if (hasInteractiveVariables(item.content)) {
+      await window.ztools.openSnippetInSettings(item.id)
+      return
+    }
+    await window.ztools.executeSnippet(item.id, {}, copyOnly ? 'copy' : 'paste')
+  } catch (error) {
+    console.error('执行快捷短语失败:', error)
+  }
+}
+
+/**
+ * 仅复制无填空短语的渲染结果到系统剪贴板。
+ * @param item 短语条目。
+ * @returns 复制完成后结束的 Promise。
+ */
+async function handleCopySnippet(item: SnippetItem): Promise<void> {
+  try {
+    await window.ztools.executeSnippet(item.id, {}, 'copy')
+  } catch (error) {
+    console.error('复制快捷短语失败:', error)
+  }
+}
+
+/**
+ * 打开设置插件的「快捷短语与提示词」管理页。
+ * @returns 打开完成后结束的 Promise。
+ */
+async function handleOpenSnippetsManage(): Promise<void> {
+  try {
+    await window.ztools.openSnippetInSettings()
+  } catch (error) {
+    console.error('打开快捷短语管理页失败:', error)
+  }
+}
+
 // 键盘导航
 async function handleKeydown(event: KeyboardEvent): Promise<void> {
   const grid = navigationGrid.value
@@ -788,7 +981,14 @@ async function handleKeydown(event: KeyboardEvent): Promise<void> {
     const item = selectedItem.value
     if (item) {
       const currentRow = grid[selectedRow.value]
-      if (currentRow.type === 'window') {
+      if (currentRow.type === 'instantAnswer') {
+        void handleCopyInstantAnswer({
+          text: item.copyValue,
+          keepOpen: event.shiftKey
+        })
+      } else if (currentRow.type === 'snippet') {
+        void handleSelectSnippet(item, event.shiftKey)
+      } else if (currentRow.type === 'window') {
         handleWindowAction(item)
       } else if (currentRow.type === 'recommendation') {
         handleRecommendationSelect(item)
@@ -807,7 +1007,14 @@ async function handleKeydown(event: KeyboardEvent): Promise<void> {
     const item = selectedItem.value
     if (item) {
       const currentRow = grid[selectedRow.value]
-      if (currentRow.type === 'window') {
+      if (currentRow.type === 'instantAnswer') {
+        void handleCopyInstantAnswer({
+          text: item.copyValue,
+          keepOpen: event.shiftKey
+        })
+      } else if (currentRow.type === 'snippet') {
+        void handleSelectSnippet(item, event.shiftKey)
+      } else if (currentRow.type === 'window') {
         handleWindowAction(item)
       } else if (currentRow.type === 'recommendation') {
         handleRecommendationSelect(item)
@@ -1057,7 +1264,11 @@ async function handleContextMenuCommand(command: string): Promise<void> {
 // 点击容器聚焦输入框
 function handleContainerClick(event: MouseEvent): void {
   const target = event.target as HTMLElement
-  if (target.closest('.app-item')) {
+  if (
+    target.closest('.app-item') ||
+    target.closest('.instant-answer-wrapper') ||
+    target.closest('.snippet-result-list')
+  ) {
     return
   }
   emit('focus-input')

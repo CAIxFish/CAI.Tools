@@ -30,6 +30,12 @@
       "cmds": ["快捷键"]
     },
     {
+      "code": "ui.router?router=Snippets",
+      "explain": "快捷短语与提示词库",
+      "icon": "logo.png",
+      "cmds": ["快捷短语", "提示词", "prompts", "snippets"]
+    },
+    {
       "code": "ui.router?router=Plugins",
       "explain": "已安装插件",
       "icon": "logo.png",

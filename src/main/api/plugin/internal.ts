@@ -41,6 +41,13 @@ import type {
 } from '../../../shared/mcp/mcpTypes'
 import agentUpdates from '../../core/agentUpdates/agentUpdatesMonitor'
 import { manageAgentQuota } from '../../core/agentQuota/agentQuota'
+import pluginSyncManager from '../../core/pluginSync/pluginSyncManager'
+import type {
+  ApplyPluginSyncChangesRequest,
+  PluginSyncConfigPatch
+} from '../../../shared/pluginSync'
+import snippetManager from '../../core/snippets/snippetManager'
+import type { SnippetCategory, SnippetSettings, SnippetUpsertInput } from '../../../shared/snippets'
 
 /**
  * 权限错误类
@@ -175,11 +182,328 @@ export class InternalPluginAPI {
   }
 
   /**
+   * 为设置页注册局域网插件互联配置、手动对端管理、检查与确认执行接口。
+   * @returns 无返回值。
+   */
+  private registerPluginSyncIPC(): void {
+    // 将同步状态变化实时推送给已打开的设置插件视图。
+    pluginSyncManager.setStateChangedListener?.((snapshot) => {
+      const settingWebContents = this.pluginManager?.getPluginWebContentsByName('setting')
+      if (settingWebContents && !settingWebContents.isDestroyed()) {
+        settingWebContents.send('plugin-sync-state-changed', snapshot)
+      }
+    })
+
+    ipcMain.handle(
+      'internal:plugin-sync-get-snapshot',
+      /**
+       * 获取当前设备的局域网插件互联状态与待确认差异快照。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 插件同步状态快照。
+       * @throws 未经授权时拒绝。
+       */
+      (event) => {
+        this.requireSettingsPage(event, 'plugin-sync')
+        return pluginSyncManager.getSnapshot()
+      }
+    )
+
+    ipcMain.handle(
+      'internal:plugin-sync-update-config',
+      /**
+       * 保存局域网插件互联配置并按需启停本机监听服务。
+       * @param event 当前顶层 IPC 事件。
+       * @param patch 需要更新的配置字段。
+       * @returns 更新后的同步状态快照。
+       * @throws 未经授权或配置无效时拒绝。
+       */
+      (event, patch: PluginSyncConfigPatch) => {
+        this.requireSettingsPage(event, 'plugin-sync')
+        return pluginSyncManager.updateConfig(patch)
+      }
+    )
+
+    ipcMain.handle(
+      'internal:plugin-sync-add-manual-peer',
+      /**
+       * 手动添加局域网对端地址（用于禁广播或跨网段环境兜底）。
+       * @param event 当前顶层 IPC 事件。
+       * @param address 对端地址字符串（如 `192.168.1.25:27183`）。
+       * @returns 添加并检查后的状态快照。
+       * @throws 未经授权或地址格式无效时拒绝。
+       */
+      (event, address: string) => {
+        this.requireSettingsPage(event, 'plugin-sync')
+        return pluginSyncManager.addManualPeer(address)
+      }
+    )
+
+    ipcMain.handle(
+      'internal:plugin-sync-remove-manual-peer',
+      /**
+       * 移除一个手动添加的对端地址。
+       * @param event 当前顶层 IPC 事件。
+       * @param address 待移除的对端地址字符串。
+       * @returns 更新后的状态快照。
+       * @throws 未经授权时拒绝。
+       */
+      (event, address: string) => {
+        this.requireSettingsPage(event, 'plugin-sync')
+        return pluginSyncManager.removeManualPeer(address)
+      }
+    )
+
+    ipcMain.handle(
+      'internal:plugin-sync-check-now',
+      /**
+       * 手动触发一次局域网对端探测与只读清单比对，返回待确认新增/更新差异。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 检查完成后的状态快照。
+       * @throws 未经授权时拒绝。
+       */
+      (event) => {
+        this.requireSettingsPage(event, 'plugin-sync')
+        return pluginSyncManager.checkNow(false)
+      }
+    )
+
+    ipcMain.handle(
+      'internal:plugin-sync-apply-changes',
+      /**
+       * 执行用户勾选确认后的插件新增安装与版本更新操作。
+       * @param event 当前顶层 IPC 事件。
+       * @param request 用户勾选确认的变更集合。
+       * @returns 逐项执行结果及刷新后的快照。
+       * @throws 未经授权时拒绝。
+       */
+      (event, request: ApplyPluginSyncChangesRequest) => {
+        this.requireSettingsPage(event, 'plugin-sync')
+        return pluginSyncManager.applySelectedChanges(request)
+      }
+    )
+
+    ipcMain.handle(
+      'internal:plugin-sync-dismiss-changes',
+      /**
+       * 暂缓当前批次的插件变更提醒。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 更新后的状态快照。
+       * @throws 未经授权时拒绝。
+       */
+      (event) => {
+        this.requireSettingsPage(event, 'plugin-sync')
+        return pluginSyncManager.dismissPendingNotification()
+      }
+    )
+  }
+
+  /**
+   * 为设置页注册快捷短语与提示词库管理、aihot.news 同步、导入导出及执行接口。
+   * @returns 无返回值。
+   */
+  private registerSnippetsIPC(): void {
+    // 使用可选链兼容单元测试中的模块桩，将短语变更实时广播给设置页。
+    snippetManager.setStateChangedListener?.((snapshot) => {
+      const settingWebContents = this.pluginManager?.getPluginWebContentsByName('setting')
+      if (settingWebContents && !settingWebContents.isDestroyed()) {
+        settingWebContents.send('snippets-state-changed', snapshot)
+      }
+    })
+
+    ipcMain.handle(
+      'internal:snippets-get-snapshot',
+      /**
+       * 获取短语库完整快照（全部短语与全局设置）。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 短语库快照。
+       * @throws 未经授权时拒绝。
+       */
+      (event) => {
+        this.requireSettingsPage(event, 'snippets')
+        return snippetManager.getSnapshot()
+      }
+    )
+
+    ipcMain.handle(
+      'internal:snippets-upsert',
+      /**
+       * 新增或更新一条快捷短语。
+       * @param event 当前顶层 IPC 事件。
+       * @param input 短语表单数据。
+       * @returns 保存后的短语条目。
+       * @throws 未经授权或参数不合法时拒绝。
+       */
+      (event, input: SnippetUpsertInput) => {
+        this.requireSettingsPage(event, 'snippets')
+        return snippetManager.upsertSnippet(input)
+      }
+    )
+
+    ipcMain.handle(
+      'internal:snippets-delete',
+      /**
+       * 按 ID 删除指定短语。
+       * @param event 当前顶层 IPC 事件。
+       * @param id 短语 ID。
+       * @returns 是否删除成功。
+       * @throws 未经授权时拒绝。
+       */
+      (event, id: string) => {
+        this.requireSettingsPage(event, 'snippets')
+        return { success: snippetManager.deleteSnippet(id) }
+      }
+    )
+
+    ipcMain.handle(
+      'internal:snippets-update-settings',
+      /**
+       * 更新全局展开设置（总开关、分隔符要求、排除应用等）。
+       * @param event 当前顶层 IPC 事件。
+       * @param patch 设置补丁。
+       * @returns 更新后的设置对象。
+       * @throws 未经授权时拒绝。
+       */
+      (event, patch: Partial<SnippetSettings>) => {
+        this.requireSettingsPage(event, 'snippets')
+        return snippetManager.updateSettings(patch)
+      }
+    )
+
+    ipcMain.handle(
+      'internal:snippets-sync-aihot',
+      /**
+       * 在线拉取 https://aihot.news/prompts 最新提示词并幂等合并到本地库。
+       * @param event 当前顶层 IPC 事件。
+       * @returns 同步统计结果。
+       * @throws 未经授权或网络抓取失败时拒绝。
+       */
+      async (event) => {
+        this.requireSettingsPage(event, 'snippets')
+        return snippetManager.syncAihotPrompts()
+      }
+    )
+
+    ipcMain.handle(
+      'internal:snippets-restore-builtins',
+      /**
+       * 补回已删除的内置短语包（aihot、Docker、SQL Server）。
+       * @param event 当前顶层 IPC 事件。
+       * @param categories 可选分类过滤列表。
+       * @returns 补回条数。
+       * @throws 未经授权时拒绝。
+       */
+      (event, categories?: SnippetCategory[]) => {
+        this.requireSettingsPage(event, 'snippets')
+        return snippetManager.restoreBuiltinPacks(categories)
+      }
+    )
+
+    ipcMain.handle(
+      'internal:snippets-execute',
+      /**
+       * 在设置页渲染并复制或粘贴指定短语到上一个活动窗口。
+       * @param event 当前顶层 IPC 事件。
+       * @param id 短语 ID。
+       * @param variableValues 用户填写的变量键值表。
+       * @param mode 执行模式（`'copy'` 或 `'paste'`）。
+       * @returns 执行结果。
+       * @throws 未经授权或短语不存在时拒绝。
+       */
+      (
+        event,
+        id: string,
+        variableValues: Record<string, string> = {},
+        mode: 'copy' | 'paste' = 'paste'
+      ) => {
+        this.requireSettingsPage(event, 'snippets')
+        return snippetManager.executeSnippet(id, variableValues, mode, {
+          hideMainWindow: mode === 'paste'
+        })
+      }
+    )
+
+    ipcMain.handle(
+      'internal:snippets-export-pack',
+      /**
+       * 导出指定分类或全部短语为 JSON 文件。
+       * @param event 当前顶层 IPC 事件。
+       * @param category 导出的分类过滤，默认 `'all'`。
+       * @returns 导出结果（包含文件路径或取消状态）。
+       * @throws 未经授权时拒绝。
+       */
+      async (event, category: SnippetCategory | 'all' = 'all') => {
+        this.requireSettingsPage(event, 'snippets')
+        const targetWindow =
+          detachedWindowManager.getWindowByPluginWebContents(event.sender.id) || this.mainWindow
+        if (!targetWindow) {
+          return { success: false, error: '未找到窗口' }
+        }
+
+        const saveResult = await windowManager.withBlurHideSuppressed(() =>
+          dialog.showSaveDialog(targetWindow, {
+            title: '导出快捷短语包',
+            defaultPath: `cai-tools-snippets-${category}.json`,
+            filters: [{ name: 'JSON', extensions: ['json'] }]
+          })
+        )
+        if (saveResult.canceled || !saveResult.filePath) {
+          return { success: false, canceled: true }
+        }
+
+        const jsonContent = snippetManager.exportPackJson(category)
+        await fs.writeFile(saveResult.filePath, jsonContent, 'utf-8')
+        return { success: true, exportPath: saveResult.filePath }
+      }
+    )
+
+    ipcMain.handle(
+      'internal:snippets-import-pack',
+      /**
+       * 从 JSON 文本或本地 JSON 文件导入短语包。
+       * @param event 当前顶层 IPC 事件。
+       * @param rawJson 可选 JSON 文本；省略时弹出文件选择框。
+       * @returns 导入统计结果或取消状态。
+       * @throws 未经授权或 JSON 无效时拒绝。
+       */
+      async (event, rawJson?: string) => {
+        this.requireSettingsPage(event, 'snippets')
+        if (typeof rawJson === 'string' && rawJson.trim().length > 0) {
+          const result = snippetManager.importPackJson(rawJson)
+          return { success: true, ...result }
+        }
+
+        const targetWindow =
+          detachedWindowManager.getWindowByPluginWebContents(event.sender.id) || this.mainWindow
+        if (!targetWindow) {
+          return { success: false, error: '未找到窗口' }
+        }
+
+        const openResult = await windowManager.withBlurHideSuppressed(() =>
+          dialog.showOpenDialog(targetWindow, {
+            title: '导入快捷短语包',
+            properties: ['openFile'],
+            filters: [{ name: 'JSON', extensions: ['json'] }]
+          })
+        )
+        if (openResult.canceled || openResult.filePaths.length === 0) {
+          return { success: false, canceled: true }
+        }
+
+        const fileContent = await fs.readFile(openResult.filePaths[0], 'utf-8')
+        const result = snippetManager.importPackJson(fileContent)
+        return { success: true, ...result }
+      }
+    )
+  }
+
+  /**
    * 注册仅允许内置插件访问的 IPC 能力。
    * @returns 无返回值
    */
   private setupIPC(): void {
     this.registerAgentUpdatesIPC()
+    this.registerPluginSyncIPC()
+    this.registerSnippetsIPC()
     ipcMain.handle(
       'internal:agent-quota',
       /**

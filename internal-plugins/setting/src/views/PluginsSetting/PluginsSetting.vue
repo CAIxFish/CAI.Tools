@@ -2,11 +2,12 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useToast, AdaptiveIcon } from '@/components'
 import type { PluginUninstallOptions } from '@/components'
-import { PluginDetail, NpmInstallPanel } from './components'
+import { PluginDetail, NpmInstallPanel, PluginSyncPanel } from './components'
 import { compareVersions, upgradeInstalledPluginFromMarket, weightedSearch } from '@/utils'
 import { useJumpFunction, useZtoolsSubInput } from '@/composables'
 import { jumpFunctionPluginMarketSetting } from '@/views/PluginMarketSetting/PluginMarketSetting'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import type { ApplyPluginSyncChangesResult, PluginSyncSnapshot } from '@shared/pluginSync'
 
 // const emit = defineEmits<{
 //   (e: 'add-dev-consumed'): void
@@ -33,9 +34,12 @@ const upgradeProgressDone = ref(0)
 // “全部更新”总任务数（用于进度展示）
 const upgradeProgressTotal = ref(0)
 
-// npm 安装相关状态
+// npm 安装与同步面板状态
 const showNpmPanel = ref(false)
+const showSyncPanel = ref(false)
 const showMoreMenu = ref(false)
+const syncSnapshot = ref<PluginSyncSnapshot | null>(null)
+let removePluginSyncListener: (() => void) | undefined
 
 // 详情弹窗状态
 const isDetailVisible = ref(false)
@@ -51,6 +55,19 @@ const pinnedPluginPaths = ref<string[]>([])
 
 // 路由
 const router = useRouter()
+const route = useRoute()
+
+const syncPendingCount = computed(() => syncSnapshot.value?.pendingChanges.length ?? 0)
+const syncBannerText = computed(() => {
+  const changes = syncSnapshot.value?.pendingChanges ?? []
+  if (changes.length === 0) return ''
+  const installCount = changes.filter((item) => item.action === 'install').length
+  const upgradeCount = changes.filter((item) => item.action === 'upgrade').length
+  const parts: string[] = []
+  if (installCount > 0) parts.push(`新增 ${installCount}`)
+  if (upgradeCount > 0) parts.push(`更新 ${upgradeCount}`)
+  return `检测到局域网设备有 ${changes.length} 项插件可同步（${parts.join(' / ')}）`
+})
 
 const { value: searchQuery } = useZtoolsSubInput('', '搜索已安装插件...')
 // 先进行搜索过滤（不考虑运行状态）
@@ -547,10 +564,80 @@ async function handleExportAllPlugins(): Promise<void> {
   }
 }
 
+/**
+ * 拉取当前插件同步状态快照。
+ * @returns 拉取完成后的 Promise。
+ */
+async function loadPluginSyncSnapshot(): Promise<void> {
+  try {
+    syncSnapshot.value = await window.ztools.internal.pluginSyncGetSnapshot()
+  } catch (err) {
+    console.error('加载插件同步状态失败:', err)
+  }
+}
+
+/**
+ * 打开插件清单同步与变更确认面板。
+ * @returns 无返回值。
+ */
+function openSyncPanel(): void {
+  showNpmPanel.value = false
+  selectedPlugin.value = null
+  showSyncPanel.value = true
+  isDetailVisible.value = true
+  showMoreMenu.value = false
+  void loadPluginSyncSnapshot()
+}
+
+/**
+ * 关闭插件清单同步面板。
+ * @returns 无返回值。
+ */
+function closeSyncPanel(): void {
+  showSyncPanel.value = false
+  isDetailVisible.value = false
+}
+
+/**
+ * 在同步面板执行完用户确认的变更后刷新已安装插件列表。
+ * @param result 同步执行汇总结果。
+ * @returns 列表刷新完成后的 Promise。
+ */
+async function handleSyncApplied(result: ApplyPluginSyncChangesResult): Promise<void> {
+  syncSnapshot.value = result.snapshot
+  if (result.appliedCount > 0) {
+    await loadPlugins()
+  }
+}
+
+/**
+ * 接收同步面板更新后的快照。
+ * @param snapshot 最新同步状态快照。
+ * @returns 无返回值。
+ */
+function handleSyncSnapshotUpdated(snapshot: PluginSyncSnapshot): void {
+  syncSnapshot.value = snapshot
+}
+
+/**
+ * 在主列表顶部横幅中快速暂缓本次变更提醒。
+ * @returns 暂缓操作完成后的 Promise。
+ */
+async function handleDismissSyncBanner(): Promise<void> {
+  try {
+    syncSnapshot.value = await window.ztools.internal.pluginSyncDismissChanges()
+  } catch (err: any) {
+    error(err?.message || '操作失败')
+  }
+}
+
 // 处理 ESC 按键
 function handleKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
-    if (showNpmPanel.value) {
+    if (showSyncPanel.value) {
+      e.stopPropagation()
+      closeSyncPanel()
+    } else if (showNpmPanel.value) {
       e.stopPropagation()
       closeNpmPanel()
     } else if (showMoreMenu.value) {
@@ -571,7 +658,7 @@ function handleClickOutside(e: MouseEvent): void {
   }
 }
 
-// 初始化时加载插件列表
+// 初始化时加载插件列表与同步快照
 onMounted(async () => {
   try {
     const data = await window.ztools.internal.dbGet(PINNED_PLUGINS_KEY)
@@ -579,15 +666,32 @@ onMounted(async () => {
   } catch (e) {
     console.error('加载置顶列表失败:', e)
   }
-  await loadPlugins()
+  await Promise.all([loadPlugins(), loadPluginSyncSnapshot()])
+  // 点击系统桌面通知跳转时带有 panel=sync，自动展开确认面板。
+  if (route.query.panel === 'sync') {
+    openSyncPanel()
+  }
+  removePluginSyncListener = window.ztools.internal.onPluginSyncStateChanged?.((snapshot) => {
+    syncSnapshot.value = snapshot
+  })
   // 如果有需要自动打开的插件，加载完成后打开详情
   window.addEventListener('keydown', handleKeydown, true)
   window.addEventListener('click', handleClickOutside)
 })
 
+watch(
+  () => [route.query.panel, route.query.t],
+  ([panel]) => {
+    if (panel === 'sync') {
+      openSyncPanel()
+    }
+  }
+)
+
 // 处理对应 ztools code 进来的功能
 useJumpFunction((state) => {
   void loadRunningPlugins()
+  void loadPluginSyncSnapshot()
   if (state.payload) {
     void openPluginByPayload(state.payload)
   }
@@ -596,6 +700,8 @@ useJumpFunction((state) => {
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown, true)
   window.removeEventListener('click', handleClickOutside)
+  removePluginSyncListener?.()
+  removePluginSyncListener = undefined
 })
 
 // 打开指定插件名称的详情
@@ -624,6 +730,8 @@ async function openPluginByPayload(payload: string): Promise<void> {
 
 // 打开插件详情
 function openPluginDetail(plugin: any): void {
+  showSyncPanel.value = false
+  showNpmPanel.value = false
   selectedPlugin.value = plugin
   isDetailVisible.value = true
 }
@@ -636,6 +744,7 @@ function closePluginDetail(): void {
 
 // 显示 npm 安装面板
 function showNpmInstallPanel(): void {
+  showSyncPanel.value = false
   showNpmPanel.value = true
   isDetailVisible.value = true
   showMoreMenu.value = false
@@ -731,6 +840,15 @@ async function handleInstallFromNpm(data: {
             </button>
           </div>
           <div class="button-group">
+            <button
+              class="btn btn-sync"
+              :class="{ 'has-pending': syncPendingCount > 0 }"
+              @click="openSyncPanel"
+            >
+              <div class="i-z-refresh font-size-15px" />
+              <span>插件同步</span>
+              <span v-if="syncPendingCount > 0" class="sync-badge">{{ syncPendingCount }}</span>
+            </button>
             <div class="more-menu-wrapper">
               <button class="btn btn-more" @click="toggleMoreMenu">
                 更多
@@ -785,6 +903,18 @@ async function handleInstallFromNpm(data: {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- 检测到共享清单变更时展示待确认横幅 -->
+        <div v-if="syncPendingCount > 0" class="sync-pending-banner">
+          <div class="sync-pending-text">
+            <strong>{{ syncBannerText }}</strong>
+            <span>不会自动修改本机插件，请点击查看并确认同步。</span>
+          </div>
+          <div class="sync-pending-actions">
+            <button class="btn btn-sm" @click="handleDismissSyncBanner">稍后</button>
+            <button class="btn btn-solid btn-sm" @click="openSyncPanel">查看并确认</button>
           </div>
         </div>
 
@@ -904,7 +1034,7 @@ async function handleInstallFromNpm(data: {
     <!-- 插件详情覆盖面板组件 -->
     <Transition name="slide">
       <PluginDetail
-        v-if="isDetailVisible && selectedPlugin && !showNpmPanel"
+        v-if="isDetailVisible && selectedPlugin && !showNpmPanel && !showSyncPanel"
         :plugin="selectedPlugin"
         :is-running="isPluginRunning(selectedPlugin.path)"
         :is-pinned="isPluginPinned(selectedPlugin.path)"
@@ -929,6 +1059,17 @@ async function handleInstallFromNpm(data: {
         :visible="showNpmPanel"
         @back="closeNpmPanel"
         @install="handleInstallFromNpm"
+      />
+    </Transition>
+
+    <!-- 插件清单同步面板 -->
+    <Transition name="slide">
+      <PluginSyncPanel
+        v-if="isDetailVisible && showSyncPanel"
+        :snapshot="syncSnapshot"
+        @back="closeSyncPanel"
+        @snapshot-updated="handleSyncSnapshotUpdated"
+        @applied="handleSyncApplied"
       />
     </Transition>
   </div>
@@ -1362,5 +1503,63 @@ async function handleInstallFromNpm(data: {
 
 .more-menu-item.kill-all-item:hover:not(:disabled) {
   background: var(--warning-light-bg);
+}
+
+.btn-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-sync.has-pending {
+  border-color: var(--primary-color);
+  color: var(--primary-color);
+}
+
+.sync-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.sync-pending-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--primary-color);
+  background: var(--active-bg);
+}
+
+.sync-pending-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.sync-pending-text strong {
+  font-size: 13px;
+  color: var(--text-color);
+}
+
+.sync-pending-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 </style>

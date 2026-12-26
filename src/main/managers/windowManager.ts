@@ -1773,10 +1773,17 @@ class WindowManager {
   /**
    * 显示设置插件中的受信内置页面。
    * @param route 可信的设置路由名。
+   * @param queryParam 可选的业务查询参数（例如 Snippets 路由定位的短语 ID）。
    * @returns 页面打开处理完成的 Promise。
    */
   public async showSettings(
-    route: 'GeneralSetting' | 'AgentUpdates' = 'GeneralSetting'
+    route:
+      | 'GeneralSetting'
+      | 'AgentUpdates'
+      | 'Plugins'
+      | 'PluginsSync'
+      | 'Snippets' = 'GeneralSetting',
+    queryParam?: string
   ): Promise<void> {
     if (!this.mainWindow) return
 
@@ -1805,11 +1812,20 @@ class WindowManager {
 
       console.log('[Window] 找到设置插件:', settingPlugin.path)
 
+      const featureCode =
+        route === 'GeneralSetting'
+          ? 'main'
+          : route === 'PluginsSync'
+            ? 'ui.router?router=Plugins&panel=sync'
+            : route === 'Snippets' && queryParam
+              ? `ui.router?router=Snippets&id=${encodeURIComponent(queryParam)}`
+              : `ui.router?router=${route}`
+
       // 使用统一的 launch 方法启动设置插件
       const result = await api.launchPlugin({
         path: settingPlugin.path,
         type: 'plugin',
-        featureCode: route === 'GeneralSetting' ? 'main' : `ui.router?router=${route}`,
+        featureCode,
         name: '设置'
       })
 

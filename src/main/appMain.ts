@@ -9,6 +9,8 @@ import appsAPI from './api/renderer/commands'
 import pluginsAPI from './api/renderer/plugins'
 import appWatcher from './appWatcher'
 import agentUpdates from './core/agentUpdates/agentUpdatesMonitor'
+import pluginSyncManager from './core/pluginSync/pluginSyncManager'
+import snippetExpander from './core/snippets/snippetExpander'
 import {
   ensureMacAccessibilityPermission,
   focusAccessibilityPermissionWindow,
@@ -204,6 +206,16 @@ app.whenReady().then(async () => {
         void windowManager.showSettings('AgentUpdates')
       }
     )
+    pluginSyncManager.start(
+      /**
+       * 点开插件同步变更通知时直接打开设置中的插件同步确认面板。
+       * @returns 无返回值。
+       */
+      () => {
+        void windowManager.showSettings('PluginsSync')
+      }
+    )
+    snippetExpander.start()
   }
 
   // 处理文件关联打开：macOS pending 文件 / Windows 命令行参数
@@ -233,6 +245,8 @@ app.on('will-quit', () => {
   // 停止自有更新检查并取消未完成的下载，数据库随后按原有退出合同关闭。
   updater.cleanup()
   agentUpdates.stop()
+  void pluginSyncManager.stop()
+  snippetExpander.stop()
   // 停止应用目录监听
   appWatcher.stop()
   // 关闭 HTTP 服务器

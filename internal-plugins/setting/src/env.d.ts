@@ -6,6 +6,19 @@ import type { LocalEditionInfo } from '@shared/localEdition'
 import type { AgentAppId, AgentUpdatesSnapshot } from '@shared/agentUpdates'
 import type { AgentQuotaAction, AgentQuotaId, AgentQuotaState } from '@shared/agentQuota'
 import type {
+  ApplyPluginSyncChangesRequest,
+  ApplyPluginSyncChangesResult,
+  PluginSyncConfigPatch,
+  PluginSyncSnapshot
+} from '@shared/pluginSync'
+import type {
+  SnippetCategory,
+  SnippetItem,
+  SnippetSettings,
+  SnippetsSnapshot,
+  SnippetUpsertInput
+} from '@shared/snippets'
+import type {
   AiProviderInput,
   AiProviderMutationResult,
   AiProviderStore,
@@ -44,6 +57,52 @@ declare global {
         setAgentUpdatesAutoCheck: (enabled: boolean) => Promise<AgentUpdatesSnapshot>
         openAgentUpdatePage: (id: AgentAppId) => Promise<void>
         agentQuota: (id: AgentQuotaId, action: AgentQuotaAction) => Promise<AgentQuotaState>
+        pluginSyncGetSnapshot: () => Promise<PluginSyncSnapshot>
+        pluginSyncUpdateConfig: (patch: PluginSyncConfigPatch) => Promise<PluginSyncSnapshot>
+        pluginSyncAddManualPeer: (address: string) => Promise<PluginSyncSnapshot>
+        pluginSyncRemoveManualPeer: (address: string) => Promise<PluginSyncSnapshot>
+        pluginSyncCheckNow: () => Promise<PluginSyncSnapshot>
+        pluginSyncApplyChanges: (
+          request: ApplyPluginSyncChangesRequest
+        ) => Promise<ApplyPluginSyncChangesResult>
+        pluginSyncDismissChanges: () => Promise<PluginSyncSnapshot>
+        onPluginSyncStateChanged?: (callback: (snapshot: PluginSyncSnapshot) => void) => () => void
+        snippetsGetSnapshot: () => Promise<SnippetsSnapshot>
+        snippetsUpsert: (input: SnippetUpsertInput) => Promise<SnippetItem>
+        snippetsDelete: (id: string) => Promise<{ success: boolean }>
+        snippetsUpdateSettings: (patch: Partial<SnippetSettings>) => Promise<SnippetSettings>
+        snippetsSyncAihot: () => Promise<{
+          total: number
+          added: number
+          updated: number
+          syncedAt: number
+        }>
+        snippetsRestoreBuiltins: (categories?: SnippetCategory[]) => Promise<{ added: number }>
+        snippetsExecute: (
+          id: string,
+          variableValues?: Record<string, string>,
+          mode?: 'copy' | 'paste'
+        ) => Promise<{
+          success: boolean
+          mode: 'copy' | 'paste'
+          text: string
+          cursorOffsetLeft: number
+        }>
+        snippetsExportPack: (category?: SnippetCategory | 'all') => Promise<{
+          success: boolean
+          canceled?: boolean
+          exportPath?: string
+          error?: string
+        }>
+        snippetsImportPack: (rawJson?: string) => Promise<{
+          success: boolean
+          canceled?: boolean
+          added?: number
+          updated?: number
+          total?: number
+          error?: string
+        }>
+        onSnippetsStateChanged?: (callback: (snapshot: SnippetsSnapshot) => void) => () => void
         getLocalEditionInfo: () => Promise<LocalEditionInfo>
         // 数据库操作（主程序专用，直接操作 ZTOOLS 命名空间）
         dbPut: (key: string, data: any) => Promise<any>

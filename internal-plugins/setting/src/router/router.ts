@@ -47,6 +47,17 @@ const homeRoutes: MenuRouterItemType[] = [
     }
   },
   {
+    path: '/snippets',
+    name: 'Snippets',
+    component: () => import('@/views/SnippetsSetting/SnippetsSetting.vue'),
+    meta: {
+      menu: {
+        label: '快捷短语',
+        icon: 'i-z-text'
+      }
+    }
+  },
+  {
     path: '/plugins',
     name: 'Plugins',
     component: () => import('@/views/PluginsSetting/PluginsSetting.vue'),

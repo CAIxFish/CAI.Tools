@@ -1,3 +1,5 @@
+import type { InstantAnswerResult } from '@shared/instantAnswer'
+import type { SnippetItem } from '@shared/snippets'
 import type { MainPushGroup } from '../../composables/useMainPushResults'
 
 export interface NavigationGridRow {
@@ -8,6 +10,8 @@ export interface NavigationGridRow {
 
 interface BuildAggregateNavigationGridOptions {
   hasSearchContent: boolean
+  instantAnswer?: InstantAnswerResult | null
+  snippetResults?: SnippetItem[]
   bestSearchResults: any[]
   bestMatches: any[]
   recommendations: any[]
@@ -43,11 +47,19 @@ export function buildAggregateNavigationGrid(
   const rows: NavigationGridRow[] = []
 
   if (options.hasSearchContent) {
+    if (options.instantAnswer) {
+      rows.push({ type: 'instantAnswer', items: [options.instantAnswer] })
+    }
     appendGridRows(
       rows,
       'bestSearch',
       getVisibleItems(options.bestSearchResults, options.searchResultsExpanded, 2)
     )
+    if (options.snippetResults && options.snippetResults.length > 0) {
+      for (const snippet of options.snippetResults) {
+        rows.push({ type: 'snippet', items: [snippet] })
+      }
+    }
     appendGridRows(
       rows,
       'bestMatch',

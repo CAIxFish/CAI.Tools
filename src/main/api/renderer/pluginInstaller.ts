@@ -85,6 +85,8 @@ export interface PluginInstallerDeps {
   replacePluginPathReferences(pluginName: string, oldPath: string, newPath: string): void
   /** 校验插件配置的合法性 */
   validatePluginConfig(config: any, existing: any[]): { valid: boolean; error?: string }
+  /** 正式插件安装或更新成功后的通知回调（供插件同步清单自动更新） */
+  onPluginInstalled?: (plugin: any, sourcePackagePath?: string) => void
 }
 
 // ━━━ PluginInstallerAPI ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -220,7 +222,9 @@ export class PluginInstallerAPI {
   public async installPluginFromPath(filePath: string): Promise<any> {
     try {
       const { config, isZpx } = await this.readPluginJson(filePath)
-      return await this.installFromPackageFile(filePath, isZpx, config)
+      return await this.installFromPackageFile(filePath, isZpx, config, {
+        installedFrom: 'local'
+      })
     } catch (error: unknown) {
       console.error('[Plugins] 安装插件失败:', error)
       return { success: false, error: error instanceof Error ? error.message : '安装失败' }
@@ -321,6 +325,7 @@ export class PluginInstallerAPI {
       console.log(`[Plugins] 市场插件格式: ${isZpx ? 'ZPX' : 'ZIP（兼容）'}`)
 
       const result = await this.installFromPackageFile(tempFilePath, isZpx, marketConfig, {
+        installedFrom: 'market',
         // 市场返回的来源类型由服务端维护，优先于插件包内可被用户修改的字段。
         sourceType: plugin?.sourceType === 'closed_source' ? 'closed_source' : 'open_source'
       })
@@ -583,7 +588,11 @@ export class PluginInstallerAPI {
       }
 
       // 11. 保存到数据库
-      const pluginInfo = this.persistPlugin(pluginConfig, targetPath, { installedFrom: 'npm' })
+      const pluginInfo = this.persistPlugin(pluginConfig, targetPath, {
+        installedFrom: 'npm',
+        npmPackage: packageName,
+        useChinaMirror
+      })
 
       // 12. 清理临时文件
       try {
@@ -596,6 +605,7 @@ export class PluginInstallerAPI {
       this.logInstalledFeatures(pluginConfig, `从 npm 安装插件成功\nnpm 包名: ${packageName}`)
 
       this.deps.notifyPluginsChanged()
+      this.deps.onPluginInstalled?.(pluginInfo)
       return { success: true, plugin: pluginInfo }
     } catch (error: unknown) {
       console.error('[Plugins] 从 npm 安装插件失败:', error)
@@ -910,6 +920,10 @@ export class PluginInstallerAPI {
       try {
         this.logInstalledFeatures(authoritativeConfig)
         this.deps.notifyPluginsChanged()
+        this.deps.onPluginInstalled?.(
+          pluginInfo,
+          extra?.installedFrom === 'local' ? filePath : undefined
+        )
       } catch (error) {
         console.error('[Plugins] 通知插件列表更新失败:', error)
         warnings.push('插件已安装，但界面刷新失败')

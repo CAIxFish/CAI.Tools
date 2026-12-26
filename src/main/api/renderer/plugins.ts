@@ -6,6 +6,7 @@ import { removePluginArtifact } from '../../utils/pluginStorage.js'
 import { normalizeIconPath } from '../../common/iconUtils'
 import { isBundledInternalPlugin } from '../../core/internalPlugins'
 import lmdbInstance from '../../core/lmdb/lmdbInstance'
+import pluginSyncManager from '../../core/pluginSync/pluginSyncManager'
 import providerManager from '../../core/provider/providerManager'
 import windowManager from '../../managers/windowManager'
 import { pluginFeatureAPI } from '../plugin/feature'
@@ -106,7 +107,19 @@ export class PluginsAPI {
       notifyPluginsChanged: () => this.notifyPluginsChanged(),
       replacePluginPathReferences: (name, oldPath, newPath) =>
         this.replacePluginPathReferences(name, oldPath, newPath),
-      validatePluginConfig: (config, existing) => this.validatePluginConfig(config, existing)
+      validatePluginConfig: (config, existing) => this.validatePluginConfig(config, existing),
+      onPluginInstalled: (plugin, sourcePackagePath) => {
+        void pluginSyncManager.onLocalPluginUpserted(plugin, sourcePackagePath)
+      }
+    })
+    // 绑定局域网插件同步宿主适配器（只同步新增与更新，复用统一正式安装链路）。
+    pluginSyncManager.bindHostAdapter({
+      readInstalledPlugins: () => this.readInstalledPlugins(),
+      installFromMarket: (pluginName) =>
+        this.installer.installPluginFromMarket({ name: pluginName }),
+      installFromNpm: (packageName, useChinaMirror) =>
+        this.installer.installPluginFromNpm(packageName, useChinaMirror),
+      installFromPath: (filePath) => this.installer.installPluginFromPath(filePath)
     })
     this.setupIPC()
   }
@@ -866,6 +879,8 @@ export class PluginsAPI {
         } catch (error) {
           console.error('[Plugins] 删除插件目录失败:', error)
         }
+        // 正式插件卸载后自动增量更新共享插件清单。
+        void pluginSyncManager.onLocalPluginRemoved(pluginInfo.name)
       } else {
         console.log('[Plugins] 开发中插件，保留目录:', pluginPath)
       }

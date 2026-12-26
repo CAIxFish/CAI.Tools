@@ -30,7 +30,10 @@ export const HOST_STORAGE_KEYS = {
   mcpDataGuard: 'mcp-data-guard',
   mcpAuditLog: 'mcp-audit-log',
   passwordVaultConfig: 'password-vault-config',
-  passwordVaultItems: 'password-vault-items'
+  passwordVaultItems: 'password-vault-items',
+  pluginSync: 'plugin-sync',
+  snippets: 'snippets',
+  snippetsSettings: 'snippets-settings'
 } as const
 
 export const LEGACY_CAMEL_CASE_STORAGE_KEYS = {

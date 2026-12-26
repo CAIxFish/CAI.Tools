@@ -33,6 +33,15 @@
     </div>
     <!-- 有搜索时：搜索结果 -->
     <div v-if="hasSearchContent" class="search-results">
+      <!-- 万能即时答案卡片（计算器/换算/时间戳/色块/Cron/UUID） -->
+      <InstantAnswerCard
+        v-if="instantAnswer"
+        :answer="instantAnswer"
+        :selected="isInstantAnswerSelected"
+        @copy="$emit('copy-instant-answer', $event)"
+        @regenerate="$emit('regenerate-instant-answer')"
+      />
+
       <!-- 最佳搜索结果（模糊搜索） -->
       <CollapsibleList
         v-if="bestSearchResults.length > 0"
@@ -47,6 +56,16 @@
         @select="$emit('select', $event)"
         @contextmenu="(app) => $emit('contextmenu', app, 'search')"
         @update:expanded="$emit('update:search-results-expanded', $event)"
+      />
+
+      <!-- 快捷短语与提示词匹配结果 -->
+      <SnippetResultList
+        v-if="snippetResults.length > 0"
+        :items="snippetResults"
+        :selected-index="snippetSelectedIndex"
+        @select="$emit('select-snippet', $event)"
+        @copy="$emit('copy-snippet', $event)"
+        @open-manage="$emit('open-snippets-manage')"
       />
 
       <!-- 最佳匹配（匹配指令：regex/img/files） -->
@@ -112,15 +131,21 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { InstantAnswerResult } from '@shared/instantAnswer'
+import type { SnippetItem } from '@shared/snippets'
 import type { MainPushGroup, MainPushItem } from '../../composables/useMainPushResults'
 import CollapsibleList from '../common/CollapsibleList.vue'
 import MainPushList from '../common/MainPushList.vue'
+import InstantAnswerCard from './InstantAnswerCard.vue'
+import SnippetResultList from './SnippetResultList.vue'
 
 interface Props {
   searchQuery: string
   pastedImage?: string | null
   pastedFiles?: any[] | null
   pastedText?: string | null
+  instantAnswer?: InstantAnswerResult | null
+  snippetResults?: SnippetItem[]
   bestSearchResults: any[]
   bestMatches: any[]
   recommendations: any[]
@@ -146,6 +171,8 @@ interface Props {
 type ContextMenuSource = 'history' | 'pinned' | 'search' | 'recommendation'
 
 const props = withDefaults(defineProps<Props>(), {
+  instantAnswer: null,
+  snippetResults: () => [],
   recentExpanded: false,
   pinnedExpanded: false,
   searchResultsExpanded: false,
@@ -159,6 +186,11 @@ defineEmits<{
   'select-recommendation': [item: any]
   'select-main-push': [group: MainPushGroup, item: MainPushItem]
   'enter-main-push-app': [group: MainPushGroup]
+  'copy-instant-answer': [payload: { text: string; keepOpen?: boolean }]
+  'regenerate-instant-answer': []
+  'select-snippet': [item: SnippetItem]
+  'copy-snippet': [item: SnippetItem]
+  'open-snippets-manage': []
   contextmenu: [app: any, source: ContextMenuSource]
   'update:pinned-order': [apps: any[]]
   'height-changed': []
@@ -172,6 +204,31 @@ defineEmits<{
 // 是否有搜索内容
 const hasSearchContent = computed(() => {
   return !!(props.searchQuery.trim() || props.pastedImage || props.pastedText || props.pastedFiles)
+})
+
+const isInstantAnswerSelected = computed(() => {
+  const row = props.navigationGrid[props.selectedRow]
+  return row?.type === 'instantAnswer'
+})
+
+// 计算当前选中行在快捷短语列表中的索引（每行 1 条）。
+const snippetSelectedIndex = computed(() => {
+  const grid = props.navigationGrid
+  if (grid.length === 0 || props.selectedRow >= grid.length) {
+    return -1
+  }
+  const currentRow = grid[props.selectedRow]
+  if (currentRow?.type !== 'snippet') {
+    return -1
+  }
+  let startRow = 0
+  for (let i = 0; i < grid.length; i += 1) {
+    if (grid[i].type === 'snippet') {
+      startRow = i
+      break
+    }
+  }
+  return props.selectedRow - startRow
 })
 
 // 计算指定类型在列表中的绝对索引

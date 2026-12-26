@@ -15,6 +15,7 @@ const ACCOUNT_EXACT_KEYS = new Set([
   'ZTOOLS/ai-models',
   'ZTOOLS/web-search-engines',
   'ZTOOLS/avatar',
+  toHostDocId(HOST_STORAGE_KEYS.snippets),
   'SYNC/profile',
   'SYNC/private-session'
 ])
@@ -38,6 +39,8 @@ const DEVICE_EXACT_KEYS = new Set([
   toHostDocId(HOST_STORAGE_KEYS.mcpAuditLog),
   toHostDocId(HOST_STORAGE_KEYS.passwordVaultConfig),
   toHostDocId(HOST_STORAGE_KEYS.passwordVaultItems),
+  toHostDocId(HOST_STORAGE_KEYS.pluginSync),
+  toHostDocId(HOST_STORAGE_KEYS.snippetsSettings),
   // 已移除功能的旧数据继续留在设备库，兼容旧版数据和备份。
   'ZTOOLS/hybrid-flows',
   'ZTOOLS/dsh-plugins',

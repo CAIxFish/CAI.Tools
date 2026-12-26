@@ -1708,6 +1708,137 @@ window.ztools = {
      */
     agentQuota: (id, action) => electron.ipcRenderer.invoke('internal:agent-quota', id, action),
 
+    // ==================== 局域网插件互联 API ====================
+    /**
+     * 获取当前设备的局域网插件互联状态、在线对端与待确认差异快照。
+     * @returns {Promise<object>} 插件同步状态快照。
+     */
+    pluginSyncGetSnapshot: () => electron.ipcRenderer.invoke('internal:plugin-sync-get-snapshot'),
+    /**
+     * 保存局域网插件互联配置（开关、口令、端口、检查间隔等）。
+     * @param {object} patch 需要更新的配置字段。
+     * @returns {Promise<object>} 更新后的状态快照。
+     */
+    pluginSyncUpdateConfig: (patch) =>
+      electron.ipcRenderer.invoke('internal:plugin-sync-update-config', patch),
+    /**
+     * 手动添加一个局域网对端地址（IP 或 IP:端口），用于禁广播或跨网段环境兜底。
+     * @param {string} address 对端地址字符串。
+     * @returns {Promise<object>} 添加并检查后的状态快照。
+     */
+    pluginSyncAddManualPeer: (address) =>
+      electron.ipcRenderer.invoke('internal:plugin-sync-add-manual-peer', address),
+    /**
+     * 移除一个手动添加的对端地址。
+     * @param {string} address 待移除的对端地址字符串。
+     * @returns {Promise<object>} 更新后的状态快照。
+     */
+    pluginSyncRemoveManualPeer: (address) =>
+      electron.ipcRenderer.invoke('internal:plugin-sync-remove-manual-peer', address),
+    /**
+     * 手动触发一次局域网对端探测与清单比对（只检测新增和更新，不自动安装）。
+     * @returns {Promise<object>} 检查完成后的状态快照。
+     */
+    pluginSyncCheckNow: () => electron.ipcRenderer.invoke('internal:plugin-sync-check-now'),
+    /**
+     * 执行用户勾选确认后的插件新增安装与版本更新。
+     * @param {object} request 用户勾选的变更项列表。
+     * @returns {Promise<object>} 逐项执行结果及刷新后的快照。
+     */
+    pluginSyncApplyChanges: (request) =>
+      electron.ipcRenderer.invoke('internal:plugin-sync-apply-changes', request),
+    /**
+     * 暂缓当前批次的变更提醒（不修改本机插件）。
+     * @returns {Promise<object>} 更新后的状态快照。
+     */
+    pluginSyncDismissChanges: () =>
+      electron.ipcRenderer.invoke('internal:plugin-sync-dismiss-changes'),
+    /**
+     * 监听局域网插件互联状态变化。
+     * @param {(snapshot: object) => void} callback 状态回调。
+     * @returns {() => void} 取消监听函数。
+     */
+    onPluginSyncStateChanged: (callback) => {
+      const handler = (_event, snapshot) => callback(snapshot)
+      electron.ipcRenderer.on('plugin-sync-state-changed', handler)
+      return () => {
+        electron.ipcRenderer.removeListener('plugin-sync-state-changed', handler)
+      }
+    },
+
+    // ==================== 快捷短语与提示词库 API ====================
+    /**
+     * 获取快捷短语库完整快照（短语条目与全局设置）。
+     * @returns {Promise<object>} 短语库快照。
+     */
+    snippetsGetSnapshot: () => electron.ipcRenderer.invoke('internal:snippets-get-snapshot'),
+    /**
+     * 新增或更新一条快捷短语。
+     * @param {object} input 短语表单载荷。
+     * @returns {Promise<object>} 保存后的短语条目。
+     */
+    snippetsUpsert: (input) => electron.ipcRenderer.invoke('internal:snippets-upsert', input),
+    /**
+     * 按 ID 删除指定短语。
+     * @param {string} id 短语 ID。
+     * @returns {Promise<{ success: boolean }>} 删除结果。
+     */
+    snippetsDelete: (id) => electron.ipcRenderer.invoke('internal:snippets-delete', id),
+    /**
+     * 更新快捷短语模块设置。
+     * @param {object} patch 需要更新的设置字段。
+     * @returns {Promise<object>} 更新后的完整设置。
+     */
+    snippetsUpdateSettings: (patch) =>
+      electron.ipcRenderer.invoke('internal:snippets-update-settings', patch),
+    /**
+     * 从 aihot.news/prompts 在线同步最新提示词。
+     * @returns {Promise<{ total: number, added: number, updated: number, syncedAt: number }>} 同步统计。
+     */
+    snippetsSyncAihot: () => electron.ipcRenderer.invoke('internal:snippets-sync-aihot'),
+    /**
+     * 补回已删除的内置短语包。
+     * @param {string[]} [categories] 可选分类过滤列表。
+     * @returns {Promise<{ added: number }>} 补回条数。
+     */
+    snippetsRestoreBuiltins: (categories) =>
+      electron.ipcRenderer.invoke('internal:snippets-restore-builtins', categories),
+    /**
+     * 渲染并复制或粘贴指定短语。
+     * @param {string} id 短语 ID。
+     * @param {Record<string, string>} [variableValues] 交互变量键值表。
+     * @param {'copy' | 'paste'} [mode] 执行模式。
+     * @returns {Promise<object>} 执行结果。
+     */
+    snippetsExecute: (id, variableValues, mode) =>
+      electron.ipcRenderer.invoke('internal:snippets-execute', id, variableValues, mode),
+    /**
+     * 导出指定分类或全部短语为 JSON 文件。
+     * @param {string} [category] 导出的分类或 `'all'`。
+     * @returns {Promise<object>} 导出结果。
+     */
+    snippetsExportPack: (category) =>
+      electron.ipcRenderer.invoke('internal:snippets-export-pack', category),
+    /**
+     * 导入短语包（传入 JSON 文本或打开文件选择器）。
+     * @param {string} [rawJson] 可选 JSON 文本。
+     * @returns {Promise<object>} 导入结果。
+     */
+    snippetsImportPack: (rawJson) =>
+      electron.ipcRenderer.invoke('internal:snippets-import-pack', rawJson),
+    /**
+     * 监听短语库状态实时变化。
+     * @param {(snapshot: object) => void} callback 状态回调。
+     * @returns {() => void} 取消监听函数。
+     */
+    onSnippetsStateChanged: (callback) => {
+      const handler = (_event, snapshot) => callback(snapshot)
+      electron.ipcRenderer.on('snippets-state-changed', handler)
+      return () => {
+        electron.ipcRenderer.removeListener('snippets-state-changed', handler)
+      }
+    },
+
     // ==================== HTTP 服务 API ====================
     httpServerGetConfig: async () =>
       await electron.ipcRenderer.invoke('internal:http-server-get-config'),

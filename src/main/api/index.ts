@@ -11,12 +11,14 @@ import appsAPI from './renderer/commands'
 import localShortcutsAPI from './renderer/localShortcuts'
 import pluginsAPI from './renderer/plugins'
 import settingsAPI from './renderer/settings'
+import snippetsRendererAPI from './renderer/snippets'
 import storageAPI from './renderer/storage'
 import { registerLocalCapabilities } from './renderer/localCapabilities'
 import updater from './updater'
 import systemAPI from './renderer/system'
 import { systemSettingsAPI } from './renderer/systemSettings'
 import windowAPI from './renderer/window'
+import snippetManager from '../core/snippets/snippetManager'
 
 // 插件专用API
 import clipboardManager from '../managers/clipboardManager' // paste API 需要暂停剪贴板监听
@@ -120,6 +122,12 @@ class APIManager {
     pluginsAPI.setCommandsCacheInvalidator(() => appsAPI.invalidateCommandsCache(false))
     windowAPI.init(mainWindow)
     settingsAPI.init(mainWindow, pluginManager)
+    // 绑定短语管理器运行期能力并注册主搜索框短语检索/执行通道。
+    snippetManager.bindRuntime({
+      hideWindow: (restorePreviousFocus) => windowManager.hideWindow(restorePreviousFocus),
+      temporaryCancelWatch: () => clipboardManager.temporaryCancelWatch()
+    })
+    snippetsRendererAPI.init()
     storageAPI.init()
     systemAPI.init(mainWindow)
     systemSettingsAPI.init()
