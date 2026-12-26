@@ -6,11 +6,11 @@
  * @returns 无返回值。
  */
 function mountPasteBoard(root, values, send) {
-  root.innerHTML = `<header><strong>悬浮粘贴板</strong><small></small><button aria-label="关闭" title="退出 Esc">×</button></header>
+  root.innerHTML = `<header><strong>悬浮粘贴板</strong><small></small><button aria-label="关闭" title="关闭悬浮板">×</button></header>
  <div class="switch"><button>自由点选</button><button>按顺序</button></div>
- <p>先定位输入框，再点选内容。可重复使用。</p>
+ <p>先定位输入框，再点选内容。可跨窗口重复使用。</p>
  <div class="entries"></div>
- <div class="bar"><button>重置进度</button><span role="status">仅在原窗口生效</span></div>`
+ <div class="bar"><button>重置进度</button><span role="status">切窗口保持显示 · 手动关闭</span></div>`
   const [exit, free, seq, reset] = root.querySelectorAll('button')
   const used = new Set()
   let busy = false,
@@ -50,7 +50,7 @@ function mountPasteBoard(root, values, send) {
       ? next < 0
         ? '已用完。可重置或切换到自由点选。'
         : '定位输入框后点击高亮项，不自动跳转。'
-      : '先定位输入框，再点选内容。可重复使用。'
+      : '先定位输入框，再点选内容。可跨窗口重复使用。'
     ;[...list.children].forEach((b, i) => {
       b.disabled = busy || (ordered && next !== i)
       b.classList.toggle('current', ordered && next === i)
@@ -69,11 +69,11 @@ function mountPasteBoard(root, values, send) {
       busy = true
       paint()
       try {
-        // 宿主确认按键已发送后才标记，失败允许重新定位。
+        // 宿主确认按键已发送后才标记，失败时保留悬浮板允许重新点击目标输入框。
         if (await send(i)) {
           used.add(i)
           status.textContent = '已发送第 ' + (i + 1) + ' 项'
-        } else status.textContent = '未发送，请检查输入位置'
+        } else status.textContent = '请先点击目标窗口输入框，再点选内容'
       } catch {
         status.textContent = '发送失败，请重新打开'
       } finally {

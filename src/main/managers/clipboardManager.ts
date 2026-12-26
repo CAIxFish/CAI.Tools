@@ -1102,6 +1102,67 @@ class ClipboardManager {
   }
 
   /**
+   * 读取连续粘贴队列的单行摘要文本，仅用于非交互 HUD 展示当前与下一条待贴内容。
+   * @param ids 按粘贴顺序排列的记录编号，可重复。
+   * @returns 与队列一一对应的单行截断摘要数组。
+   */
+  public getQueueTextPreviews(ids: string[]): Promise<string[]> {
+    return this.enqueueHistory(async () => {
+      const docs = await this.loadHistoryDocs(ids)
+      return docs.map((doc) => {
+        const compact = String(doc.content ?? '')
+          .replace(/\s+/g, ' ')
+          .trim()
+        if (!compact) return '空白文本'
+        return compact.length > 48 ? `${compact.slice(0, 48)}…` : compact
+      })
+    })
+  }
+
+  /**
+   * 读取上次保存的悬浮粘贴板屏幕坐标。
+   * @returns 合法坐标对象，未保存或格式无效时返回 null。
+   */
+  public getFloatingBoardPosition(): { x: number; y: number } | null {
+    try {
+      const current = api.dbGet('settings-general')
+      const pos = current?.clipboardFloatingBoardPosition
+      if (
+        pos &&
+        typeof pos === 'object' &&
+        typeof pos.x === 'number' &&
+        typeof pos.y === 'number' &&
+        Number.isFinite(pos.x) &&
+        Number.isFinite(pos.y)
+      ) {
+        return { x: Math.round(pos.x), y: Math.round(pos.y) }
+      }
+      return null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * 持久化悬浮粘贴板最近一次拖拽后的屏幕坐标，不影响通用设置其他字段。
+   * @param x 窗口左上角横坐标。
+   * @param y 窗口左上角纵坐标。
+   * @returns 无返回值。
+   */
+  public saveFloatingBoardPosition(x: number, y: number): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return
+    try {
+      const current = api.dbGet('settings-general') || {}
+      api.dbPut('settings-general', {
+        ...current,
+        clipboardFloatingBoardPosition: { x: Math.round(x), y: Math.round(y) }
+      })
+    } catch {
+      // 位置记忆属于非关键偏好，写入失败不影响悬浮板正常使用。
+    }
+  }
+
+  /**
    * 完整校验并按顺序写入历史内容，不移除原记录。
    * @param ids 用户按取用顺序选择的历史记录 ID。
    * @param paste 可选的宿主目标校验和粘贴操作。

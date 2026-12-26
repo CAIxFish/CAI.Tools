@@ -164,11 +164,14 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
         button.click()
         await new Promise(resolve => setTimeout(resolve,0))
         document.querySelector('#dock [data-action=board]').click()
+        await new Promise(resolve=>setTimeout(resolve,0))
+        const directNoModal = !document.querySelector('dialog.queue-edit[open]')
+        document.querySelector('#dock [data-action=edit-board]').click()
         document.querySelector('.queue-edit .primary').click()
         await new Promise(resolve=>setTimeout(resolve,0))
         document.querySelector('#multi-mode').click()
         await new Promise(resolve=>setTimeout(resolve,100))
-        return {visible,calls, held:editing.some(([active,ok])=>active&&ok), released:editing.at(-1)}
+        return {visible,directNoModal,calls, held:editing.some(([active,ok])=>active&&ok), released:editing.at(-1)}
 
       } finally {
         window.clipboardHistory = bridge
@@ -178,11 +181,13 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
     )
     expect(queue).toEqual({
       visible: true,
+      directNoModal: true,
       held: true,
       released: [false, true],
       calls: [
         ['queue', ['e2e-second', 'e2e-first']],
         ['queue', ['e2e-second', 'e2e-first']],
+        ['board', ['e2e-second', 'e2e-first']],
         ['board', ['e2e-second', 'e2e-first']]
       ]
     })
@@ -331,7 +336,7 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
       'document.querySelector("[data-id=e2e-first] [data-action=toggle-detail]").click()'
     )
 
-    // 多选模式下点击小眼睛查看单条详情，不应改变勾选状态。
+    // 多选模式下按点选顺序编号（1, 2），点击小眼睛查看单条详情不应改变勾选状态。
     await inPlugin(app, 'document.querySelector("#multi-mode").click()')
     await inPlugin(app, 'document.querySelector("[data-id=e2e-second]").click()')
     await inPlugin(app, 'document.querySelector("[data-id=e2e-first]").click()')
@@ -346,6 +351,8 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
           imageSelected: document.querySelector('[data-id=e2e-image]').classList.contains('selected'),
           firstSelected: document.querySelector('[data-id=e2e-first]').classList.contains('selected'),
           secondSelected: document.querySelector('[data-id=e2e-second]').classList.contains('selected'),
+          secondBadge: document.querySelector('[data-id=e2e-second] .check')?.textContent,
+          firstBadge: document.querySelector('[data-id=e2e-first] .check')?.textContent,
           detailExpanded: document.querySelector('[data-id=e2e-image] [data-action=toggle-detail]').getAttribute('aria-expanded'),
           batchPreview: document.querySelector('#detail').classList.contains('batch-preview')
         })`
@@ -354,13 +361,15 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
       imageSelected: false,
       firstSelected: true,
       secondSelected: true,
+      secondBadge: '1',
+      firstBadge: '2',
       detailExpanded: 'true',
       batchPreview: false
     })
     await inPlugin(app, 'document.querySelector("[data-action=copy]").click()')
     await expect
       .poll(() => app.evaluate(() => Reflect.get(globalThis, 'clipboardHistoryE2EWrites')))
-      .toEqual([firstText, `${firstText}\n${secondText}`])
+      .toEqual([firstText, `${secondText}\n${firstText}`])
     await inPlugin(app, 'document.querySelector("#multi-mode").click()')
 
     // 单击超长文本预览行时不展开详情；点击小眼睛后预览的排版范围有上限，鼠标命中测试留到第二击。
@@ -540,6 +549,145 @@ test('从主搜索使用剪贴板历史并在清理后保留收藏', async () =>
       }
     )
     expect(clicked).toEqual([1])
+  } finally {
+    await inPlugin(app, 'window.ztools.outPlugin(true)').catch(() => {})
+    await app.close()
+  }
+})
+
+test('移除智能合并、支持跨搜索连续点选且长列表顶部隐藏加载更多', async () => {
+  const info = test.info()
+  const root = info.outputPath('isolated-data-search-and-more')
+  await seedHistory(root)
+  const app = await electron.launch({
+    args: [projectRoot],
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      ZTOOLS_DATA_ROOT: root,
+      ZTOOLS_LEGACY_USER_DATA_PATH: path.join(root, 'legacy'),
+      ZTOOLS_E2E: '1',
+      ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+    }
+  })
+  try {
+    const host = await app.firstWindow()
+    const search = host.locator('.search-input')
+    await expect(search).toBeVisible()
+    await search.fill('剪贴板')
+    await host.locator('.app-item, .list-item').filter({ hasText: '剪贴板' }).first().click()
+    await expect
+      .poll(() => inPlugin(app, 'document.querySelectorAll("#list [data-id]").length'))
+      .toBe(3)
+
+    // 1. 跨搜索连续点选：先选第一条（1），搜索第二条并勾选（2），验证点选顺序、无智能合并整理框与角标编号。
+    const crossSearch = await inPlugin(
+      app,
+      `(async () => {
+        const bridge = window.clipboardHistory
+        Object.defineProperty(navigator, 'platform', { value: 'Win32', configurable: true })
+        try {
+          document.querySelector('#multi-mode').click()
+          document.querySelector('[data-id=e2e-first]').click()
+          const input = document.querySelector('#search')
+          input.value = '评审'
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+          await new Promise((r) => setTimeout(r, 300))
+          const secondRow = document.querySelector('[data-id=e2e-second]')
+          secondRow?.click()
+          const noteAfterSecond = document.querySelector('#library-note')?.textContent || ''
+          const queueText = document.querySelector('#dock [data-action=queue]')?.textContent || ''
+          document.querySelector('#dock [data-action=edit-board]').click()
+          const dialog = document.querySelector('dialog.queue-edit')
+          const editorText = dialog?.textContent || ''
+          const editorValues = Array.from(dialog?.querySelectorAll('textarea') || []).map((el) => el.value)
+          const hasDetails = Boolean(dialog?.querySelector('details'))
+          dialog?.close()
+          // 清除搜索后两项仍保持勾选与点选顺序角标（1、2）。
+          document.querySelector('#clear-search').click()
+          await new Promise((r) => setTimeout(r, 250))
+          const selectedEntries = Array.from(document.querySelectorAll('#list [data-id].selected')).map((el) => [
+            el.dataset.id,
+            el.querySelector('.check')?.textContent || ''
+          ])
+          return { noteAfterSecond, queueText, editorHasSmartMerge: editorText.includes('智能合并'), hasDetails, editorCount: editorValues.length, editorStarts: editorValues.map((v) => v.slice(0, 4)), selectedEntries }
+        } finally {
+          window.clipboardHistory = bridge
+          delete navigator.platform
+        }
+      })()`
+    )
+    expect(crossSearch).toEqual({
+      noteAfterSecond: expect.stringContaining('已选 2 条'),
+      queueText: '连续粘贴 · 2',
+      editorHasSmartMerge: false,
+      hasDetails: false,
+      editorCount: 2,
+      editorStarts: ['  松林', '评审议程'],
+      selectedEntries: [
+        ['e2e-first', '1'],
+        ['e2e-second', '2']
+      ]
+    })
+
+    // 截取多选点选编号与底部操作栏的插件可见区域用于视觉验收。
+    const multiShot = await app.evaluate(async ({ webContents }, entry) => {
+      const view = webContents.getAllWebContents().find((item) => item.getURL().includes(entry))
+      return (await view!.capturePage()).toPNG().toString('base64')
+    }, pluginEntry)
+    await fs.writeFile(
+      info.outputPath('clipboard-multiselect-numbered.png'),
+      Buffer.from(multiShot, 'base64')
+    )
+
+    // 2. 长列表（total=120，首屏 50 条）处于顶部时，底部「加载更多」应保持隐藏；滚到底部后触发加载。
+    const loadMoreBehavior = await inPlugin(
+      app,
+      `(async () => {
+        const bridge = window.clipboardHistory
+        const makeItems = (offset, limit) => Array.from({ length: Math.min(limit, Math.max(0, 120 - offset)) }, (_, idx) => ({
+          id: 'bulk-' + (offset + idx),
+          type: 'text',
+          preview: '长列表条目 ' + (offset + idx),
+          content: '长列表条目 ' + (offset + idx),
+          timestamp: Date.now() - (offset + idx) * 1000,
+          available: true,
+          favorite: false
+        }))
+        window.clipboardHistory = {
+          invoke: async (op, payload) => {
+            if (op === 'list') {
+              return { success: true, items: makeItems(payload.offset, payload.limit), total: 120 }
+            }
+            return bridge.invoke(op, payload)
+          }
+        }
+        try {
+          document.querySelector('#multi-mode').click()
+          document.querySelector('#type-filter').value = 'text'
+          document.querySelector('#type-filter').dispatchEvent(new Event('change'))
+          await new Promise((r) => setTimeout(r, 150))
+          const list = document.querySelector('#list')
+          const more = document.querySelector('#load-more')
+          const hiddenAtTop = more.hidden
+          const countAfterFirst = list.querySelectorAll('[data-id]').length
+          list.scrollTop = list.scrollHeight
+          list.dispatchEvent(new Event('scroll'))
+          await new Promise((r) => setTimeout(r, 150))
+          const countAfterScroll = list.querySelectorAll('[data-id]').length
+          const hiddenAfterSecondPage = more.hidden
+          return { hiddenAtTop, countAfterFirst, countAfterScroll, hiddenAfterSecondPage }
+        } finally {
+          window.clipboardHistory = bridge
+        }
+      })()`
+    )
+    expect(loadMoreBehavior).toEqual({
+      hiddenAtTop: true,
+      countAfterFirst: 50,
+      countAfterScroll: 100,
+      hiddenAfterSecondPage: true
+    })
   } finally {
     await inPlugin(app, 'window.ztools.outPlugin(true)').catch(() => {})
     await app.close()

@@ -1,6 +1,6 @@
 /**
- * 用独立副本整理队列。智能合并输出单独一项，不覆盖历史。
- * @param original 历史中的初始正文。
+ * 用独立副本整理悬浮粘贴板队列，不覆盖剪贴板历史记录。
+ * @param original 历史中的初始正文列表。
  * @param launch 把编辑结果交给悬浮窗的回调。
  * @returns 编辑对话框，供宿主跟踪关闭和焦点状态。
  */
@@ -11,38 +11,20 @@ function editPasteBoard(original, launch) {
  <p>拖动编号排序，直接修改文本。打开后将显示内容摘要。</p>
  <div class="edit-list"></div>
  <div class="bar"><button>＋ 添加</button><button>反转</button><button>撤销</button></div>
- <details><summary>智能合并</summary><div class="bar"><select aria-label="合并格式">
- <option>换行</option><option>逗号</option><option>空格</option><option>制表符</option><option>直接拼接</option><option>SQL IN</option><option>JSON 数组</option><option>自定义</option></select>
- <input type="text" aria-label="分隔符" value=" | " hidden><label><input type="checkbox">去首尾空格</label><label><input type="checkbox">去重</label></div>
- <pre></pre><button>将合并结果加入队尾</button></details>
  <footer><span role="status"></span><button class="primary">打开悬浮板</button></footer>`
   document.body.append(d)
-  const [close, add, flip, undo, append, open] = d.querySelectorAll('button')
-  const [sep, trim, unique] = d.querySelectorAll('input')
-  const format = d.querySelector('select'),
-    list = d.querySelector('.edit-list'),
+  const [close, add, flip, undo, open] = d.querySelectorAll('button')
+  const list = d.querySelector('.edit-list'),
     msg = d.querySelector('[role=status]')
   const history = []
   let rows = original.slice(),
-    drag = null,
-    merged = ''
+    drag = null
+
   /**
-   * 更新转换预览和容量约束；不把输入内容拼进 HTML。
+   * 校验队列容量与空项状态，并同步按钮可用性。
    * @returns 无返回值。
    */
   function refresh() {
-    let values = rows.map((x) => (trim.checked ? x.trim() : x))
-    if (unique.checked) values = [...new Set(values)]
-    const f = format.selectedIndex
-    sep.hidden = f !== 7
-    merged =
-      f === 5
-        ? 'IN (' + values.map((x) => "'" + x.replaceAll("'", "''") + "'").join(', ') + ')'
-        : f === 6
-          ? JSON.stringify(values)
-          : values.join(['\n', ',', ' ', '\t', '', '', '', sep.value][f])
-    d.querySelector('pre').textContent =
-      merged.slice(0, 4096) + (merged.length > 4096 ? '…（仅预览前 4096 个字符）' : '')
     const total = rows.reduce((n, x) => n + x.length, 0)
     const problem =
       total > 1048576
@@ -56,9 +38,9 @@ function editPasteBoard(original, launch) {
     open.disabled = !!problem
     undo.disabled = !history.length
     add.disabled = rows.length >= 100
-    append.disabled = add.disabled || !!problem || !merged || total + merged.length > 1048576
     open.textContent = '打开悬浮板 · ' + rows.length
   }
+
   /**
    * 保留最近十步修改，关闭时随会话释放。
    * @returns 无返回值。
@@ -67,6 +49,7 @@ function editPasteBoard(original, launch) {
     history.push(rows.slice())
     if (history.length > 10) history.shift()
   }
+
   /**
    * 重新生成可拖动和可通过按钮排序的行。
    * @returns 无返回值。
@@ -123,6 +106,7 @@ function editPasteBoard(original, launch) {
     })
     refresh()
   }
+
   d.onkeydown = (e) => e.stopPropagation()
   d.onclick = (e) => e.stopPropagation()
   d.onclose = () => d.remove()
@@ -142,13 +126,6 @@ function editPasteBoard(original, launch) {
     draw()
     list.lastChild.querySelector('textarea').focus()
   }
-  append.onclick = () => {
-    snapshot()
-    rows.push(merged)
-    draw()
-    list.scrollTop = list.scrollHeight
-  }
-  for (const el of [sep, trim, unique, format]) el.oninput = refresh
   open.onclick = async () => {
     open.disabled = true
     try {

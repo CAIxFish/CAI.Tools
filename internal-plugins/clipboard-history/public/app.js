@@ -41,6 +41,7 @@ const settingsDialog = $('#dialog')
 const confirmDialog = $('#confirm')
 const menu = $('#context-menu')
 const selection = new Set()
+const selectedRecords = new Map()
 const rows = new Map()
 const previewRequests = new Map()
 const visibleThumbnails = new Set()
@@ -130,26 +131,37 @@ function notify(message) {
 }
 
 /**
- * 将已加载列表按当前操作范围提取，始终保留列表顺序。
- * @returns {Array<object>} 单选条目或当前勾选条目。
+ * 将当前选择提取为有序列表；多选模式严格按点选顺序排列，并保留被搜索或筛选隐藏的已选条目。
+ * @returns {Array<object>} 单选条目或按点选顺序排列的勾选条目。
  */
 function chosen() {
-  return items.filter((item) => (multiMode ? selection.has(item.id) : item.id === activeId))
+  if (!multiMode) {
+    return items.filter((item) => item.id === activeId)
+  }
+  const byId = new Map()
+  for (const [id, record] of selectedRecords.entries()) {
+    if (selection.has(id)) byId.set(id, record)
+  }
+  for (const item of items) {
+    if (selection.has(item.id)) byId.set(item.id, item)
+  }
+  // Set 遍历严格保持勾选插入顺序，使点选角标 ①②③ 与粘贴顺序完全一致。
+  return [...selection].map((id) => byId.get(id)).filter(Boolean)
 }
 
 /**
- * 从当前行向列表顶部取值，多选时仅使用勾选行，保持最早复制的排在前面。
+ * 构建连续粘贴/悬浮板有序文本编号：多选按点选顺序，单选从当前行向顶部按最早复制顺序排列。
  * @returns {string[]} 可以连续粘贴的文本编号，保留重复复制。
  */
 function queueIds() {
   if (!/Win/.test(navigator.platform)) return []
   const group = multiMode
     ? chosen()
-    : items.slice(0, items.findIndex((item) => item.id === activeId) + 1)
+    : items.slice(0, items.findIndex((item) => item.id === activeId) + 1).reverse()
   // 避免跳过失效行或夹杂的图片导致表单字段错位。
   if (group.length > maxSelection || group.some((item) => item.type !== 'text' || !item.available))
     return []
-  const ids = group.reverse().flatMap((item) => Array(item.repeatCount || 1).fill(item.id))
+  const ids = group.flatMap((item) => Array(item.repeatCount || 1).fill(item.id))
   return ids.length >= 2 && ids.length <= maxSelection ? ids : []
 }
 
@@ -337,14 +349,26 @@ function appendRows(page) {
 }
 
 /**
+ * 判断列表是否已接近底部，避免条目较多时底部长期占着「加载更多」按钮。
+ * @returns {boolean} 距离底部不足 110px 时返回 true。
+ */
+function isNearListBottom() {
+  return list.scrollHeight - list.scrollTop - list.clientHeight < 110
+}
+
+/**
  * 根据列表读取结果提供加载、失败或空状态引导。
  * @returns {void} 无返回值。
  */
 function paintListStatus() {
   const status = $('#list-message')
   const more = $('#load-more')
+  const hasMore = items.length > 0 && nextOffset < total
   status.hidden = items.length > 0
-  more.hidden = items.length === 0 || (listState !== 'error' && nextOffset >= total)
+  // 仅在加载下一页、请求失败或已滚至底部且仍有数据时显示底部按钮。
+  more.hidden =
+    items.length === 0 ||
+    (listState !== 'error' && (!hasMore || (listState !== 'loading' && !isNearListBottom())))
   more.disabled = listState === 'loading'
   more.textContent =
     listState === 'error' ? '加载失败，重试' : listState === 'loading' ? '正在加载…' : '加载更多'
@@ -399,7 +423,7 @@ function paintControls() {
   const note = $('#library-note')
   note.hidden = view === 'history' && !multiMode
   note.textContent = multiMode
-    ? `已选 ${selection.size} 条 · 空格勾选 · Esc 退出多选`
+    ? `已选 ${selection.size} 条 · 搜索时保留已选 · 空格勾选 · Esc 退出多选`
     : '收藏长期保留'
 }
 
@@ -419,6 +443,9 @@ async function readPages() {
     if (result.success) {
       // 新历史可在分页期间插入。重复条目不渲染，偏移仍使用原始页长度。
       const records = result.items.filter((item) => !rows.has(item.id))
+      for (const item of result.items) {
+        if (selection.has(item.id)) selectedRecords.set(item.id, item)
+      }
       items.push(...records)
       appendRows(records)
       total = result.total
@@ -429,6 +456,14 @@ async function readPages() {
       listState = 'ready'
       paintSelection()
       paintControls()
+      // 若整页均被去重跳过且仍有后续数据，自动继续拉取下一页避免卡在底部加载态。
+      if (!records.length && result.items.length > 0 && nextOffset < total && !pendingPage) {
+        pendingPage = {
+          version: listVersion,
+          payload: { ...page.payload, offset: nextOffset }
+        }
+        listState = 'loading'
+      }
     } else {
       listState = 'error'
       listError = result.reason
@@ -454,12 +489,13 @@ function queuePage() {
 }
 
 /**
- * 使旧筛选和旧选择失效，从第一页重新读取。
+ * 使旧筛选失效并从第一页重新读取；多选搜索/筛选时可保留已选记录。
  * @param {number} delay 查询发出前等待的毫秒数。
  * @param {boolean} preserveActive 是否在刷新同一分组时保留浏览焦点。
+ * @param {boolean} preserveSelection 是否保留当前多选集合与快照（用于跨搜索连续点选）。
  * @returns {void} 无返回值。
  */
-function refreshList(delay = 0, preserveActive = false) {
+function refreshList(delay = 0, preserveActive = false, preserveSelection = false) {
   clearTimeout(searchTimer)
   listVersion++
   pendingPage = null
@@ -468,7 +504,10 @@ function refreshList(delay = 0, preserveActive = false) {
   if (!preserveActive) activeId = null
   expandedId = null
   anchorId = null
-  selection.clear()
+  if (!preserveSelection) {
+    selection.clear()
+    selectedRecords.clear()
+  }
   items = []
   total = 0
   nextOffset = 0
@@ -589,7 +628,7 @@ function paintDetail(group, warning) {
     ${batch ? '<div class="merge-header"><h2>合并预览</h2><button data-action="deselect" class="text-button">退出多选</button></div>' : ''}
     ${detailWarning ? `<p class="warning">${escape(detailWarning)}</p>` : ''}
     <div class="content"></div>
-    ${batch && !detailWarning ? `<p class="detail-info">已选 ${group.length} 条，按列表顺序合并${item.type === 'text' ? '，文本间换行' : ''}</p>` : ''}
+    ${batch && !detailWarning ? `<p class="detail-info">已选 ${group.length} 条，按点选顺序合并${item.type === 'text' ? '，文本间换行' : ''}</p>` : ''}
   `
   const content = detail.querySelector('.content')
 
@@ -609,7 +648,7 @@ function paintDetail(group, warning) {
 }
 
 /**
- * 更新键盘焦点、勾选标记、详情按钮状态、预览和操作可用性，保留行节点供双击。
+ * 更新键盘焦点、勾选序号、详情按钮状态、预览和操作可用性，保留行节点供双击。
  * @returns {void} 无返回值。
  */
 function paintSelection() {
@@ -617,6 +656,9 @@ function paintSelection() {
   if (active) list.setAttribute('aria-activedescendant', active.id)
   else list.removeAttribute('aria-activedescendant')
   if (expandedId && !rows.has(expandedId)) expandedId = null
+
+  // 生成点选序号表（1 开始），让勾选角标直观对应后续连续粘贴与悬浮板顺序。
+  const orderMap = multiMode ? new Map([...selection].map((id, idx) => [id, idx + 1])) : null
 
   items.forEach((item, index) => {
     const row = rows.get(item.id)
@@ -631,7 +673,7 @@ function paintSelection() {
       if (!affordance.firstElementChild?.matches('.check')) {
         affordance.innerHTML = '<span class="check" aria-hidden="true"></span>'
       }
-      affordance.firstElementChild.textContent = checked ? '✓' : ''
+      affordance.firstElementChild.textContent = checked ? String(orderMap.get(item.id)) : ''
     } else if (affordance.firstElementChild?.matches('.check') || !affordance.firstElementChild) {
       affordance.innerHTML = index < 5 ? `<kbd class="quick-key">Alt+${index + 1}</kbd>` : ''
     }
@@ -655,7 +697,12 @@ function paintSelection() {
   const pasteButton = dock.querySelector('[data-action="paste"]')
   const queueButton = dock.querySelector('[data-action="queue"]')
   const size = queueIds().length
+  const editBoardButton = dock.querySelector('[data-action="edit-board"]')
   const boardButton = dock.querySelector('[data-action="board"]')
+  if (editBoardButton) {
+    editBoardButton.hidden = !size
+    editBoardButton.disabled = writing
+  }
   boardButton.hidden = !size
   boardButton.disabled = writing
   queueButton.hidden = !size
@@ -739,15 +786,17 @@ async function deleteRecords(ids) {
  */
 async function perform(action, group = chosen()) {
   if (!group.length || writing) return
-  if (action === 'board') {
+  if (action === 'board' || action === 'edit-board') {
     const ids = queueIds()
     if (!ids.length) return
-    // 编辑快照仅在本次对话框内存活，重复项按位置独立编辑。
-    const texts = new Map(items.map((item) => [item.id, item.content]))
-    const editor = editPasteBoard(
-      ids.map((id) => texts.get(id)),
-      (values) => write('board', { ids, values })
-    )
+    // 同时合并当前页与跨搜索已选快照，确保单选范围和跨搜索多选都能拿到完整正文。
+    const texts = new Map([...items, ...chosen()].map((item) => [item.id, item.content]))
+    const values = ids.map((id) => texts.get(id))
+    if (action === 'board') {
+      await write('board', { ids, values })
+      return
+    }
+    const editor = editPasteBoard(values, (edited) => write('board', { ids, values: edited }))
     // 从单选打开编辑器同样需要保护；关闭后若仍多选则继续保留。
     editor.addEventListener('close', () => syncClipboardEditing(), { once: true })
     syncClipboardEditing()
@@ -830,6 +879,7 @@ function setMultiMode(enabled) {
   quickPasteId = null
   rowClickOrigin = null
   selection.clear()
+  selectedRecords.clear()
   expandedId = null
   anchorId = activeId
   paintControls()
@@ -845,6 +895,7 @@ function setMultiMode(enabled) {
 function toggleSelection(range) {
   if (!activeId) return
   if (!range && selection.delete(activeId)) {
+    selectedRecords.delete(activeId)
     anchorId = activeId
     return
   }
@@ -857,7 +908,10 @@ function toggleSelection(range) {
     notify(`一次最多选择 ${maxSelection} 条记录。`)
     return
   }
-  for (const item of additions) selection.add(item.id)
+  for (const item of additions) {
+    selection.add(item.id)
+    selectedRecords.set(item.id, item)
+  }
   if (!range) anchorId = activeId
 }
 
@@ -960,6 +1014,7 @@ function onContextMenu(event) {
   expandedId = null
   if (multiMode && !selection.has(activeId)) {
     selection.clear()
+    selectedRecords.clear()
     toggleSelection(false)
   }
   paintControls()
@@ -971,7 +1026,7 @@ function onContextMenu(event) {
   menu.innerHTML = `
     <button data-action="copy" ${blocked ? 'disabled' : ''}>复制</button>
     <button data-action="paste" ${blocked ? 'disabled' : ''}>粘贴</button>
-    ${size ? `<button data-action="board">整理悬浮板</button><button data-action="queue">${multiMode ? '连续粘贴所选' : '从此处连续粘贴'}（${size}）</button>` : ''}
+    ${size ? `<button data-action="board">打开悬浮板</button><button data-action="edit-board">整理悬浮板</button><button data-action="queue">${multiMode ? '连续粘贴所选' : '从此处连续粘贴'}（${size}）</button>` : ''}
     <button data-action="favorite">${favorite ? '取消收藏' : '收藏'}</button>
     <button data-action="delete">删除记录</button>
   `
@@ -1099,15 +1154,16 @@ function onKeyUp(event) {
 }
 
 /**
- * 更新搜索内容并使上一查询的选择失效。
+ * 更新搜索内容并重新查询；多选模式下默认保留已选记录以支持跨搜索连续点选。
  * @param {string} value 当前搜索词。
  * @param {number} delay 查询防抖时间。
+ * @param {boolean} preserveSelection 是否保留当前多选记录。
  * @returns {void} 无返回值。
  */
-function setSearch(value, delay = 0) {
+function setSearch(value, delay = 0, preserveSelection = multiMode) {
   query = value
   if (search.value !== value) search.value = value
-  refreshList(delay)
+  refreshList(delay, false, preserveSelection)
 }
 
 /**
@@ -1241,6 +1297,7 @@ function leave() {
   $('#toast').textContent = ''
   items = []
   selection.clear()
+  selectedRecords.clear()
   clearRows()
   dock.hidden = true
 }
@@ -1258,7 +1315,7 @@ function enter() {
   type = 'all'
   counts = {}
   settings = null
-  setSearch('')
+  setSearch('', 0, false)
   list.focus({ preventScroll: true })
   void readSettings()
 }
@@ -1293,7 +1350,7 @@ function onClick(event) {
     case 'show-history':
       view = 'history'
       type = 'all'
-      setSearch('')
+      setSearch('', 0, false)
       list.focus({ preventScroll: true })
       break
     case 'load-more':
@@ -1310,6 +1367,7 @@ function onClick(event) {
     }
     case 'favorite':
     case 'delete':
+    case 'edit-board':
     case 'board':
     case 'queue':
     case 'copy':
@@ -1336,7 +1394,7 @@ function onSettingsSubmit(event) {
  */
 function onListScroll() {
   if (listState !== 'ready' || nextOffset >= total) return
-  if (list.scrollHeight - list.scrollTop - list.clientHeight < 110) queuePage()
+  if (isNearListBottom()) queuePage()
 }
 
 // 静态控件与委托事件只绑定一次，宿主缓存插件时通过生命周期更新数据。
@@ -1364,7 +1422,7 @@ search.addEventListener('input', (event) => {
 search.addEventListener('compositionend', () => setSearch(search.value, 120))
 $('#type-filter').addEventListener('change', (event) => {
   type = event.target.value
-  refreshList()
+  refreshList(0, false, multiMode)
 })
 $('#keep-visible').addEventListener('click', () => {
   keepVisible = !keepVisible

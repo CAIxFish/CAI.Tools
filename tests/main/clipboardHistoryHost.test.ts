@@ -10,6 +10,10 @@ vi.mock('../../resources/preload.js?asset', () => ({ default: 'fixture-preload.j
 
 const mocks = vi.hoisted(() => ({
   frame: { url: '' },
+  lastWindowOptions: null as Record<string, any> | null,
+  hudScripts: [] as string[],
+  panelHandlers: new Map<string, () => void>(),
+  panelPos: [100, 120] as [number, number],
   boardInit: vi.fn(),
   showPanel: vi.fn(),
   loadPanel: vi.fn().mockResolvedValue(undefined),
@@ -66,10 +70,18 @@ vi.mock('electron', () => ({
   app: { once: vi.fn() },
   screen: {
     getCursorScreenPoint: vi.fn(),
+    getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1280, height: 720 } }],
     getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 720 } })
   },
   BrowserWindow: class {
+    constructor(options?: Record<string, any>) {
+      mocks.lastWindowOptions = options ?? null
+    }
+    on = (event: string, listener: () => void): void => {
+      mocks.panelHandlers.set(event, listener)
+    }
     once = vi.fn()
+    getPosition = (): [number, number] => mocks.panelPos
     setIgnoreMouseEvents = vi.fn()
     loadURL = vi.fn().mockResolvedValue(undefined)
     isDestroyed = vi.fn().mockReturnValue(false)
@@ -86,7 +98,10 @@ vi.mock('electron', () => ({
           mocks.handlers.set(name, handler)
       },
       send: mocks.boardInit,
-      executeJavaScript: vi.fn().mockResolvedValue(undefined)
+      executeJavaScript: vi.fn().mockImplementation((script: string) => {
+        mocks.hudScripts.push(script)
+        return Promise.resolve(undefined)
+      })
     }
   },
   globalShortcut: {
@@ -260,6 +275,10 @@ describe('clipboard history host', () => {
   beforeEach(async () => {
     cancelPasteQueue()
     mocks.shortcuts.clear()
+    mocks.hudScripts.length = 0
+    mocks.panelHandlers.clear()
+    mocks.lastWindowOptions = null
+    mocks.panelPos = [100, 120]
     vi.clearAllMocks()
     mocks.handlers.clear()
     mocks.docs.clear()
@@ -569,14 +588,18 @@ describe('clipboard history host', () => {
     })
   })
 
-  it('pastes only on demand, keeps repeats and supports back and skip', async () => {
+  it('pastes only on demand, updates HUD previews, keeps repeats and supports back and skip', async () => {
     seed('a', { content: '一' })
     seed('b', { content: '二' })
     const ids = ['a', 'a', 'b']
     await startPasteQueue(ids, await clipboardManager.prepareTextQueue(ids), () => true)
     expect(mocks.writeText).not.toHaveBeenCalled()
+    expect(mocks.hudScripts[0]).toContain('"一"')
+    expect(mocks.hudScripts[0]).toContain('"1"')
     await mocks.shortcuts.get('Ctrl+V')!()
     await mocks.shortcuts.get('Ctrl+V')!()
+    expect(mocks.hudScripts.at(-1)).toContain('"二"')
+    expect(mocks.hudScripts.at(-1)).toContain('"（最后一项）"')
     mocks.shortcuts.get('Alt+Up')!()
     mocks.shortcuts.get('Alt+Down')!()
     await mocks.shortcuts.get('Ctrl+V')!()
@@ -640,10 +663,11 @@ describe('clipboard history host', () => {
     }
   })
 
-  it('limits the floating board to its own frame and sends edited values out of order without taking Ctrl+V', async () => {
+  it('keeps the floating board alive across window switches and external copies, remembers position, and closes on exit', async () => {
     seed('a', { content: '初始值' })
     seed('b', { content: '端口' })
     mocks.frame.url = pathToFileURL(path.join(pluginPath, 'board.html')).href
+    mocks.settings.clipboardFloatingBoardPosition = { x: 240, y: 180 }
     const ids = ['a', 'b']
     let active = true
     const values = ['地址', '3306', '地址,3306']
@@ -653,8 +677,11 @@ describe('clipboard history host', () => {
     })
     const pick = mocks.handlers.get('board:pick')!
     const event = { senderFrame: mocks.frame }
+    // 验证恢复了上次保存的屏幕坐标，且不抢占全局 Ctrl+V 与 Escape。
+    expect(mocks.lastWindowOptions).toMatchObject({ x: 240, y: 180 })
     expect(mocks.boardInit).toHaveBeenCalledWith('board:init', values)
     expect(mocks.shortcuts.has('Ctrl+V')).toBe(false)
+    expect(mocks.shortcuts.has('Escape')).toBe(false)
     expect(await pick({ senderFrame: { ...mocks.frame } }, 1)).toBe(false)
     expect(await pick(event, 3)).toBe(false)
     expect(mocks.writeText).not.toHaveBeenCalled()
@@ -665,9 +692,29 @@ describe('clipboard history host', () => {
       '3306',
       '地址,3306'
     ])
+    // 临时失去外部前台焦点或外部新复制时，悬浮板不会销毁；回到外部窗口后可继续点选。
     active = false
     expect(await pick(event, 0)).toBe(false)
-    expect(mocks.simulatePaste).toHaveBeenCalledTimes(4)
+    mocks.text = '切窗查资料顺手复制'
+    mocks.onClipboardChange!()
+    active = true
+    expect(await pick(event, 0)).toBe(true)
+    expect(mocks.simulatePaste).toHaveBeenCalledTimes(5)
+
+    // 拖动悬浮板后防抖保存新位置。
+    vi.useFakeTimers()
+    try {
+      mocks.panelPos = [310, 220]
+      mocks.panelHandlers.get('moved')?.()
+      vi.advanceTimersByTime(300)
+      expect(mocks.settings.clipboardFloatingBoardPosition).toEqual({ x: 310, y: 220 })
+    } finally {
+      vi.useRealTimers()
+    }
+
+    // 显式点击退出后结束会话，后续点选不再触发。
+    expect(await pick(event, 'exit')).toBe(false)
+    expect(await pick(event, 0)).toBe(false)
     expect(mocks.shortcuts.size).toBe(0)
   })
 

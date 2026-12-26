@@ -110,8 +110,7 @@
 .queue-edit .edit-row {
   margin: 4px 0;
 }
-.queue-edit textarea,
-.queue-edit input[type='text'] {
+.queue-edit textarea {
   font:
     13px/1.5 Consolas,
     monospace;
@@ -137,20 +136,8 @@
 .queue-edit footer {
   justify-content: flex-end;
 }
-.queue-edit pre {
-  background: var(--symbol);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 80px;
-  overflow: auto;
-  padding: 6px;
-}
 .queue-edit [role='status'] {
   color: var(--warning);
-}
-.queue-edit summary {
-  cursor: pointer;
-  color: var(--accent);
 }
 body:has(> .paste-board) {
   height: 100vh;

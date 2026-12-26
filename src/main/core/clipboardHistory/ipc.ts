@@ -97,6 +97,18 @@ function isTargetForeground(target: PasteTarget): boolean {
 }
 
 /**
+ * 判断系统当前前台是否为任意可用的外部应用窗口（非 CAI.Tools 自身）。
+ * @returns 当前前台可安全接收粘贴按键时返回 true。
+ */
+function isExternalWindowForeground(): boolean {
+  const active = WindowManager.getActiveWindow()
+  const pid = active?.pid ?? active?.processId
+  if (!active || !pid || pid === process.pid) return false
+  if (process.platform === 'win32') return !!active.hwnd
+  return process.platform === 'darwin' && !!active.bundleId
+}
+
+/**
  * 注册剪贴板历史专用接口，仅授权随包插件的指定文件入口。
  * @param pluginManager 用于核对 WebContents 归属的插件管理器。
  * @returns 无返回值。
@@ -217,11 +229,11 @@ export function registerClipboardHistoryIPC(
             if (!isCurrent()) throw new ClipboardHistoryError('剪贴板内容已变化，请重试')
 
             if (queue) {
-              // 保持编辑页面可见，等独立悬浮窗加载、注册按键并核对目标后再交接。
+              // 保持编辑页面可见，等独立悬浮窗加载并就绪后再交接；悬浮板允许跨外部窗口点选粘贴。
               await startPasteQueue(
                 ids,
                 revision,
-                () => isTargetForeground(target),
+                board ? isExternalWindowForeground : () => isTargetForeground(target),
                 board ? { values: board, pluginPath } : undefined
               )
               if (
