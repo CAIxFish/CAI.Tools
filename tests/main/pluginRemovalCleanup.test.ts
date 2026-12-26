@@ -83,6 +83,14 @@ vi.mock('../../src/main/core/provider/providerManager', () => ({
   }
 }))
 
+vi.mock('../../src/main/core/pluginSync/pluginSyncManager', () => ({
+  default: {
+    bindHostAdapter: vi.fn(),
+    onLocalPluginUpserted: vi.fn(() => Promise.resolve()),
+    onLocalPluginRemoved: vi.fn(() => Promise.resolve())
+  }
+}))
+
 import {
   DEV_PROJECT_REGISTRY_DB_KEY,
   type DevProjectRegistry

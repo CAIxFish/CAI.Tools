@@ -32,6 +32,14 @@ vi.mock('../../src/main/core/provider/providerManager', () => ({
   default: { cleanupForPlugin: vi.fn() }
 }))
 
+vi.mock('../../src/main/core/pluginSync/pluginSyncManager', () => ({
+  default: {
+    bindHostAdapter: vi.fn(),
+    onLocalPluginUpserted: vi.fn(() => Promise.resolve()),
+    onLocalPluginRemoved: vi.fn(() => Promise.resolve())
+  }
+}))
+
 vi.mock('../../src/main/api/renderer/pluginDevProjects', () => ({
   PluginDevProjectsAPI: class {}
 }))

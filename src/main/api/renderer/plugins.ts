@@ -109,7 +109,9 @@ export class PluginsAPI {
         this.replacePluginPathReferences(name, oldPath, newPath),
       validatePluginConfig: (config, existing) => this.validatePluginConfig(config, existing),
       onPluginInstalled: (plugin, sourcePackagePath) => {
-        void pluginSyncManager.onLocalPluginUpserted(plugin, sourcePackagePath)
+        void pluginSyncManager.onLocalPluginUpserted(plugin, sourcePackagePath).catch((error) => {
+          console.warn('[Plugins] 更新局域网同步清单失败:', error)
+        })
       }
     })
     // 绑定局域网插件同步宿主适配器（只同步新增与更新，复用统一正式安装链路）。
@@ -880,7 +882,9 @@ export class PluginsAPI {
           console.error('[Plugins] 删除插件目录失败:', error)
         }
         // 正式插件卸载后自动增量更新共享插件清单。
-        void pluginSyncManager.onLocalPluginRemoved(pluginInfo.name)
+        void pluginSyncManager.onLocalPluginRemoved(pluginInfo.name).catch((error) => {
+          console.warn('[Plugins] 更新局域网同步清单失败:', error)
+        })
       } else {
         console.log('[Plugins] 开发中插件，保留目录:', pluginPath)
       }
