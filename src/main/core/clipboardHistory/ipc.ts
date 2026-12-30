@@ -1,4 +1,4 @@
-import { app, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { PluginManager } from '../../managers/pluginManager'
@@ -122,8 +122,38 @@ export function registerClipboardHistoryIPC(
   )
   const entryUrl = pathToFileURL(path.join(pluginPath, 'index.html')).href
   // 从插件可用时开始追踪修饰键，IPC 到达时 Alt 的按下事件可能已经发生。
+  if (typeof doubleTapManager.setNativeModifierStateChecker === 'function') {
+    doubleTapManager.setNativeModifierStateChecker(
+      () => WindowManager.isAnyModifierKeyPressed?.() ?? null
+    )
+  }
   const releaseKeyboardState = doubleTapManager.acquireKeyboardState()
+  const subscribers = new Set<WebContents>()
+  const unsubscribeHistory = clipboardManager.onHistoryUpdated(() => {
+    for (const sender of [...subscribers]) {
+      if (sender.isDestroyed()) {
+        subscribers.delete(sender)
+        continue
+      }
+      const plugin = pluginManager.getPluginInfoByWebContents(sender)
+      if (
+        plugin?.isBundledInternal !== true ||
+        plugin.name !== PLUGIN_NAME ||
+        plugin.path !== pluginPath ||
+        sender.mainFrame?.url !== entryUrl
+      ) {
+        subscribers.delete(sender)
+        continue
+      }
+      try {
+        sender.send('clipboard-history:changed')
+      } catch {
+        subscribers.delete(sender)
+      }
+    }
+  })
   app.once('will-quit', releaseKeyboardState)
+  app.once('will-quit', unsubscribeHistory)
   app.once('will-quit', cancelPasteQueue)
 
   /**
@@ -254,6 +284,10 @@ export function registerClipboardHistoryIPC(
             // 单条粘贴仅在隐藏后发送，防止输入进入启动器。
             windowManager.hideWindow(false)
             hidden = true
+            // 宿主窗口隐藏后留出短暂焦点交接窗口（最多 45ms），避免部分 Electron/UWP 应用丢粘贴。
+            for (let attempt = 0; attempt < 3 && !isTargetForeground(target); attempt++) {
+              await sleep(15)
+            }
             if (!isCurrent()) throw new ClipboardHistoryError('剪贴板内容已变化，请重试')
             if (!isTargetForeground(target) || !WindowManager.simulatePaste()) {
               throw new ClipboardHistoryError('无法自动粘贴，内容已复制，可手动粘贴')
@@ -310,12 +344,28 @@ export function registerClipboardHistoryIPC(
             }
             return { success: true }
           }
-          case 'list':
+          case 'list': {
+            if (!subscribers.has(event.sender)) {
+              subscribers.add(event.sender)
+              if (typeof event.sender.once === 'function') {
+                event.sender.once('destroyed', () => subscribers.delete(event.sender))
+              }
+            }
             return { success: true, ...(await clipboardManager.listHistory(parseQuery(input))) }
+          }
           case 'preview':
+          case 'thumbnail':
             return {
               success: true,
-              dataUrl: await clipboardManager.previewHistoryImage(parseId(input.id))
+              dataUrl: await clipboardManager.previewHistoryImage(
+                parseId(input.id),
+                operation === 'thumbnail'
+              )
+            }
+          case 'text':
+            return {
+              success: true,
+              content: await clipboardManager.getHistoryText(parseId(input.id))
             }
           case 'board':
           case 'queue': {

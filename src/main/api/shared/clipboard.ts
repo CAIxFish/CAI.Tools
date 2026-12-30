@@ -81,7 +81,7 @@ export class ClipboardAPI {
     ipcMain.handle(
       'clipboard:write',
       /**
-       * 兼容旧剪贴板写回接口，仅在内容写入成功后尝试粘贴。
+       * 兼容旧剪贴板写回接口，仅在内容写入成功后隐藏窗口、恢复目标并尝试粘贴。
        * @param _event 剪贴板调用的 IPC 事件。
        * @param id 待写回的历史记录 ID。
        * @param shouldPaste 是否请求发送粘贴按键。
@@ -94,7 +94,11 @@ export class ClipboardAPI {
             // 写回失败时保留窗口，避免将剪贴板旧内容粘到前台应用。
             windowManager.hideWindow()
             const previousActiveWindow = windowManager.getPreviousActiveWindow()
-            if (previousActiveWindow) clipboardManager.activateApp(previousActiveWindow)
+            if (previousActiveWindow) {
+              clipboardManager.activateApp(previousActiveWindow)
+              // 留出短暂窗口切换缓冲，提高跨应用模拟粘贴成功率。
+              await new Promise((resolve) => setTimeout(resolve, 25))
+            }
             WindowManager.simulatePaste()
           }
           return { success: result }
@@ -108,17 +112,24 @@ export class ClipboardAPI {
     // 直接写入内容并粘贴
     ipcMain.handle(
       'clipboard:write-content',
+      /**
+       * 直接写入指定内容到系统剪贴板，并在写入成功且请求自动粘贴时切换回原窗口粘贴。
+       * @param _event 剪贴板调用的 IPC 事件。
+       * @param data 待写入的文本、图片或文件数据。
+       * @param shouldPaste 是否在写入后自动粘贴。
+       * @returns 写入操作结果。
+       */
       async (_event, data: ClipboardWriteContentData, shouldPaste: boolean = true) => {
-        // 先隐藏窗口
-        windowManager.hideWindow()
-        // 设置窗口激活状态
-        const previousActiveWindow = windowManager.getPreviousActiveWindow()
-        if (previousActiveWindow) {
-          clipboardManager.activateApp(previousActiveWindow)
-        }
         try {
+          // 先完成剪贴板写入，避免写入失败时宿主窗口被无故隐藏。
           const result = clipboardManager.writeContent(data)
           if (result && shouldPaste) {
+            windowManager.hideWindow()
+            const previousActiveWindow = windowManager.getPreviousActiveWindow()
+            if (previousActiveWindow) {
+              clipboardManager.activateApp(previousActiveWindow)
+              await new Promise((resolve) => setTimeout(resolve, 25))
+            }
             WindowManager.simulatePaste()
           }
           return { success: result }

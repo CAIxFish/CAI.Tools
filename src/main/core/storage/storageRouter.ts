@@ -21,6 +21,7 @@ export class StorageRouter extends EventEmitter {
   }
 
   private accountDb: LmdbDatabase | null = null
+  private revision = 0
   private readonly forwardChange = (payload: unknown): boolean => this.emit('change', payload)
   private readonly forwardAttachmentAdded = (payload: unknown): boolean =>
     this.emit('attachment-added', payload)
@@ -41,9 +42,18 @@ export class StorageRouter extends EventEmitter {
     }
   }
 
+  /**
+   * 返回当前路由器的单调变更修订号，供内存索引以 O(1) 成本判断底层库是否发生外部写入或切库。
+   * @returns 当前变更修订号。
+   */
+  getRevision(): number {
+    return this.revision
+  }
+
   bindAccountDb(db: LmdbDatabase): void {
     this.unbind()
     this.accountDb = db
+    this.revision++
     db.on('change', this.forwardChange)
     db.on('attachment-added', this.forwardAttachmentAdded)
   }
@@ -53,10 +63,13 @@ export class StorageRouter extends EventEmitter {
     this.accountDb.removeListener('change', this.forwardChange)
     this.accountDb.removeListener('attachment-added', this.forwardAttachmentAdded)
     this.accountDb = null
+    this.revision++
   }
 
   put(doc: DbDoc): DbResult {
-    return this.selectByDoc(doc).put(doc)
+    const result = this.selectByDoc(doc).put(doc)
+    if (result.ok) this.revision++
+    return result
   }
 
   get(id: string): DbDoc | null {
@@ -64,15 +77,20 @@ export class StorageRouter extends EventEmitter {
   }
 
   remove(docOrId: DbDoc | string): DbResult {
-    return this.selectByDocOrId(docOrId).remove(docOrId)
+    const result = this.selectByDocOrId(docOrId).remove(docOrId)
+    if (result.ok) this.revision++
+    return result
   }
 
   removeAndResolve(docOrId: DbDoc | string): DbResult {
-    return this.selectByDocOrId(docOrId).removeAndResolve(docOrId)
+    const result = this.selectByDocOrId(docOrId).removeAndResolve(docOrId)
+    if (result.ok) this.revision++
+    return result
   }
 
   bulkDocs(docs: DbDoc[]): DbResult[] {
-    return docs.map((doc) => this.put(doc))
+    const results = docs.map((doc) => this.put(doc))
+    return results
   }
 
   allDocs(key?: string | string[]): DbDoc[] {
@@ -163,15 +181,21 @@ export class StorageRouter extends EventEmitter {
   }
 
   applyRemoteDoc(doc: DbDoc): DbResult {
-    return this.getAccountDb().applyRemoteDoc(doc)
+    const result = this.getAccountDb().applyRemoteDoc(doc)
+    if (result.ok) this.revision++
+    return result
   }
 
   applyRemoteChange(change: any): DbResult {
-    return this.getAccountDb().applyRemoteChange(change)
+    const result = this.getAccountDb().applyRemoteChange(change)
+    if (result.ok) this.revision++
+    return result
   }
 
   applyRemoteBatch(changes: any[]): number {
-    return this.getAccountDb().applyRemoteBatch(changes)
+    const count = this.getAccountDb().applyRemoteBatch(changes)
+    if (count > 0) this.revision++
+    return count
   }
 
   getConflicts(docId: string): DbDoc[] {
@@ -179,7 +203,9 @@ export class StorageRouter extends EventEmitter {
   }
 
   resolveConflict(docId: string, sourceRev: string): DbResult {
-    return this.getAccountDb().resolveConflict(docId, sourceRev)
+    const result = this.getAccountDb().resolveConflict(docId, sourceRev)
+    if (result.ok) this.revision++
+    return result
   }
 
   clearConflicts(docId: string): void {
@@ -191,7 +217,9 @@ export class StorageRouter extends EventEmitter {
   }
 
   applyRemoteRemove(docId: string): DbResult {
-    return this.getAccountDb().applyRemoteRemove(docId)
+    const result = this.getAccountDb().applyRemoteRemove(docId)
+    if (result.ok) this.revision++
+    return result
   }
 
   compactChangelog(upToSeq: number): void {

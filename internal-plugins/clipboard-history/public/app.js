@@ -43,11 +43,28 @@ const menu = $('#context-menu')
 const selection = new Set()
 const selectedRecords = new Map()
 const rows = new Map()
+const itemById = new Map()
+const dockButtons = {
+  favorite: dock.querySelector('[data-action="favorite"]'),
+  delete: dock.querySelector('[data-action="delete"]'),
+  copy: dock.querySelector('[data-action="copy"]'),
+  paste: dock.querySelector('[data-action="paste"]'),
+  pasteLabel: dock.querySelector('[data-action="paste"] span'),
+  queue: dock.querySelector('[data-action="queue"]'),
+  board: dock.querySelector('[data-action="board"]'),
+  editBoard: dock.querySelector('[data-action="edit-board"]')
+}
 const previewRequests = new Map()
+const thumbnailRequests = new Map()
+const thumbnailCache = new Map()
+const maxThumbnailCache = 60
 const visibleThumbnails = new Set()
 const loadingThumbnails = new Set()
 let items = []
 let activeId = null
+let renderedActiveId = null
+let renderedExpandedId = null
+let renderedMultiMode = false
 let expandedId = null
 let anchorId = null
 let multiMode = false
@@ -64,6 +81,7 @@ let readingList = false
 let listState = 'loading'
 let listError = ''
 let searchTimer
+let liveRefreshTimer
 let toastTimer
 let settings = null
 let imageUsageRequest = 0
@@ -136,17 +154,11 @@ function notify(message) {
  */
 function chosen() {
   if (!multiMode) {
-    return items.filter((item) => item.id === activeId)
-  }
-  const byId = new Map()
-  for (const [id, record] of selectedRecords.entries()) {
-    if (selection.has(id)) byId.set(id, record)
-  }
-  for (const item of items) {
-    if (selection.has(item.id)) byId.set(item.id, item)
+    const active = itemById.get(activeId)
+    return active ? [active] : []
   }
   // Set 遍历严格保持勾选插入顺序，使点选角标 ①②③ 与粘贴顺序完全一致。
-  return [...selection].map((id) => byId.get(id)).filter(Boolean)
+  return [...selection].map((id) => itemById.get(id) ?? selectedRecords.get(id)).filter(Boolean)
 }
 
 /**
@@ -222,7 +234,7 @@ function rowMarkup(item, index) {
     </div>
     <div class="item-tail">
       ${item.favorite ? `<span class="star" title="已收藏" aria-label="已收藏">${icon('star')}</span>` : ''}
-      <span class="affordance"></span>
+      <span class="affordance">${multiMode ? '<span class="check" aria-hidden="true"></span>' : index < 5 ? `<kbd class="quick-key">Alt+${index + 1}</kbd>` : ''}</span>
       <button
         type="button"
         class="icon-button detail-toggle"
@@ -237,7 +249,7 @@ function rowMarkup(item, index) {
 }
 
 /**
- * 读取图片的受限数据地址，同一记录的展开预览和缩略图共享在途读取。
+ * 读取图片原图数据地址，供展开详情高清晰度预览使用。
  * @param {string} id 图片记录 ID。
  * @returns {Promise<object>} 数据地址或可显示的失败原因。
  */
@@ -258,17 +270,51 @@ function requestPreview(id) {
 }
 
 /**
+ * 读取并缓存列表缩略图，避免滚动往返时重复走 IPC 读取原图。
+ * @param {string} id 图片记录 ID。
+ * @returns {Promise<object>} 缩略图数据地址或失败原因。
+ */
+function requestThumbnail(id) {
+  const cached = thumbnailCache.get(id)
+  if (cached) {
+    thumbnailCache.delete(id)
+    thumbnailCache.set(id, cached)
+    return Promise.resolve({ success: true, dataUrl: cached })
+  }
+  if (thumbnailRequests.has(id)) return thumbnailRequests.get(id)
+  const request = invoke('thumbnail', { id })
+    .then((result) => {
+      if (result.success && !/^data:image\/(?:png|jpeg|gif|webp);base64,/.test(result.dataUrl)) {
+        return { success: false, reason: '无法显示此图片。' }
+      }
+      if (result.success) {
+        thumbnailCache.set(id, result.dataUrl)
+        if (thumbnailCache.size > maxThumbnailCache) {
+          const oldestKey = thumbnailCache.keys().next().value
+          if (oldestKey !== undefined) thumbnailCache.delete(oldestKey)
+        }
+      }
+      return result
+    })
+    .finally(() => {
+      thumbnailRequests.delete(id)
+    })
+  thumbnailRequests.set(id, request)
+  return request
+}
+
+/**
  * 为可见缩略图启动有限的并行读取，离开可见区域后释放数据。
  * @returns {void} 无返回值。
  */
 function loadThumbnails() {
   for (const image of visibleThumbnails) {
-    if (loadingThumbnails.size >= 2) break
+    if (loadingThumbnails.size >= 3) break
     if (image.dataset.loaded || loadingThumbnails.has(image)) continue
     loadingThumbnails.add(image)
     const id = image.closest('[data-id]').dataset.id
     // 请求返回时重新核对图片仍属于当前可见列表。
-    void requestPreview(id)
+    void requestThumbnail(id)
       .then(async (result) => {
         if (!visibleThumbnails.has(image) || !image.isConnected) return
         image.dataset.loaded = 'true'
@@ -323,6 +369,10 @@ function clearRows() {
   thumbnailObserver.disconnect()
   visibleThumbnails.clear()
   rows.clear()
+  itemById.clear()
+  renderedActiveId = null
+  renderedExpandedId = null
+  renderedMultiMode = multiMode
   list.replaceChildren()
   detail.replaceChildren()
   detail.hidden = true
@@ -336,6 +386,7 @@ function clearRows() {
  */
 function appendRows(page) {
   let index = rows.size
+  for (const item of page) itemById.set(item.id, item)
   const markup = page.map((item) => rowMarkup(item, index++)).join('')
   const previous = list.lastElementChild
   list.insertAdjacentHTML('beforeend', markup)
@@ -545,6 +596,7 @@ function fileMarkup(files) {
  */
 function paintText(group, container) {
   let preview = ''
+  let truncated = group.some((item) => item.contentTruncated === true)
   for (const [index, item] of group.entries()) {
     const separator = index > 0 ? '\n' : ''
     const text = item.content ?? ''
@@ -559,27 +611,26 @@ function paintText(group, container) {
       preview +=
         separator + text.slice(0, remaining - separator.length).replace(/[\uD800-\uDBFF]$/, '')
     }
-    container.textContent = preview
+    truncated = true
+    break
+  }
+  container.textContent = preview
+  if (truncated) {
     const note = document.createElement('p')
     note.className = 'detail-info'
     note.textContent = '仅显示开头部分，复制或粘贴可获取全文。'
     container.after(note)
-    return
   }
-  container.textContent = preview
 }
 
 /**
- * 将一张真实历史图片放入原位预览。
+ * 将一张真实历史原图放入原位预览，不复用低分辨率列表缩略图。
  * @param {object} item 图片记录。
  * @param {HTMLElement} container 当前预览内容节点。
  * @returns {Promise<void>} 图片显示或报告读取失败后结束。
  */
 async function paintImage(item, container) {
-  const thumbnail = rows.get(item.id)?.querySelector('.thumbnail[src]')
-  const result = thumbnail
-    ? { success: true, dataUrl: thumbnail.src }
-    : await requestPreview(item.id)
+  const result = await requestPreview(item.id)
   // 展开项在读盘期间可能被收起、筛掉或切换。
   if (!container.isConnected || detail.hidden || inlinePreviewId !== item.id) return
   if (!result.success) {
@@ -607,7 +658,7 @@ async function paintImage(item, container) {
  * @returns {void} 无返回值。
  */
 function paintDetail(group, warning) {
-  let expandedItem = expandedId ? items.find((entry) => entry.id === expandedId) : null
+  let expandedItem = expandedId ? (itemById.get(expandedId) ?? null) : null
   if (expandedItem && !rows.has(expandedItem.id)) expandedItem = null
   if (expandedId && !expandedItem) expandedId = null
   const batch = !expandedItem && group.length > 1
@@ -648,7 +699,37 @@ function paintDetail(group, warning) {
 }
 
 /**
- * 更新键盘焦点、勾选序号、详情按钮状态、预览和操作可用性，保留行节点供双击。
+ * 同步单行的焦点、勾选序号、详情按钮及无障碍选中状态。
+ * @param {string|null} id 记录编号。
+ * @param {Map<string, number>|null} orderMap 多选点选序号表。
+ * @returns {void} 无返回值。
+ */
+function syncRowVisual(id, orderMap) {
+  const row = id ? rows.get(id) : null
+  if (!row) return
+  const focused = id === activeId
+  const checked = multiMode && selection.has(id)
+  const expanded = id === expandedId
+  row.classList.toggle('active', focused)
+  row.classList.toggle('selected', checked)
+  row.setAttribute('aria-selected', String(multiMode ? checked : focused))
+  if (multiMode) {
+    const check = row.querySelector('.affordance .check')
+    if (check) check.textContent = checked ? String(orderMap.get(id)) : ''
+  }
+  const toggle = row.querySelector('[data-action="toggle-detail"]')
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', String(expanded))
+    toggle.title = expanded ? '收起详情' : '查看详情'
+    // 仅让当前活动行的详情按钮参与 Tab 顺序，避免长列表产生大量停靠点。
+    toggle.tabIndex = focused ? 0 : -1
+    if (expanded) toggle.setAttribute('aria-controls', 'detail')
+    else toggle.removeAttribute('aria-controls')
+  }
+}
+
+/**
+ * 更新键盘焦点、勾选序号、详情按钮状态、预览和操作可用性；单选态走 O(1) 差量更新。
  * @returns {void} 无返回值。
  */
 function paintSelection() {
@@ -660,63 +741,52 @@ function paintSelection() {
   // 生成点选序号表（1 开始），让勾选角标直观对应后续连续粘贴与悬浮板顺序。
   const orderMap = multiMode ? new Map([...selection].map((id, idx) => [id, idx + 1])) : null
 
-  items.forEach((item, index) => {
-    const row = rows.get(item.id)
-    const focused = item.id === activeId
-    const checked = selection.has(item.id)
-    const expanded = item.id === expandedId
-    row.classList.toggle('active', focused)
-    row.classList.toggle('selected', checked)
-    row.setAttribute('aria-selected', String(multiMode ? checked : focused))
-    const affordance = row.querySelector('.affordance')
-    if (multiMode) {
-      if (!affordance.firstElementChild?.matches('.check')) {
-        affordance.innerHTML = '<span class="check" aria-hidden="true"></span>'
-      }
-      affordance.firstElementChild.textContent = checked ? String(orderMap.get(item.id)) : ''
-    } else if (affordance.firstElementChild?.matches('.check') || !affordance.firstElementChild) {
-      affordance.innerHTML = index < 5 ? `<kbd class="quick-key">Alt+${index + 1}</kbd>` : ''
-    }
-    const toggle = row.querySelector('[data-action="toggle-detail"]')
-    if (toggle) {
-      toggle.setAttribute('aria-expanded', String(expanded))
-      toggle.title = expanded ? '收起详情' : '查看详情'
-      // 仅让当前活动行的详情按钮参与 Tab 顺序，避免长列表产生大量停靠点。
-      toggle.tabIndex = focused ? 0 : -1
-      if (expanded) toggle.setAttribute('aria-controls', 'detail')
-      else toggle.removeAttribute('aria-controls')
-    }
-  })
+  if (multiMode !== renderedMultiMode) {
+    renderedMultiMode = multiMode
+    items.forEach((item, index) => {
+      const row = rows.get(item.id)
+      const affordance = row.querySelector('.affordance')
+      affordance.innerHTML = multiMode
+        ? '<span class="check" aria-hidden="true"></span>'
+        : index < 5
+          ? `<kbd class="quick-key">Alt+${index + 1}</kbd>`
+          : ''
+      syncRowVisual(item.id, orderMap)
+    })
+  } else if (multiMode) {
+    // 多选态取消中间项会影响后续序号，逐行同步已加载行的序号与焦点。
+    for (const item of items) syncRowVisual(item.id, orderMap)
+  } else {
+    // 单选高频上下移动/展开收起仅刷新变化的最多 4 行节点。
+    const dirty = new Set([renderedActiveId, activeId, renderedExpandedId, expandedId])
+    for (const id of dirty) syncRowVisual(id, null)
+  }
+  renderedActiveId = activeId
+  renderedExpandedId = expandedId
 
   const group = chosen()
   const blocked = unavailableReason(group)
   const batch = group.length > 1
   const favorited = group.every((item) => item.favorite)
-  const favoriteButton = dock.querySelector('[data-action="favorite"]')
-  const copyButton = dock.querySelector('[data-action="copy"]')
-  const pasteButton = dock.querySelector('[data-action="paste"]')
-  const queueButton = dock.querySelector('[data-action="queue"]')
   const size = queueIds().length
-  const editBoardButton = dock.querySelector('[data-action="edit-board"]')
-  const boardButton = dock.querySelector('[data-action="board"]')
-  if (editBoardButton) {
-    editBoardButton.hidden = !size
-    editBoardButton.disabled = writing
+  if (dockButtons.editBoard) {
+    dockButtons.editBoard.hidden = !size
+    dockButtons.editBoard.disabled = writing
   }
-  boardButton.hidden = !size
-  boardButton.disabled = writing
-  queueButton.hidden = !size
-  queueButton.disabled = writing
-  queueButton.textContent = '连续粘贴 · ' + size
+  dockButtons.board.hidden = !size
+  dockButtons.board.disabled = writing
+  dockButtons.queue.hidden = !size
+  dockButtons.queue.disabled = writing
+  dockButtons.queue.textContent = '连续粘贴 · ' + size
   dock.hidden = !group.length
-  favoriteButton.setAttribute('aria-label', favorited ? '取消收藏' : '收藏')
-  favoriteButton.title = favorited ? '取消收藏' : '收藏，长期保留'
-  favoriteButton.classList.toggle('favorite', favorited)
-  favoriteButton.disabled = writing
-  dock.querySelector('[data-action="delete"]').disabled = writing
-  copyButton.textContent = batch ? '合并复制' : '复制'
-  pasteButton.querySelector('span').textContent = batch ? '合并粘贴' : '粘贴'
-  copyButton.disabled = pasteButton.disabled = writing || Boolean(blocked)
+  dockButtons.favorite.setAttribute('aria-label', favorited ? '取消收藏' : '收藏')
+  dockButtons.favorite.title = favorited ? '取消收藏' : '收藏，长期保留'
+  dockButtons.favorite.classList.toggle('favorite', favorited)
+  dockButtons.favorite.disabled = writing
+  dockButtons.delete.disabled = writing
+  dockButtons.copy.textContent = batch ? '合并复制' : '复制'
+  dockButtons.pasteLabel.textContent = batch ? '合并粘贴' : '粘贴'
+  dockButtons.copy.disabled = dockButtons.paste.disabled = writing || Boolean(blocked)
   paintDetail(group, blocked)
 }
 
@@ -790,7 +860,23 @@ async function perform(action, group = chosen()) {
     const ids = queueIds()
     if (!ids.length) return
     // 同时合并当前页与跨搜索已选快照，确保单选范围和跨搜索多选都能拿到完整正文。
-    const texts = new Map([...items, ...chosen()].map((item) => [item.id, item.content]))
+    const records = new Map(ids.map((id) => [id, itemById.get(id) ?? selectedRecords.get(id)]))
+    const texts = new Map(ids.map((id) => [id, records.get(id)?.content]))
+    const truncatedIds = [...new Set(ids)].filter((id) => records.get(id)?.contentTruncated)
+    if (truncatedIds.length > 0) {
+      const currentSession = session
+      const loaded = await Promise.all(
+        truncatedIds.map(async (id) => ({ id, result: await invoke('text', { id }) }))
+      )
+      if (!sessionActive || currentSession !== session) return
+      for (const { id, result } of loaded) {
+        if (!result.success) {
+          notify(result.reason)
+          return
+        }
+        texts.set(id, result.content)
+      }
+    }
     const values = ids.map((id) => texts.get(id))
     if (action === 'board') {
       await write('board', { ids, values })
@@ -996,7 +1082,7 @@ function onRowDoubleClick(event) {
   const sameTarget = id === row?.dataset.id || isRetargetedClick(event)
   rowClickOrigin = null
   if (!id || !sameTarget || multiMode || event.shiftKey || event.ctrlKey || event.metaKey) return
-  const item = items.find((entry) => entry.id === id)
+  const item = itemById.get(id)
   if (item) void perform('paste', [item])
 }
 
@@ -1146,7 +1232,7 @@ function onKeyDown(event) {
 function onKeyUp(event) {
   if (event.key !== 'Alt' || quickPasteId === null) return
   event.preventDefault()
-  const item = items.find((entry) => entry.id === quickPasteId)
+  const item = itemById.get(quickPasteId)
   quickPasteId = null
   if (item && sessionActive && !multiMode && !confirmDialog.open && !settingsDialog.open) {
     void perform('paste', [item])
@@ -1288,6 +1374,7 @@ function leave() {
   quickPasteId = null
   rowClickOrigin = null
   clearTimeout(searchTimer)
+  clearTimeout(liveRefreshTimer)
   clearTimeout(toastTimer)
   document.querySelector('dialog.queue-edit[open]')?.close()
   if (confirmDialog.open) confirmDialog.close()
@@ -1298,6 +1385,7 @@ function leave() {
   items = []
   selection.clear()
   selectedRecords.clear()
+  thumbnailCache.clear()
   clearRows()
   dock.hidden = true
 }
@@ -1449,6 +1537,40 @@ $('#accept-confirm').addEventListener('click', () => {
 confirmDialog.addEventListener('close', () => {
   confirmAction = null
 })
+/**
+ * 在剪贴板处于打开/固定浏览态且无模态/多选交互时，防抖刷新后台新增或合并的历史记录。
+ * @returns {void} 无返回值。
+ */
+function scheduleLiveRefresh() {
+  if (
+    !sessionActive ||
+    writing ||
+    multiMode ||
+    settingsDialog.open ||
+    confirmDialog.open ||
+    document.querySelector('dialog.queue-edit[open]')
+  ) {
+    return
+  }
+  clearTimeout(liveRefreshTimer)
+  liveRefreshTimer = setTimeout(() => {
+    if (
+      !sessionActive ||
+      writing ||
+      multiMode ||
+      settingsDialog.open ||
+      confirmDialog.open ||
+      document.querySelector('dialog.queue-edit[open]') ||
+      list.scrollTop > 40
+    ) {
+      return
+    }
+    counts = {}
+    refreshList(0, true)
+  }, 150)
+}
+
+window.clipboardHistory?.onChanged?.(scheduleLiveRefresh)
 window.addEventListener('pagehide', leave)
 if (window.ztools?.onPluginEnter) {
   void window.ztools.onPluginOut(leave)

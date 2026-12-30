@@ -954,27 +954,11 @@ BOOL CALLBACK EnumWindowsCallback(HWND hwnd, LPARAM lParam) {
     return TRUE;  // 继续枚举
 }
 
-// 激活窗口（使用 AttachThreadInput + 组合API 强制切换到前台）
-Napi::Value ActivateWindow(const Napi::CallbackInfo& info) {
-    Napi::Env env = info.Env();
-
-    if (info.Length() < 1 || !info[0].IsNumber()) {
-        Napi::TypeError::New(env, "Expected processId number").ThrowAsJavaScriptException();
-        return Napi::Boolean::New(env, false);
+// 按具体窗口句柄强制切换到前台（共用 AttachThreadInput + 组合激活逻辑）
+static bool ActivateWindowHandle(HWND hwnd) {
+    if (hwnd == NULL || !IsWindow(hwnd)) {
+        return false;
     }
-
-    DWORD processId = info[0].As<Napi::Number>().Uint32Value();
-
-    // 枚举所有窗口查找目标进程的窗口
-    EnumWindowsCallbackArgs args = { processId, NULL };
-    EnumWindows(EnumWindowsCallback, (LPARAM)&args);
-
-    if (args.foundWindow == NULL) {
-        ZLOG_WARN("window", "activate: no visible window for pid %lu", (unsigned long)processId);
-        return Napi::Boolean::New(env, false);
-    }
-
-    HWND hwnd = args.foundWindow;
 
     // 如果窗口最小化，先恢复
     if (IsIconic(hwnd)) {
@@ -1012,12 +996,67 @@ Napi::Value ActivateWindow(const Napi::CallbackInfo& info) {
         AttachThreadInput(currentThreadId, targetThreadId, FALSE);
     }
 
-    // 验证是否成功
+    // 验证是否成功（或子窗口获得焦点时其根窗口一致）
     HWND newForeground = GetForegroundWindow();
-    const bool activated = (newForeground == hwnd);
+    return (newForeground == hwnd) || (GetAncestor(newForeground, GA_ROOT) == GetAncestor(hwnd, GA_ROOT));
+}
+
+// 激活窗口（按进程 ID 查找首个可见顶级窗口）
+Napi::Value ActivateWindow(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+
+    if (info.Length() < 1 || !info[0].IsNumber()) {
+        Napi::TypeError::New(env, "Expected processId number").ThrowAsJavaScriptException();
+        return Napi::Boolean::New(env, false);
+    }
+
+    DWORD processId = info[0].As<Napi::Number>().Uint32Value();
+
+    // 枚举所有窗口查找目标进程的窗口
+    EnumWindowsCallbackArgs args = { processId, NULL };
+    EnumWindows(EnumWindowsCallback, (LPARAM)&args);
+
+    if (args.foundWindow == NULL) {
+        ZLOG_WARN("window", "activate: no visible window for pid %lu", (unsigned long)processId);
+        return Napi::Boolean::New(env, false);
+    }
+
+    const bool activated = ActivateWindowHandle(args.foundWindow);
     ZLOG_INFO("window", "activate pid %lu -> %s", (unsigned long)processId,
               activated ? "ok" : "failed");
     return Napi::Boolean::New(env, activated);
+}
+
+// 按精确 HWND 激活窗口，解决同进程多窗口应用（浏览器/IDE/资源管理器）恢复错窗口问题
+Napi::Value ActivateWindowByHwnd(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+
+    if (info.Length() < 1 || !info[0].IsNumber()) {
+        Napi::TypeError::New(env, "Expected hwnd number").ThrowAsJavaScriptException();
+        return Napi::Boolean::New(env, false);
+    }
+
+    const int64_t rawHwnd = info[0].As<Napi::Number>().Int64Value();
+    if (rawHwnd <= 0) {
+        return Napi::Boolean::New(env, false);
+    }
+
+    HWND hwnd = reinterpret_cast<HWND>(static_cast<uintptr_t>(rawHwnd));
+    const bool activated = ActivateWindowHandle(hwnd);
+    ZLOG_INFO("window", "activate hwnd %p -> %s", hwnd, activated ? "ok" : "failed");
+    return Napi::Boolean::New(env, activated);
+}
+
+// 查询系统物理修饰键（Ctrl/Shift/Alt/Win）是否处于按下状态，用于消除全局 hook 丢失 keyup 导致的卡键
+Napi::Value IsAnyModifierKeyPressed(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const bool pressed =
+        ((GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0) ||
+        ((GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0) ||
+        ((GetAsyncKeyState(VK_MENU) & 0x8000) != 0) ||
+        ((GetAsyncKeyState(VK_LWIN) & 0x8000) != 0) ||
+        ((GetAsyncKeyState(VK_RWIN) & 0x8000) != 0);
+    return Napi::Boolean::New(env, pressed);
 }
 
 // ==================== 剪贴板文件功能 ====================
@@ -1026,6 +1065,11 @@ Napi::Value ActivateWindow(const Napi::CallbackInfo& info) {
 Napi::Value GetClipboardFiles(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
     Napi::Array result = Napi::Array::New(env);
+
+    // 无锁快速路径：IsClipboardFormatAvailable 不需要 OpenClipboard，非文件复制直接返回避免锁竞争。
+    if (!IsClipboardFormatAvailable(CF_HDROP)) {
+        return result;
+    }
 
     // 尝试打开剪贴板（带重试机制，解决 Windows 11 剪贴板占用问题）
     const int maxRetries = 5;
@@ -1054,7 +1098,7 @@ Napi::Value GetClipboardFiles(const Napi::CallbackInfo& info) {
         return result;  // 返回空数组
     }
 
-    // 检查剪贴板中是否有文件
+    // 二次确认剪贴板中仍有文件格式
     if (!IsClipboardFormatAvailable(CF_HDROP)) {
         CloseClipboard();
         return result;  // 返回空数组
@@ -7118,6 +7162,8 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("stopWindowMonitor", Napi::Function::New(env, StopWindowMonitor));
     exports.Set("getActiveWindow", Napi::Function::New(env, GetActiveWindowInfo));
     exports.Set("activateWindow", Napi::Function::New(env, ActivateWindow));
+    exports.Set("activateWindowByHwnd", Napi::Function::New(env, ActivateWindowByHwnd));
+    exports.Set("isAnyModifierKeyPressed", Napi::Function::New(env, IsAnyModifierKeyPressed));
     exports.Set("simulatePaste", Napi::Function::New(env, SimulatePaste));
     exports.Set("simulateKeyboardTap", Napi::Function::New(env, SimulateKeyboardTap));
     exports.Set("simulateMouseMove", Napi::Function::New(env, SimulateMouseMove));

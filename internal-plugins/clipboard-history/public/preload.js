@@ -9,5 +9,18 @@ window.clipboardHistory = Object.freeze({
    */
   invoke(operation, payload = {}) {
     return ipcRenderer.invoke('clipboard-history:invoke', operation, payload)
+  },
+  /**
+   * 订阅宿主剪贴板历史变化事件，供固定展示的界面自动刷新。
+   * @param {Function} callback 历史变化时触发的回调。
+   * @returns {Function} 取消订阅函数。
+   */
+  onChanged(callback) {
+    if (typeof callback !== 'function') return () => {}
+    const listener = () => callback()
+    ipcRenderer.on('clipboard-history:changed', listener)
+    return () => {
+      ipcRenderer.removeListener('clipboard-history:changed', listener)
+    }
   }
 })

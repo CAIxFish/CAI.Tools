@@ -123,6 +123,8 @@ interface NativeAddon {
   stopWindowMonitor: () => void
   getActiveWindow: () => ActiveWindowResult | null
   activateWindow: (identifier: string | number) => boolean
+  activateWindowByHwnd?: (hwnd: number) => boolean
+  isAnyModifierKeyPressed?: () => boolean
   simulatePaste: () => boolean
   simulateKeyboardTap: (key: string, ...modifiers: string[]) => boolean
   ensureOptimizedShortcutListener: (
@@ -290,12 +292,30 @@ export class ClipboardMonitor {
     this._isMonitoring = true
 
     if (platform === 'linux') {
-      // Linux 降级：使用 Electron clipboard 轮询（每 500ms 检测一次变化）
-      let lastText = clipboard.readText()
+      // Linux 降级：轮询检测文本与图片变化（每 500ms 检测一次）
+      const readLinuxSnapshot = (): string => {
+        const text = clipboard.readText()
+        if (text.trim().length > 0) return `text:${text}`
+        try {
+          const formats = clipboard.availableFormats()
+          if (formats.some((format) => format.startsWith('image/'))) {
+            const image = clipboard.readImage()
+            if (!image.isEmpty()) {
+              const png = image.toPNG()
+              const { width, height } = image.getSize()
+              return `image:${width}x${height}:${png.length}:${png.subarray(0, 32).toString('hex')}:${png.subarray(-32).toString('hex')}`
+            }
+          }
+        } catch {
+          // 忽略偶发 X11/Wayland 剪贴板读取失败，留待下一周期重试。
+        }
+        return text ? `text:${text}` : 'empty'
+      }
+      let lastSnapshot = readLinuxSnapshot()
       this._pollTimer = setInterval(() => {
-        const current = clipboard.readText()
-        if (current !== lastText) {
-          lastText = current
+        const current = readLinuxSnapshot()
+        if (current !== lastSnapshot) {
+          lastSnapshot = current
           if (this._callback) {
             this._callback()
           }
@@ -563,6 +583,36 @@ export class WindowManager {
       }
     }
     return (addon as NativeAddon).activateWindow(identifier)
+  }
+
+  /**
+   * Windows: 按精确窗口句柄（HWND）激活指定窗口，避免同进程多窗口应用激活错窗口。
+   * @param hwnd 目标窗口句柄。
+   * @returns 原生调用激活结果；非 Windows 平台或旧版原生二进制未导出该方法时返回 null。
+   */
+  static activateWindowByHwnd(hwnd: number): boolean | null {
+    const nativeFn = (addon as NativeAddon | null)?.activateWindowByHwnd
+    if (
+      platform === 'win32' &&
+      typeof hwnd === 'number' &&
+      hwnd > 0 &&
+      typeof nativeFn === 'function'
+    ) {
+      return nativeFn(hwnd)
+    }
+    return null
+  }
+
+  /**
+   * Windows: 查询系统当前是否仍有任意物理修饰键（Ctrl/Shift/Alt/Win）处于按下状态。
+   * @returns 有修饰键按下返回 true，全部抬起返回 false；不支持时返回 null。
+   */
+  static isAnyModifierKeyPressed(): boolean | null {
+    const nativeFn = (addon as NativeAddon | null)?.isAnyModifierKeyPressed
+    if (platform === 'win32' && typeof nativeFn === 'function') {
+      return nativeFn()
+    }
+    return null
   }
 
   /**

@@ -39,12 +39,22 @@ class DoubleTapManager {
   private allKeysReleasedWaiters = new Set<() => void>()
   private modifierKeysReleasedWaiters = new Set<(released: boolean) => void>()
   private keepAliveCount = 0
+  private nativeModifierStateChecker: (() => boolean | null) | null = null
 
   private readonly DOUBLE_TAP_INTERVAL = 400
   private readonly MAX_TAP_DURATION = 300
   private readonly MIN_TAP_DURATION = 10
   private readonly MIN_TAP_GAP = 50
   private downTimeByKeycode = new Map<number, number>()
+
+  /**
+   * 注入可选的原生修饰键物理状态检查器，避免直接耦合原生二进制加载。
+   * @param checker 返回 true/false 表示物理修饰键状态，返回 null 表示当前平台不支持。
+   * @returns 无返回值。
+   */
+  setNativeModifierStateChecker(checker: (() => boolean | null) | null): void {
+    this.nativeModifierStateChecker = checker
+  }
 
   /**
    * 注册双击修饰键回调
@@ -265,15 +275,43 @@ class DoubleTapManager {
   }
 
   /**
-   * 判断当前是否仍有修饰键处于按下状态。
+   * 判断当前是否仍有修饰键处于按下状态，并在必要时结合原生键盘状态与超时阈值清理丢失 keyup 的僵死按键。
+   * @returns 仍有修饰键处于真实按下状态时返回 true。
    */
   private hasPressedModifierKey(): boolean {
-    for (const keycode of this.pressedKeycodes) {
-      if (MODIFIER_KEYCODES[keycode]) {
-        return true
+    const staleThresholdMs = 15000
+    const now = Date.now()
+    let hasModifier = false
+
+    // 清理因锁屏、UAC 或高权限窗口吞掉 keyup 而长期滞留的修饰键。
+    for (const keycode of [...this.pressedKeycodes]) {
+      if (!MODIFIER_KEYCODES[keycode]) continue
+      const downTime = this.downTimeByKeycode.get(keycode)
+      if (downTime !== undefined && now - downTime > staleThresholdMs) {
+        this.pressedKeycodes.delete(keycode)
+        this.downTimeByKeycode.delete(keycode)
+        continue
       }
+      hasModifier = true
     }
-    return false
+
+    if (!hasModifier) {
+      return false
+    }
+
+    // Windows 新版原生模块支持用 GetAsyncKeyState 复核真实物理按键，彻底消除幽灵卡键。
+    const nativePressed = this.nativeModifierStateChecker?.()
+    if (nativePressed === false) {
+      for (const keycode of [...this.pressedKeycodes]) {
+        if (MODIFIER_KEYCODES[keycode]) {
+          this.pressedKeycodes.delete(keycode)
+          this.downTimeByKeycode.delete(keycode)
+        }
+      }
+      return false
+    }
+
+    return true
   }
 
   /**

@@ -128,11 +128,12 @@ export class PluginInputAPI {
         return
       }
 
+      const normalized = String(text)
+      // 按指纹抑制本次自写事件，避免阻塞紧随其后的其他外部复制。
+      this.clipboardManager!.suppressNextWrite('text', normalized)
+      clipboard.writeText(normalized)
       this.windowManager!.hideWindow(true)
-      // 暂停剪贴板监听，防止写入剪贴板时自我触发
-      this.clipboardManager!.temporaryCancelWatch()
-      clipboard.writeText(String(text))
-      // 延迟 50ms 等待剪贴板写入完成后再模拟粘贴
+      // 延迟 50ms 等待目标窗口恢复焦点后再模拟粘贴。
       setTimeout(() => {
         WindowManager.simulatePaste()
       }, 50)
@@ -169,10 +170,10 @@ export class PluginInputAPI {
         return
       }
 
-      this.windowManager!.hideWindow(true)
-      this.clipboardManager!.temporaryCancelWatch()
+      // 先注册图片指纹抑制再写剪贴板与藏窗，避免大图写入慢于 300ms 引起自采。
+      this.clipboardManager!.suppressNextWrite('image', nativeImg.toPNG())
       clipboard.writeImage(nativeImg)
-      // 延迟 50ms 等待剪贴板写入完成后再模拟粘贴
+      this.windowManager!.hideWindow(true)
       setTimeout(() => {
         WindowManager.simulatePaste()
       }, 50)
@@ -197,11 +198,14 @@ export class PluginInputAPI {
         return
       }
 
+      // 按文件列表指纹抑制本次自写事件，并在写入成功后再隐藏主窗口。
+      this.clipboardManager!.suppressNextWrite('file', files)
+      const written = ClipboardMonitor.setClipboardFiles(files)
+      if (!written) {
+        event.returnValue = false
+        return
+      }
       this.windowManager!.hideWindow(true)
-      this.clipboardManager!.temporaryCancelWatch()
-      // 通过原生模块将文件列表写入系统剪贴板
-      ClipboardMonitor.setClipboardFiles(files)
-      // 延迟 50ms 等待剪贴板写入完成后再模拟粘贴
       setTimeout(() => {
         WindowManager.simulatePaste()
       }, 50)

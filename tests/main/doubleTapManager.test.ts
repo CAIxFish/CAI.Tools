@@ -178,4 +178,19 @@ describe('doubleTapManager 双击修饰键检测', () => {
 
     expect(callback).toHaveBeenCalledTimes(1)
   })
+
+  it('丢失 keyup 超过阈值后自动清理僵死修饰键，不永久阻塞 waitForModifierKeysReleased', async () => {
+    keydown(CTRL)
+    vi.advanceTimersByTime(16000)
+
+    await expect(doubleTapManager.waitForModifierKeysReleased(500)).resolves.toBe(true)
+  })
+
+  it('原生物理修饰键检查返回 false 时立即清理滞留修饰键状态', async () => {
+    doubleTapManager.setNativeModifierStateChecker(() => false)
+    keydown(CTRL)
+
+    await expect(doubleTapManager.waitForModifierKeysReleased(500)).resolves.toBe(true)
+    doubleTapManager.setNativeModifierStateChecker(null)
+  })
 })
