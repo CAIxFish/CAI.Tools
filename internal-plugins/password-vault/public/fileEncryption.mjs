@@ -1,3 +1,5 @@
+import { createMemoryEditorController, MEMORY_EDITOR_LANGUAGES } from './memoryEditorView.mjs'
+
 const AUTO_PASSWORD_OPTIONS = {
   length: 24,
   uppercase: true,
@@ -9,7 +11,44 @@ const AUTO_PASSWORD_OPTIONS = {
 const MAX_PROTECTED_COPY_CHARS = 16_384
 
 /**
- * 装配密码箱内的离线文件加密 / 解密对话框及内存编辑窗口。
+ * 将时间戳格式化为紧凑的中文相对或日期时间文本。
+ * @param {number} timestampMs 毫秒时间戳。
+ * @returns {string} 适合列表展示的时间文案。
+ */
+function formatRecentTime(timestampMs) {
+  if (!Number.isFinite(timestampMs) || timestampMs <= 0) return ''
+  const diffMs = Date.now() - timestampMs
+  if (diffMs >= 0 && diffMs < 60_000) return '刚刚'
+  if (diffMs >= 0 && diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)} 分钟前`
+  const date = new Date(timestampMs)
+  const now = new Date()
+  const hh = String(date.getHours()).padStart(2, '0')
+  const mm = String(date.getMinutes()).padStart(2, '0')
+  if (
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  ) {
+    return `今天 ${hh}:${mm}`
+  }
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${month}-${day} ${hh}:${mm}`
+}
+
+/**
+ * 格式化当前本地时分秒，用于原位保存后的状态反馈。
+ * @returns {string} HH:mm:ss 格式的时间文本。
+ */
+function formatNowClock() {
+  const now = new Date()
+  return [now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map((num) => String(num).padStart(2, '0'))
+    .join(':')
+}
+
+/**
+ * 装配密码箱内的离线文件加密 / 解密对话框、最近文件列表与 CodeMirror 6 内存编辑窗口。
  * @param {(operation: string, payload?: object) => Promise<object>} invoke 密码箱 IPC 调用。
  * @param {() => boolean} isUnlocked 当前是否为已解锁会话。
  * @param {(item: object) => Promise<void> | void} [onItemCreated] 加密后自动新增密码项时的刷新回调。
@@ -20,9 +59,16 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
   const dialog = document.getElementById('file-encryption-dialog')
   const form = document.getElementById('file-encryption-form')
   const open = document.getElementById('file-encryption-btn')
+  const mode = document.getElementById('file-encryption-mode')
+  const tabEncrypt = document.getElementById('file-encryption-tab-encrypt')
+  const tabDecrypt = document.getElementById('file-encryption-tab-decrypt')
+  const recentBadge = document.getElementById('file-encryption-recent-badge')
+  const recentSection = document.getElementById('file-encryption-recent-section')
+  const recentList = document.getElementById('file-encryption-recent-list')
+  const recentClearBtn = document.getElementById('file-encryption-recent-clear')
   const choose = document.getElementById('file-encryption-choose')
   const name = document.getElementById('file-encryption-name')
-  const mode = document.getElementById('file-encryption-mode')
+  const dirHint = document.getElementById('file-encryption-dir')
   const vaultSuggest = document.getElementById('file-encryption-vault-suggest')
   const vaultSuggestText = document.getElementById('file-encryption-vault-suggest-text')
   const vaultSuggestBtn = document.getElementById('file-encryption-vault-suggest-btn')
@@ -55,30 +101,117 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
   const memoryForm = document.getElementById('memory-editor-form')
   const memoryTitle = document.getElementById('memory-editor-title')
   const memoryDirtyBadge = document.getElementById('memory-editor-dirty')
+  const memoryReadOnlyBadge = document.getElementById('memory-editor-readonly-badge')
+  const memoryFindBtn = document.getElementById('memory-editor-find-btn')
+  const memoryReadOnlyBtn = document.getElementById('memory-editor-readonly-btn')
+  const memoryWrapBtn = document.getElementById('memory-editor-wrap-btn')
+  const memoryLangSelect = document.getElementById('memory-editor-lang-select')
+  const memorySearchCount = document.getElementById('memory-editor-search-count')
   const memoryStats = document.getElementById('memory-editor-stats')
-  const memoryTextarea = document.getElementById('memory-editor-textarea')
+  const memoryHost = document.getElementById('memory-editor-host')
   const memoryMessage = document.getElementById('memory-editor-message')
   const memoryDiscardNote = document.getElementById('memory-editor-discard-note')
+  const memorySaveAsBtn = document.getElementById('memory-editor-save-as-btn')
   const memoryDiscardBtn = document.getElementById('memory-editor-discard-btn')
   const memoryCancelBtn = document.getElementById('memory-editor-cancel-btn')
   const memoryCloseXBtn = document.getElementById('memory-editor-close-x')
+  const memorySaveKeepBtn = document.getElementById('memory-editor-save-keep-btn')
   const memorySaveBtn = document.getElementById('memory-editor-save-btn')
+
+  // 初始化内存编辑器语言下拉选项。
+  for (const lang of MEMORY_EDITOR_LANGUAGES) {
+    const opt = document.createElement('option')
+    opt.value = lang.id
+    opt.textContent = lang.label
+    memoryLangSelect.appendChild(opt)
+  }
 
   let revision = 0
   let passwordRevision = 0
   let vaultListRevision = 0
+  let recentListRevision = 0
   let busy = false
   let generating = false
   let selected = false
   let selectedFileName = ''
+  let selectedDirHint = ''
+  let selectedRecentId = ''
+  let pendingRecentVaultItemId = ''
   let vaultItems = []
   let vaultItemsLoaded = false
+  let recentFiles = []
 
   let memorySessionId = ''
   let memoryFileName = ''
   let memoryOriginalContent = ''
   let memorySaving = false
+  let memorySaveMode = 'close'
   let memoryDiscardPrompted = false
+  let memoryReadOnly = false
+  let memoryLineWrap = true
+  let memoryConflict = false
+  let memoryCursorLine = 1
+  let memoryCursorCol = 1
+  let memoryLineCount = 0
+  let memoryCharCount = 0
+
+  /**
+   * 拦截内存编辑器复制与剪切，统一走密码箱受保护剪贴板。
+   * @param {{ type: 'copy' | 'cut', text: string, applyCut: () => void }} payload 选区与剪切提交回调。
+   * @returns {Promise<void>} 剪贴板处理完成后的 Promise。
+   */
+  async function handleMemoryClipboardAction(payload) {
+    if (!payload?.text || !memorySessionId || !isUnlocked()) return
+    if (payload.text.length > MAX_PROTECTED_COPY_CHARS) {
+      setMemoryMessage('单次复制内容超过 16 KB 上限，请分段复制。', true)
+      return
+    }
+    const targetSessionId = memorySessionId
+    try {
+      const res = await invoke('copySelection', { text: payload.text })
+      if (!memoryDialog.open || memorySessionId !== targetSessionId) return
+      if (!res.success) {
+        setMemoryMessage(res.reason || '剪贴板写入失败。', true)
+        return
+      }
+      if (payload.type === 'cut' && !memoryReadOnly && !memorySaving) {
+        payload.applyCut()
+      }
+      setMemoryMessage(
+        res.autoClearSeconds > 0
+          ? `已复制选中内容（${res.autoClearSeconds} 秒后自动清空剪贴板）`
+          : '已复制选中内容。'
+      )
+    } catch {
+      if (memoryDialog.open && memorySessionId === targetSessionId) {
+        setMemoryMessage('剪贴板写入失败。', true)
+      }
+    }
+  }
+
+  const memoryEditor = createMemoryEditorController(memoryHost, {
+    onChange(snapshot) {
+      memoryLineCount = snapshot.lines
+      memoryCharCount = snapshot.chars
+      memoryCursorLine = snapshot.line
+      memoryCursorCol = snapshot.column
+      updateSearchCountBadge(snapshot.search)
+      if (snapshot.docChanged) {
+        if (memoryMessage.classList.contains('form-error')) setMemoryMessage('')
+        if (memoryDiscardPrompted && !isMemoryDirty()) resetMemoryDiscardPrompt()
+      }
+      updateMemoryEditorState()
+    },
+    onClipboard(payload) {
+      void handleMemoryClipboardAction(payload)
+    },
+    onSaveKeepOpen() {
+      void saveMemoryEditor(undefined, { keepOpen: true })
+    },
+    onSaveAndClose() {
+      void saveMemoryEditor(undefined, { keepOpen: false })
+    }
+  })
 
   /**
    * 判断当前是否处于加密模式下的自动生成密码方式。
@@ -129,6 +262,124 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
     if (message.classList.contains('form-error')) setMessage('')
     password.removeAttribute('aria-invalid')
     confirm.removeAttribute('aria-invalid')
+  }
+
+  /**
+   * 同步顶部加密/解密分段标签与隐藏 select 桥接状态。
+   * @returns {void} 无返回值。
+   */
+  function syncModeTabs() {
+    const encrypt = mode.value === 'encrypt'
+    tabEncrypt.setAttribute('aria-selected', String(encrypt))
+    tabDecrypt.setAttribute('aria-selected', String(!encrypt))
+    tabEncrypt.disabled = busy
+    tabDecrypt.disabled = busy
+    const count = recentFiles.length
+    recentBadge.textContent = String(count)
+    recentBadge.hidden = count === 0
+  }
+
+  /**
+   * 渲染解密模式下的最近加密/解密文件列表。
+   * @returns {void} 无返回值。
+   */
+  function renderRecentFiles() {
+    const decrypt = mode.value === 'decrypt'
+    recentList.replaceChildren()
+    recentSection.hidden = !decrypt || recentFiles.length === 0
+    recentClearBtn.hidden = recentFiles.length === 0
+    recentClearBtn.disabled = busy
+    syncModeTabs()
+    if (recentSection.hidden) return
+
+    for (const file of recentFiles) {
+      const row = document.createElement('li')
+      row.className = 'recent-file-row'
+
+      const pickBtn = document.createElement('button')
+      pickBtn.type = 'button'
+      pickBtn.className = `recent-file-item${file.exists ? '' : ' is-missing'}`
+      pickBtn.dataset.recentId = file.id
+      pickBtn.disabled = busy
+      if (selected && selectedRecentId === file.id) {
+        pickBtn.setAttribute('aria-current', 'true')
+      }
+
+      const top = document.createElement('div')
+      top.className = 'recent-file-top'
+
+      const nameSpan = document.createElement('span')
+      nameSpan.className = 'recent-file-name'
+      nameSpan.textContent = file.name
+      nameSpan.title = file.name
+
+      const tagSpan = document.createElement('span')
+      tagSpan.className = 'recent-file-tag'
+      if (!file.exists) {
+        tagSpan.dataset.kind = 'missing'
+        tagSpan.textContent = '文件缺失'
+      } else if (file.lastAction === 'encrypt') {
+        tagSpan.dataset.kind = 'memory'
+        tagSpan.textContent = '新加密'
+      } else if (file.lastMode === 'memory') {
+        tagSpan.dataset.kind = 'memory'
+        tagSpan.textContent = '内存'
+      } else {
+        tagSpan.dataset.kind = 'disk'
+        tagSpan.textContent = '另存'
+      }
+
+      top.append(nameSpan, tagSpan)
+
+      const meta = document.createElement('div')
+      meta.className = 'recent-file-meta'
+
+      const dirSpan = document.createElement('span')
+      dirSpan.className = 'recent-file-dir'
+      dirSpan.textContent = file.dirHint
+      dirSpan.title = file.dirHint
+
+      const timeSpan = document.createElement('span')
+      timeSpan.className = 'recent-file-time'
+      timeSpan.textContent = formatRecentTime(file.lastOpenedAt)
+
+      meta.append(dirSpan, timeSpan)
+      pickBtn.append(top, meta)
+
+      const removeBtn = document.createElement('button')
+      removeBtn.type = 'button'
+      removeBtn.className = 'recent-file-remove'
+      removeBtn.dataset.removeRecentId = file.id
+      removeBtn.disabled = busy
+      removeBtn.setAttribute('aria-label', `从最近记录移除 ${file.name}`)
+      removeBtn.title = '移除记录'
+      removeBtn.textContent = '×'
+
+      row.append(pickBtn, removeBtn)
+      recentList.appendChild(row)
+    }
+  }
+
+  /**
+   * 从主进程拉取已加密保存的最近加密/解密文件列表。
+   * @returns {Promise<void>} 列表刷新完成后的 Promise。
+   */
+  async function loadRecentFiles() {
+    if (!isUnlocked()) return
+    const request = ++recentListRevision
+    try {
+      const result = await invoke('listRecentEncryptedFiles')
+      if (request !== recentListRevision || !isUnlocked()) return
+      if (result.success && Array.isArray(result.files)) {
+        recentFiles = result.files
+        if (selectedRecentId && !recentFiles.some((item) => item.id === selectedRecentId)) {
+          selectedRecentId = ''
+        }
+        renderRecentFiles()
+      }
+    } catch {
+      // 拉取最近文件失败时不影响手动选择文件。
+    }
   }
 
   /**
@@ -210,6 +461,23 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
   }
 
   /**
+   * 应用最近文件记忆的关联密码箱条目（仅当该条目仍存在于密码箱时生效）。
+   * @param {string} vaultItemId 最近记录关联的条目 ID。
+   * @returns {boolean} 成功选中密码箱条目时返回 true。
+   */
+  function applyRememberedVaultItem(vaultItemId) {
+    if (!vaultItemId || mode.value !== 'decrypt') return false
+    const matched = vaultItems.some((item) => item.id === vaultItemId)
+    if (!matched) return false
+    decryptManualRadio.checked = false
+    decryptVaultRadio.checked = true
+    password.value = ''
+    setPasswordShown(false)
+    renderVaultItemOptions(vaultItemId)
+    return true
+  }
+
+  /**
    * 根据已选待解密文件更新「从密码箱直接导入」快捷推荐条。
    * @returns {void} 无返回值。
    */
@@ -246,7 +514,13 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
       if (result.success && Array.isArray(result.items)) {
         vaultItems = result.items.filter((item) => item && item.hasPassword === true)
         vaultItemsLoaded = true
-        renderVaultItemOptions()
+        if (pendingRecentVaultItemId) {
+          const rememberedId = pendingRecentVaultItemId
+          pendingRecentVaultItemId = ''
+          if (!applyRememberedVaultItem(rememberedId)) renderVaultItemOptions()
+        } else {
+          renderVaultItemOptions()
+        }
         updateVaultSuggestion()
         render()
       }
@@ -265,6 +539,13 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
     const useVault = isDecryptVaultMode()
     mode.disabled = busy
     choose.disabled = busy
+
+    syncModeTabs()
+    renderRecentFiles()
+
+    dirHint.textContent = selected ? selectedDirHint : ''
+    dirHint.title = selected ? selectedDirHint : ''
+    dirHint.hidden = !selected || !selectedDirHint
 
     decryptModeField.hidden = encrypt
     decryptDiskRadio.disabled = busy || encrypt
@@ -302,7 +583,7 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
     // 根据加解密模式、密码生成方式和自动入库选项动态切换指引提示。
     if (!encrypt) {
       passwordHint.textContent = decryptMemoryRadio.checked
-        ? '解密后的文本仅在内存中编辑，保存退出后将自动加密回写原文件。'
+        ? '解密后的文本仅在内存中编辑，支持查找替换与语法高亮，保存时自动加密回写原文件。'
         : '请输入加密该文件时设置的独立文件密码。'
     } else if (auto && saveItem.checked) {
       passwordHint.textContent = '已自动生成高强度随机密码，加密成功后将自动保存到密码箱。'
@@ -403,6 +684,9 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
     generating = false
     selected = false
     selectedFileName = ''
+    selectedDirHint = ''
+    selectedRecentId = ''
+    pendingRecentVaultItemId = ''
     manualRadio.checked = true
     autoRadio.checked = false
     decryptDiskRadio.checked = true
@@ -414,6 +698,8 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
     vaultSuggest.hidden = true
     vaultSuggestBtn.dataset.itemId = ''
     name.textContent = '尚未选择文件'
+    dirHint.textContent = ''
+    dirHint.hidden = true
     password.value = ''
     confirm.value = ''
     password.readOnly = false
@@ -422,6 +708,21 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
     confirm.removeAttribute('aria-invalid')
     setMessage('')
     render()
+  }
+
+  /**
+   * 切换文件加解密模式并同步预加载最近文件与密码箱条目摘要。
+   * @param {'encrypt' | 'decrypt'} nextMode 目标模式。
+   * @returns {void} 无返回值。
+   */
+  function switchMode(nextMode) {
+    if (busy || mode.value === nextMode) return
+    mode.value = nextMode
+    reset()
+    if (nextMode === 'decrypt') {
+      void loadVaultPasswordItems()
+      void loadRecentFiles()
+    }
   }
 
   /**
@@ -474,11 +775,39 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
   }
 
   /**
-   * 判断内存编辑区内容是否相对初始解密文本发生变化。
+   * 更新内存编辑器工具栏中的搜索命中计数徽章。
+   * @param {{ open: boolean, query: string, valid: boolean, total: number, activeIndex: number, capped: boolean }} searchState 当前搜索状态。
+   * @returns {void} 无返回值。
+   */
+  function updateSearchCountBadge(searchState) {
+    if (!searchState || !searchState.open || !searchState.query) {
+      memorySearchCount.hidden = true
+      memorySearchCount.textContent = ''
+      delete memorySearchCount.dataset.empty
+      return
+    }
+    memorySearchCount.hidden = false
+    if (!searchState.valid) {
+      memorySearchCount.dataset.empty = 'true'
+      memorySearchCount.textContent = '正则无效'
+      return
+    }
+    if (searchState.total === 0) {
+      memorySearchCount.dataset.empty = 'true'
+      memorySearchCount.textContent = '无匹配'
+      return
+    }
+    memorySearchCount.dataset.empty = 'false'
+    const totalLabel = searchState.capped ? '10000+' : String(searchState.total)
+    memorySearchCount.textContent = `匹配 ${searchState.activeIndex || 1} / ${totalLabel}`
+  }
+
+  /**
+   * 判断内存编辑区内容是否相对最近一次保存基准发生变化。
    * @returns {boolean} 存在未保存修改时返回 true。
    */
   function isMemoryDirty() {
-    return memoryTextarea.value !== memoryOriginalContent
+    return Boolean(memorySessionId) && memoryEditor.getValue() !== memoryOriginalContent
   }
 
   /**
@@ -492,26 +821,39 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
   }
 
   /**
-   * 同步内存编辑器的脏状态标记、行数统计、Esc 拦截策略与按钮可用性。
+   * 同步内存编辑器的脏状态标记、统计信息、工具栏按钮状态与 Esc 拦截策略。
    * @returns {void} 无返回值。
    */
   function updateMemoryEditorState() {
     const dirty = isMemoryDirty()
-    const text = memoryTextarea.value
-    const lines = text ? text.split(/\r\n|\r|\n/).length : 0
     memoryDirtyBadge.hidden = !dirty
-    memoryStats.textContent = `${lines} 行 · ${Array.from(text).length} 字符`
+    memoryReadOnlyBadge.hidden = !memoryReadOnly
+    memoryReadOnlyBtn.setAttribute('aria-pressed', String(memoryReadOnly))
+    memoryWrapBtn.setAttribute('aria-pressed', String(memoryLineWrap))
+    memoryStats.textContent = `行 ${memoryCursorLine}, 列 ${memoryCursorCol} · ${memoryLineCount} 行 · ${memoryCharCount} 字符`
     memoryDialog.setAttribute('closedby', dirty || memorySaving ? 'none' : 'closerequest')
-    memoryTextarea.readOnly = memorySaving
+
+    memoryFindBtn.disabled = memorySaving
+    memoryReadOnlyBtn.disabled = memorySaving
+    memoryWrapBtn.disabled = memorySaving
+    memoryLangSelect.disabled = memorySaving
+    memorySaveAsBtn.disabled = memorySaving || !memorySessionId
+    memorySaveAsBtn.classList.toggle('is-highlighted', memoryConflict)
+    memorySaveKeepBtn.disabled = memorySaving || !memorySessionId
     memorySaveBtn.disabled = memorySaving || !memorySessionId
     memoryCancelBtn.disabled = memorySaving
     memoryCloseXBtn.disabled = memorySaving
     memoryDiscardBtn.disabled = memorySaving
-    memorySaveBtn.textContent = memorySaving ? '正在加密回写…' : '保存并退出'
+
+    memorySaveKeepBtn.textContent = memorySaving && memorySaveMode === 'keep' ? '正在保存…' : '保存'
+    memorySaveBtn.textContent =
+      memorySaving && memorySaveMode === 'close' ? '正在加密回写…' : '保存并退出'
+    memorySaveAsBtn.textContent =
+      memorySaving && memorySaveMode === 'save-as' ? '正在另存…' : '另存为副本'
   }
 
   /**
-   * 打开仅驻留内存的文件编辑弹窗。
+   * 打开仅驻留内存的 CodeMirror 6 文件编辑弹窗。
    * @param {{ sessionId: string, name: string, content: string }} sessionData 主进程返回的文件内容。
    * @returns {void} 无返回值。
    */
@@ -520,14 +862,32 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
     memoryFileName = sessionData.name
     memoryOriginalContent = sessionData.content
     memorySaving = false
+    memorySaveMode = 'close'
+    memoryReadOnly = false
+    memoryLineWrap = true
+    memoryConflict = false
     memoryTitle.textContent = `内存编辑：${sessionData.name}`
-    memoryTextarea.value = sessionData.content
     setMemoryMessage('')
     resetMemoryDiscardPrompt()
+    updateSearchCountBadge({
+      open: false,
+      query: '',
+      valid: true,
+      total: 0,
+      activeIndex: 0,
+      capped: false
+    })
+
+    const detectedLang = memoryEditor.open({
+      content: sessionData.content,
+      fileName: sessionData.name,
+      readOnly: memoryReadOnly,
+      lineWrap: memoryLineWrap
+    })
+    memoryLangSelect.value = detectedLang
     updateMemoryEditorState()
     memoryDialog.showModal()
-    memoryTextarea.focus()
-    memoryTextarea.setSelectionRange(0, 0)
+    memoryEditor.focus()
   }
 
   /**
@@ -543,36 +903,61 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
       memoryDiscardBtn.focus()
       return
     }
-    if (memoryDialog.open) memoryDialog.close('cancel')
+    if (memoryDialog.open) {
+      // 原生 dialog.close() 会先同步置 open = false 再异步派发 close 事件，需先销毁编辑器避免明文残留。
+      memoryEditor.destroy()
+      memoryDialog.close('cancel')
+    }
   }
 
   /**
-   * 将内存编辑后的内容提交主进程重新加密并原子回写原文件，成功后退出编辑器。
+   * 将内存编辑后的内容提交主进程重新加密并原子回写原文件。
    * @param {SubmitEvent} [event] 表单提交事件。
+   * @param {{ keepOpen?: boolean }} [options] keepOpen 为 true 时保存后保持编辑器打开。
    * @returns {Promise<void>} 回写完成后的 Promise。
    */
-  async function saveMemoryEditor(event) {
+  async function saveMemoryEditor(event, { keepOpen = false } = {}) {
     event?.preventDefault()
     if (memorySaving || !memorySessionId || !isUnlocked()) return
     const targetSessionId = memorySessionId
+    const contentSnapshot = memoryEditor.getValue()
     memorySaving = true
+    memorySaveMode = keepOpen ? 'keep' : 'close'
     setMemoryMessage('正在重新加密并回写文件…')
     updateMemoryEditorState()
     try {
       const result = await invoke('saveMemoryEncryptedFile', {
         sessionId: targetSessionId,
-        content: memoryTextarea.value
+        content: contentSnapshot,
+        keepOpen
       })
       if (!memoryDialog.open || memorySessionId !== targetSessionId) return
       if (!result.success) {
-        setMemoryMessage(result.reason || '保存回写失败，请重试。', true)
+        if (result.code === 'FILE_CHANGED') {
+          memoryConflict = true
+          setMemoryMessage(
+            '原加密文件已被外部修改，已中止覆盖。可点击左下角「另存为副本」保存当前内容。',
+            true
+          )
+        } else {
+          setMemoryMessage(result.reason || '保存回写失败，请重试。', true)
+        }
         return
       }
+
+      memoryConflict = false
       const savedName = result.name || memoryFileName
-      // 成功回写后立即清空明文和会话标识，关闭对话框时不再重复取消。
+      if (keepOpen) {
+        memoryOriginalContent = contentSnapshot
+        resetMemoryDiscardPrompt()
+        setMemoryMessage(`已重新加密回写原文件（${formatNowClock()}），可继续编辑。`)
+        return
+      }
+
+      // 成功回写并退出后立即清空明文和会话标识，关闭对话框时不再重复取消。
       memorySessionId = ''
       memoryOriginalContent = ''
-      memoryTextarea.value = ''
+      memoryEditor.destroy()
       resetMemoryDiscardPrompt()
       memoryDialog.close('saved')
       onNotify?.(`已重新加密并回写：${savedName}`)
@@ -587,51 +972,46 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
   }
 
   /**
-   * 拦截内存编辑框内的复制和剪切操作，路由到受保护剪贴板。
-   * @param {ClipboardEvent} event 剪贴板复制或剪切事件。
-   * @returns {Promise<void>} 剪贴板写入结束后的 Promise。
+   * 将内存编辑中的内容另存为全新的加密副本（用于外部修改冲突兜底或主动另存）。
+   * @returns {Promise<void>} 另存完成后的 Promise。
    */
-  async function handleMemoryClipboard(event) {
-    const start = memoryTextarea.selectionStart ?? 0
-    const end = memoryTextarea.selectionEnd ?? 0
-    const snapshot = memoryTextarea.value
-    const selectedText = snapshot.slice(start, end)
-    if (!selectedText) return
-    const cutting = event.type === 'cut'
-    if (cutting && (memoryTextarea.readOnly || memoryTextarea.disabled)) return
-    event.preventDefault()
-
-    if (selectedText.length > MAX_PROTECTED_COPY_CHARS) {
-      setMemoryMessage('单次复制内容超过 16 KB 上限，请分段复制。', true)
-      return
-    }
+  async function saveAsMemoryEditor() {
+    if (memorySaving || !memorySessionId || !isUnlocked()) return
     const targetSessionId = memorySessionId
+    const contentSnapshot = memoryEditor.getValue()
+    memorySaving = true
+    memorySaveMode = 'save-as'
+    setMemoryMessage('请选择新加密文件的保存位置…')
+    updateMemoryEditorState()
     try {
-      const res = await invoke('copySelection', { text: selectedText })
+      const result = await invoke('saveAsMemoryEncryptedFile', {
+        sessionId: targetSessionId,
+        content: contentSnapshot,
+        keepOpen: true
+      })
       if (!memoryDialog.open || memorySessionId !== targetSessionId) return
-      if (!res.success) {
-        setMemoryMessage(res.reason || '剪贴板写入失败。', true)
+      if (!result.success) {
+        setMemoryMessage(result.reason || '另存为新加密文件失败，请重试。', true)
         return
       }
-      if (
-        cutting &&
-        document.activeElement === memoryTextarea &&
-        memoryTextarea.value === snapshot &&
-        memoryTextarea.selectionStart === start &&
-        memoryTextarea.selectionEnd === end
-      ) {
-        memoryTextarea.setRangeText('', start, end, 'start')
-        memoryTextarea.dispatchEvent(new Event('input', { bubbles: true }))
+      if (result.cancelled) {
+        setMemoryMessage('已取消另存。')
+        return
       }
-      setMemoryMessage(
-        res.autoClearSeconds > 0
-          ? `已复制选中内容（${res.autoClearSeconds} 秒后自动清空剪贴板）`
-          : '已复制选中内容。'
-      )
+      memoryConflict = false
+      memoryFileName = result.name || memoryFileName
+      memoryOriginalContent = contentSnapshot
+      memoryTitle.textContent = `内存编辑：${memoryFileName}`
+      resetMemoryDiscardPrompt()
+      setMemoryMessage(`已另存为新加密文件：${memoryFileName}（后续保存将回写该文件）。`)
+      void loadRecentFiles()
     } catch {
       if (memoryDialog.open && memorySessionId === targetSessionId) {
-        setMemoryMessage('剪贴板写入失败。', true)
+        setMemoryMessage('另存为新加密文件失败，请重试。', true)
       }
+    } finally {
+      memorySaving = false
+      if (memoryDialog.open) updateMemoryEditorState()
     }
   }
 
@@ -645,6 +1025,9 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
     busy = true
     selected = false
     selectedFileName = ''
+    selectedDirHint = ''
+    selectedRecentId = ''
+    pendingRecentVaultItemId = ''
     name.textContent = '尚未选择文件'
     setMessage('')
     render()
@@ -655,6 +1038,7 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
       else if (!result.cancelled) {
         selected = true
         selectedFileName = result.name
+        selectedDirHint = typeof result.dirHint === 'string' ? result.dirHint : ''
         name.textContent = result.name
         if (mode.value === 'decrypt') {
           if (vaultItemsLoaded) renderVaultItemOptions()
@@ -677,6 +1061,122 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
           }
         }
       }
+    }
+  }
+
+  /**
+   * 点击最近文件列表项时，由主进程按记录 ID 校验并装载待解密文件，并恢复上次模式与密码项。
+   * @param {string} id 最近文件记录 ID。
+   * @returns {Promise<void>} 选中结束后的 Promise。
+   */
+  async function chooseRecentFile(id) {
+    if (busy || !id || !isUnlocked()) return
+    if (mode.value !== 'decrypt') {
+      mode.value = 'decrypt'
+      reset()
+    }
+    const request = ++revision
+    busy = true
+    clearError()
+    render()
+    try {
+      const result = await invoke('selectRecentEncryptedFile', { id })
+      if (request !== revision || !dialog.open) return
+      if (!result.success) {
+        setMessage(result.reason || '无法打开该最近文件。', true)
+        if (result.code === 'RECENT_FILE_MISSING' || result.code === 'RECENT_FILE_NOT_FOUND') {
+          void loadRecentFiles()
+        }
+        return
+      }
+      selected = true
+      selectedRecentId = result.id
+      selectedFileName = result.name
+      selectedDirHint = typeof result.dirHint === 'string' ? result.dirHint : ''
+      name.textContent = result.name
+
+      // 自动恢复该文件上次使用的解密模式（内存 / 另存为）与关联密码箱条目。
+      const preferMemory = result.lastMode === 'memory'
+      decryptMemoryRadio.checked = preferMemory
+      decryptDiskRadio.checked = !preferMemory
+
+      const rememberedItemId =
+        typeof result.lastVaultItemId === 'string' ? result.lastVaultItemId : ''
+      pendingRecentVaultItemId = ''
+      if (rememberedItemId) {
+        if (vaultItemsLoaded) {
+          if (!applyRememberedVaultItem(rememberedItemId)) {
+            renderVaultItemOptions()
+          }
+        } else {
+          pendingRecentVaultItemId = rememberedItemId
+          void loadVaultPasswordItems()
+        }
+      } else if (vaultItemsLoaded) {
+        renderVaultItemOptions()
+      } else {
+        void loadVaultPasswordItems()
+      }
+    } catch {
+      if (request === revision) setMessage('无法打开该最近文件。', true)
+    } finally {
+      if (request === revision) {
+        busy = false
+        render()
+        if (selected) {
+          if (isDecryptVaultMode()) submit.focus()
+          else password.focus()
+        }
+      }
+    }
+  }
+
+  /**
+   * 移除单条最近文件记录；若正好为当前选中项则同步撤销选择。
+   * @param {string} id 待移除记录 ID。
+   * @returns {Promise<void>} 移除完成后的 Promise。
+   */
+  async function removeRecentFile(id) {
+    if (busy || !id || !isUnlocked()) return
+    try {
+      const result = await invoke('removeRecentEncryptedFile', { id })
+      if (!result.success) return
+      recentFiles = recentFiles.filter((item) => item.id !== id)
+      if (selectedRecentId === id) {
+        selected = false
+        selectedFileName = ''
+        selectedDirHint = ''
+        selectedRecentId = ''
+        name.textContent = '尚未选择文件'
+        void invoke('cancelFileEncryption').catch(() => {})
+      }
+      render()
+    } catch {
+      // 忽略单条删除异常。
+    }
+  }
+
+  /**
+   * 清空全部最近加密/解密文件记录。
+   * @returns {Promise<void>} 清空完成后的 Promise。
+   */
+  async function clearAllRecentFiles() {
+    if (busy || !isUnlocked() || !recentFiles.length) return
+    try {
+      const result = await invoke('clearRecentEncryptedFiles')
+      if (!result.success) return
+      recentFiles = []
+      if (selectedRecentId) {
+        selected = false
+        selectedFileName = ''
+        selectedDirHint = ''
+        selectedRecentId = ''
+        name.textContent = '尚未选择文件'
+        void invoke('cancelFileEncryption').catch(() => {})
+      }
+      render()
+    } catch {
+      // 忽略清空异常。
     }
   }
 
@@ -749,7 +1249,11 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
       const result = await resultPromise
       // 即使结果返回前对话框已关闭，只要新建了密码箱条目仍通知工作台刷新列表。
       if (result.success && !result.cancelled && result.item && isUnlocked()) {
+        vaultItemsLoaded = false
         void onItemCreated?.(result.item)
+      }
+      if (result.success && !result.cancelled && isUnlocked()) {
+        void loadRecentFiles()
       }
       if (request !== revision || !dialog.open) {
         if (memoryMode && result.success && result.sessionId) {
@@ -789,7 +1293,7 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
   open.addEventListener(
     'click',
     /**
-     * 从已解锁的密码箱工作台打开文件加密功能。
+     * 从已解锁的密码箱工作台打开文件加密功能并刷新最近文件列表。
      * @returns {void} 无返回值。
      */
     () => {
@@ -797,19 +1301,50 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
       mode.value = 'encrypt'
       reset()
       dialog.showModal()
+      void loadRecentFiles()
     }
   )
+  tabEncrypt.addEventListener('click', () => switchMode('encrypt'))
+  tabDecrypt.addEventListener('click', () => switchMode('decrypt'))
   mode.addEventListener(
     'change',
     /**
-     * 在加密与解密模式切换时重置表单并在解密模式下预加载密码箱条目列表。
+     * 在加密与解密模式切换时重置表单并在解密模式下预加载密码箱条目和最近文件列表。
      * @returns {void} 无返回值。
      */
     () => {
       reset()
-      if (mode.value === 'decrypt') void loadVaultPasswordItems()
+      if (mode.value === 'decrypt') {
+        void loadVaultPasswordItems()
+        void loadRecentFiles()
+      }
     }
   )
+  recentList.addEventListener(
+    'click',
+    /**
+     * 委托处理最近文件项的点击选择与单条删除按钮。
+     * @param {MouseEvent} event 点击事件。
+     * @returns {void} 无返回值。
+     */
+    (event) => {
+      const target = event.target instanceof Element ? event.target : null
+      if (!target) return
+      const removeBtn = target.closest('[data-remove-recent-id]')
+      if (removeBtn instanceof HTMLElement && removeBtn.dataset.removeRecentId) {
+        void removeRecentFile(removeBtn.dataset.removeRecentId)
+        return
+      }
+      const pickBtn = target.closest('[data-recent-id]')
+      if (pickBtn instanceof HTMLElement && pickBtn.dataset.recentId) {
+        void chooseRecentFile(pickBtn.dataset.recentId)
+      }
+    }
+  )
+  recentClearBtn.addEventListener('click', () => {
+    void clearAllRecentFiles()
+  })
+
   decryptDiskRadio.addEventListener('change', render)
   decryptMemoryRadio.addEventListener('change', render)
   decryptManualRadio.addEventListener('change', handleDecryptSourceChange)
@@ -883,21 +1418,34 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
     }
   )
 
-  memoryTextarea.addEventListener(
-    'input',
-    /**
-     * 文本变更后同步脏状态与行数统计，并撤回待确认的放弃提示。
-     * @returns {void} 无返回值。
-     */
-    () => {
-      if (memoryMessage.classList.contains('form-error')) setMemoryMessage('')
-      if (memoryDiscardPrompted && !isMemoryDirty()) resetMemoryDiscardPrompt()
-      updateMemoryEditorState()
-    }
-  )
-  memoryTextarea.addEventListener('copy', handleMemoryClipboard)
-  memoryTextarea.addEventListener('cut', handleMemoryClipboard)
-  memoryForm.addEventListener('submit', saveMemoryEditor)
+  memoryFindBtn.addEventListener('click', () => {
+    memoryEditor.openFind(false)
+  })
+  memoryReadOnlyBtn.addEventListener('click', () => {
+    if (memorySaving) return
+    memoryReadOnly = !memoryReadOnly
+    memoryEditor.setReadOnly(memoryReadOnly)
+    updateMemoryEditorState()
+  })
+  memoryWrapBtn.addEventListener('click', () => {
+    if (memorySaving) return
+    memoryLineWrap = !memoryLineWrap
+    memoryEditor.setLineWrap(memoryLineWrap)
+    updateMemoryEditorState()
+  })
+  memoryLangSelect.addEventListener('change', () => {
+    if (memorySaving) return
+    memoryEditor.setLanguage(memoryLangSelect.value)
+  })
+  memorySaveKeepBtn.addEventListener('click', () => {
+    void saveMemoryEditor(undefined, { keepOpen: true })
+  })
+  memorySaveAsBtn.addEventListener('click', () => {
+    void saveAsMemoryEditor()
+  })
+  memoryForm.addEventListener('submit', (event) => {
+    void saveMemoryEditor(event, { keepOpen: false })
+  })
   memoryCancelBtn.addEventListener('click', requestCloseMemoryEditor)
   memoryCloseXBtn.addEventListener('click', requestCloseMemoryEditor)
   memoryDiscardBtn.addEventListener(
@@ -908,33 +1456,46 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
      */
     () => {
       if (memorySaving) return
-      // 原生 dialog.close() 会先同步置 open = false 再异步派发 close 事件，需先擦除明文避免残留。
-      memoryTextarea.value = ''
+      // 原生 dialog.close() 会先同步置 open = false 再异步派发 close 事件，需先销毁编辑器避免明文残留。
+      memoryEditor.destroy()
       if (memoryDialog.open) memoryDialog.close('discard')
     }
   )
   memoryDialog.addEventListener(
     'keydown',
     /**
-     * 在内存编辑器中支持 Ctrl/Cmd+S 快捷保存并退出。
+     * 在内存编辑器弹窗内支持 Ctrl/Cmd+S 原位保存、Ctrl/Cmd+Shift+S 保存并退出以及 Ctrl/Cmd+F/H 查找替换。
      * @param {KeyboardEvent} event 键盘事件。
      * @returns {void} 无返回值。
      */
     (event) => {
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+      const key = event.key.toLowerCase()
+      if (key === 's') {
         event.preventDefault()
-        void saveMemoryEditor()
+        void saveMemoryEditor(undefined, { keepOpen: !event.shiftKey })
+      } else if (key === 'f') {
+        event.preventDefault()
+        memoryEditor.openFind(false)
+      } else if (key === 'h') {
+        event.preventDefault()
+        memoryEditor.openFind(true)
       }
     }
   )
   memoryDialog.addEventListener(
     'cancel',
     /**
-     * 存在未保存修改或正在加密回写时阻止 Esc 直接关闭，改为提示确认。
+     * 搜索面板打开时优先关闭搜索面板；存在未保存修改或正在加密回写时阻止 Esc 直接关闭。
      * @param {Event} event 原生 dialog cancel 事件。
      * @returns {void} 无返回值。
      */
     (event) => {
+      if (memoryEditor.isSearchOpen()) {
+        event.preventDefault()
+        memoryEditor.closeFind()
+        return
+      }
       if (memorySaving || (isMemoryDirty() && !memoryDiscardPrompted)) {
         event.preventDefault()
         requestCloseMemoryEditor()
@@ -944,17 +1505,26 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
   memoryDialog.addEventListener(
     'close',
     /**
-     * 关闭内存编辑器时擦除页面文本并通知主进程销毁内存会话。
+     * 关闭内存编辑器时销毁 CodeMirror 实例、擦除页面文本并通知主进程销毁内存会话。
      * @returns {void} 无返回值。
      */
     () => {
       memoryDialog.returnValue = ''
-      memoryTextarea.value = ''
+      memoryEditor.destroy()
       memoryOriginalContent = ''
       memoryFileName = ''
       memorySaving = false
+      memoryConflict = false
       resetMemoryDiscardPrompt()
       setMemoryMessage('')
+      updateSearchCountBadge({
+        open: false,
+        query: '',
+        valid: true,
+        total: 0,
+        activeIndex: 0,
+        capped: false
+      })
       if (memorySessionId) {
         const sid = memorySessionId
         memorySessionId = ''
@@ -964,19 +1534,31 @@ export function setupFileEncryption(invoke, isUnlocked, onItemCreated, onNotify)
   )
 
   /**
-   * 锁定或隐藏密码箱时清理敏感表单与内存编辑会话。
+   * 锁定或隐藏密码箱时清理敏感表单、最近文件缓存与内存编辑会话。
    * @returns {void} 无返回值。
    */
   return function clearFileEncryption() {
     reset()
     vaultItems = []
     vaultItemsLoaded = false
-    memoryTextarea.value = ''
+    recentFiles = []
+    recentListRevision++
+    renderRecentFiles()
+    memoryEditor.destroy()
     memoryOriginalContent = ''
     memoryFileName = ''
     memorySaving = false
+    memoryConflict = false
     resetMemoryDiscardPrompt()
     setMemoryMessage('')
+    updateSearchCountBadge({
+      open: false,
+      query: '',
+      valid: true,
+      total: 0,
+      activeIndex: 0,
+      capped: false
+    })
     if (memorySessionId) {
       const sid = memorySessionId
       memorySessionId = ''

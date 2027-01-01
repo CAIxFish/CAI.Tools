@@ -5,7 +5,9 @@ import { expect, it } from 'vitest'
 import {
   buildEncryptedFileVaultItemInput,
   decryptVaultFileToMemory,
+  encryptMemoryContentToNewVaultFile,
   encryptMemoryContentToVaultFile,
+  getEncryptedCopyOutputSuggestion,
   getFileOutputSuggestion,
   transformVaultFile,
   validateFilePassword
@@ -230,6 +232,23 @@ it('decrypts UTF-8 text and BOM strictly in memory and re-encrypts back atomical
       )
     ).rejects.toMatchObject({ code: 'FILE_CHANGED' })
     expect(await readFile(encryptedText, 'utf8')).toBe('external-replacement')
+
+    // 5. 冲突后可通过另存为新加密文件保存内存修改，保留 BOM 且拒绝覆盖已存在目标。
+    const suggestedCopy = getEncryptedCopyOutputSuggestion(encryptedText)
+    expect(path.basename(suggestedCopy)).toBe('config.json.copy.cai-enc')
+    await encryptMemoryContentToNewVaultFile(
+      suggestedCopy,
+      '{"env":"生产","secret":"saved-as-copy"}\n',
+      PASSWORD,
+      true,
+      signal
+    )
+    const decryptedCopy = await decryptVaultFileToMemory(suggestedCopy, PASSWORD, signal)
+    expect(decryptedCopy.content).toBe('{"env":"生产","secret":"saved-as-copy"}\n')
+    expect(decryptedCopy.hadBom).toBe(true)
+    await expect(
+      encryptMemoryContentToNewVaultFile(suggestedCopy, 'duplicate', PASSWORD, false, signal)
+    ).rejects.toMatchObject({ code: 'FILE_EXISTS' })
   } finally {
     await rm(folder, { recursive: true, force: true })
   }

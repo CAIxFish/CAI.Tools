@@ -150,12 +150,40 @@ export interface PersistedVaultItemRecord {
 }
 
 /**
+ * 持久化到设备库的最近加密/解密文件记录（使用密码箱主密钥加密，不落明文路径）。
+ */
+export interface VaultRecentEncryptedFileRecord {
+  id: string
+  path: string
+  name: string
+  lastOpenedAt: number
+  lastMode: 'memory' | 'disk'
+  lastAction: 'encrypt' | 'decrypt'
+  lastVaultItemId?: string
+}
+
+/**
+ * 返回给渲染层的最近加密/解密文件摘要（通过主进程 ID 授权打开，附带目录提示与存在性）。
+ */
+export interface VaultRecentEncryptedFileSummary {
+  id: string
+  name: string
+  dirHint: string
+  lastOpenedAt: number
+  lastMode: 'memory' | 'disk'
+  lastAction: 'encrypt' | 'decrypt'
+  lastVaultItemId?: string
+  exists: boolean
+}
+
+/**
  * 持久化到设备库的条目集合文档。
  */
 export interface PersistedVaultItemsDoc {
   version: 1
   items: PersistedVaultItemRecord[]
   encryptedAuditLog?: EncryptedBlob
+  encryptedRecentFiles?: EncryptedBlob
 }
 
 /**

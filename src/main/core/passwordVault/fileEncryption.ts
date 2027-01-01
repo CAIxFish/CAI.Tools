@@ -87,6 +87,23 @@ export function getFileOutputSuggestion(mode: FileEncryptionMode, source: string
 }
 
 /**
+ * 为内存编辑器“另存为新加密副本”生成不覆盖原文件的默认路径建议。
+ * @param source 当前内存会话关联的原加密文件路径。
+ * @returns 位于同目录且带 .cai-enc 后缀的新文件名建议路径。
+ */
+export function getEncryptedCopyOutputSuggestion(source: string): string {
+  const dir = path.dirname(source)
+  const base = path.basename(source)
+  if (base.toLowerCase().endsWith(ENCRYPTED_FILE_EXTENSION)) {
+    const stem = base.slice(0, -ENCRYPTED_FILE_EXTENSION.length)
+    if (stem && stem !== '.' && stem !== '..') {
+      return path.join(dir, `${stem}.copy${ENCRYPTED_FILE_EXTENSION}`)
+    }
+  }
+  return path.join(dir, `${base}.copy${ENCRYPTED_FILE_EXTENSION}`)
+}
+
+/**
  * 按 Unicode 码点截断文本，确保 UTF-16 长度不超过上限且不拆断代理对。
  * @param text 原始文本。
  * @param maxLength 允许的最大 UTF-16 长度。
@@ -545,6 +562,100 @@ export async function encryptMemoryContentToVaultFile(
     key?.fill(0)
     plaintext?.fill(0)
     if (!published && temporary) await unlink(temporary).catch(() => {})
+    if (temporaryDirectory) await rmdir(temporaryDirectory).catch(() => {})
+  }
+}
+
+/**
+ * 将内存编辑中的文本重新加密并排他发布为全新的加密文件，用于原文件冲突或另存副本。
+ * @param target 用户通过系统保存对话框选定的新加密文件路径。
+ * @param content 当前内存中的文本内容。
+ * @param password 当前内存会话保留的文件密码。
+ * @param hadBom 原文件是否包含 UTF-8 BOM。
+ * @param signal 密码箱锁定、页面关闭或用户取消的信号。
+ * @returns 新建加密文件的尺寸与修改时间。
+ * @throws 目标已存在、内容超限、权限不足或操作取消时抛错。
+ */
+export async function encryptMemoryContentToNewVaultFile(
+  target: string,
+  content: string,
+  password: string,
+  hadBom: boolean,
+  signal: AbortSignal
+): Promise<{ size: number; mtimeMs: number }> {
+  let key: Buffer | undefined
+  let plaintext: Buffer | undefined
+  let temporaryDirectory: string | undefined
+  let temporary: string | undefined
+  try {
+    signal.throwIfAborted()
+    // 另存为目标必须全新，避免覆盖原文件或其他已存在的密文。
+    try {
+      await lstat(target)
+      throw new PasswordVaultError('目标文件已存在，请另选文件名。', 'FILE_EXISTS')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
+    }
+
+    const bodyBuf = Buffer.from(content, 'utf8')
+    plaintext =
+      hadBom && !content.startsWith('\uFEFF')
+        ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), bodyBuf])
+        : bodyBuf
+    if (plaintext.length > MAX_MEMORY_EDIT_BYTES) {
+      throw new PasswordVaultError('文本内容超过内存模式 10 MB 大小上限。', 'FILE_TOO_LARGE')
+    }
+
+    // 每次另存均生成独立的随机 salt 和 IV，明文仅在内存中加密不落盘。
+    const header = Buffer.concat([
+      MAGIC,
+      randomBytes(SALT_SIZE),
+      randomBytes(IV_SIZE),
+      Buffer.alloc(8)
+    ])
+    header.writeBigUInt64BE(BigInt(plaintext.length), SIZE_OFFSET)
+    const salt = header.subarray(MAGIC.length, MAGIC.length + SALT_SIZE)
+    const iv = header.subarray(MAGIC.length + SALT_SIZE, SIZE_OFFSET)
+    key = await derivePasswordKey(password, salt, FILE_SCRYPT)
+    signal.throwIfAborted()
+
+    const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_SIZE })
+    cipher.setAAD(header)
+    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()])
+    const authTag = cipher.getAuthTag()
+    const outputBytes = Buffer.concat([header, ciphertext, authTag])
+
+    temporaryDirectory = await mkdtemp(path.join(path.dirname(target), '.cai-file-'))
+    temporary = path.join(temporaryDirectory, 'output.part')
+    await writeFile(temporary, outputBytes, { flag: 'wx', mode: 0o600 })
+
+    const tempStat = await stat(temporary)
+    if (tempStat.size !== HEADER_SIZE + plaintext.length + TAG_SIZE) {
+      throw new PasswordVaultError('加密写入校验失败，请重试。', 'FILE_IO_FAILED')
+    }
+    signal.throwIfAborted()
+
+    await publishFile(temporary, target)
+    const after = await stat(target)
+    return { size: after.size, mtimeMs: after.mtimeMs }
+  } catch (error) {
+    if (signal.aborted) throw new PasswordVaultError('文件操作已取消。', 'FILE_CANCELLED')
+    if (error instanceof PasswordVaultError) throw error
+    const code = (error as NodeJS.ErrnoException)?.code
+    if (code === 'EEXIST') {
+      throw new PasswordVaultError('目标文件已存在，请另选文件名。', 'FILE_EXISTS')
+    }
+    if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') {
+      throw new PasswordVaultError(
+        '无法保存新加密文件，请检查目标目录权限或文件占用。',
+        'FILE_IO_FAILED'
+      )
+    }
+    throw new PasswordVaultError('无法保存新加密文件，请检查路径和权限。', 'FILE_IO_FAILED')
+  } finally {
+    key?.fill(0)
+    plaintext?.fill(0)
+    if (temporary) await unlink(temporary).catch(() => {})
     if (temporaryDirectory) await rmdir(temporaryDirectory).catch(() => {})
   }
 }

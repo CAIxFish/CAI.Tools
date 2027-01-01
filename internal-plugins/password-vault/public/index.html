@@ -1130,19 +1130,69 @@
           <h1 id="file-encryption-title">文件加密与解密</h1>
         </header>
         <div class="modal-body">
-          <p class="hint">在本机加密或解密，结果另存为新文件。</p>
+          <p class="hint">在本机加密或解密，支持内存不落盘编辑与最近文件快捷打开。</p>
           <div class="field-group">
-            <label for="file-encryption-mode">操作</label>
-            <select id="file-encryption-mode" name="mode" autofocus>
-              <option value="encrypt">加密文件</option>
-              <option value="decrypt">解密文件</option>
-            </select>
+            <span class="field-label">操作</span>
+            <div class="file-encryption-mode-wrap">
+              <div class="file-encryption-mode-tabs" role="tablist" aria-label="文件操作模式">
+                <button
+                  id="file-encryption-tab-encrypt"
+                  type="button"
+                  class="mode-tab-btn"
+                  role="tab"
+                  data-file-mode="encrypt"
+                  aria-selected="true"
+                >
+                  加密文件
+                </button>
+                <button
+                  id="file-encryption-tab-decrypt"
+                  type="button"
+                  class="mode-tab-btn"
+                  role="tab"
+                  data-file-mode="decrypt"
+                  aria-selected="false"
+                >
+                  <span>解密文件</span>
+                  <span id="file-encryption-recent-badge" class="mode-tab-badge" hidden>0</span>
+                </button>
+              </div>
+              <select
+                id="file-encryption-mode"
+                name="mode"
+                class="file-encryption-mode-select-bridge"
+                tabindex="-1"
+                aria-hidden="true"
+              >
+                <option value="encrypt">加密文件</option>
+                <option value="decrypt">解密文件</option>
+              </select>
+            </div>
           </div>
+
+          <section
+            id="file-encryption-recent-section"
+            class="file-encryption-recent"
+            aria-label="最近加密与解密文件"
+            hidden
+          >
+            <div class="file-encryption-recent-head">
+              <span class="field-label">最近文件（点击直接选中）</span>
+              <button id="file-encryption-recent-clear" type="button" class="text-link-btn" hidden>
+                清空记录
+              </button>
+            </div>
+            <ul id="file-encryption-recent-list" class="file-encryption-recent-list"></ul>
+          </section>
+
           <div class="field-group">
             <span class="field-label">源文件</span>
             <div class="file-encryption-source">
               <button id="file-encryption-choose" type="button" class="subtle-btn">选择文件</button>
-              <span id="file-encryption-name" class="hint" aria-live="polite">尚未选择文件</span>
+              <div class="file-encryption-selected-meta">
+                <span id="file-encryption-name" class="hint" aria-live="polite">尚未选择文件</span>
+                <span id="file-encryption-dir" class="file-encryption-dir-hint" hidden></span>
+              </div>
             </div>
             <div id="file-encryption-vault-suggest" class="file-encryption-vault-suggest" hidden>
               <span id="file-encryption-vault-suggest-text" class="hint"></span>
@@ -1172,7 +1222,7 @@
                   value="memory"
                 />
                 <label for="file-encryption-decrypt-memory"
-                  >内存模式（不落盘直接编辑，保存退出自动加密回写）</label
+                  >内存模式（不落盘直接编辑，保存时自动加密回写）</label
                 >
               </div>
             </div>
@@ -1328,6 +1378,7 @@
             <h1 id="memory-editor-title">内存编辑</h1>
             <span class="pill">仅内存 · 不落盘</span>
             <span id="memory-editor-dirty" class="pill subtle-pill" hidden>未保存修改</span>
+            <span id="memory-editor-readonly-badge" class="pill subtle-pill" hidden>只读保护</span>
           </div>
           <button
             id="memory-editor-close-x"
@@ -1339,45 +1390,98 @@
           </button>
         </header>
         <div class="modal-body memory-editor-body">
-          <div class="memory-editor-meta">
-            <span class="hint"
-              >明文仅驻留当前会话内存，保存并退出后将重新加密回写原文件（Ctrl+S）。</span
-            >
-            <span id="memory-editor-stats" class="hint"></span>
+          <div class="memory-editor-toolbar" role="toolbar" aria-label="内存编辑器工具栏">
+            <div class="memory-editor-toolbar-left">
+              <button
+                id="memory-editor-find-btn"
+                type="button"
+                class="subtle-btn compact"
+                title="查找与替换 (Ctrl+F / Ctrl+H)"
+              >
+                查找 / 替换
+              </button>
+              <button
+                id="memory-editor-readonly-btn"
+                type="button"
+                class="subtle-btn compact"
+                aria-pressed="false"
+                title="切换只读保护，防误改"
+              >
+                只读
+              </button>
+              <button
+                id="memory-editor-wrap-btn"
+                type="button"
+                class="subtle-btn compact"
+                aria-pressed="true"
+                title="切换自动换行"
+              >
+                自动换行
+              </button>
+              <label for="memory-editor-lang-select" class="visually-hidden">语法高亮语言</label>
+              <select
+                id="memory-editor-lang-select"
+                class="memory-editor-lang-select"
+                aria-label="语法高亮语言"
+              ></select>
+            </div>
+            <div class="memory-editor-toolbar-right">
+              <span
+                id="memory-editor-search-count"
+                class="memory-editor-search-count"
+                role="status"
+                aria-live="polite"
+                hidden
+              ></span>
+              <span id="memory-editor-stats" class="hint"></span>
+            </div>
           </div>
-          <textarea
-            id="memory-editor-textarea"
-            name="content"
-            class="memory-editor-textarea"
-            autocorrect="off"
-            autocapitalize="none"
-            spellcheck="false"
-            autofocus
-            aria-label="内存编辑文件内容"
-          ></textarea>
-          <p id="memory-editor-message" class="hint file-encryption-message" role="status"></p>
-          <p
-            id="memory-editor-discard-note"
-            class="memory-editor-discard-note"
-            role="status"
-            aria-live="polite"
-            data-visible="false"
-          >
-            内容已修改但尚未保存，点击「放弃修改」将清空内存且不回写文件。
-          </p>
+          <div id="memory-editor-host" class="memory-editor-host"></div>
+          <div class="memory-editor-status-row">
+            <p id="memory-editor-message" class="hint file-encryption-message" role="status"></p>
+            <p
+              id="memory-editor-discard-note"
+              class="memory-editor-discard-note"
+              role="status"
+              aria-live="polite"
+              data-visible="false"
+            >
+              内容已修改但尚未保存，点击「放弃修改」将清空内存且不回写文件。
+            </p>
+          </div>
         </div>
         <footer class="modal-footer memory-editor-footer">
           <button
-            id="memory-editor-discard-btn"
+            id="memory-editor-save-as-btn"
             type="button"
-            class="danger-outline-btn"
-            aria-describedby="memory-editor-discard-note"
-            hidden
+            class="subtle-btn memory-editor-save-as-btn"
+            title="将当前内容重新加密保存为新文件"
           >
-            放弃修改
+            另存为副本
           </button>
-          <button id="memory-editor-cancel-btn" type="button" class="subtle-btn">取消</button>
-          <button id="memory-editor-save-btn" type="submit" class="primary-btn">保存并退出</button>
+          <div class="memory-editor-footer-actions">
+            <button
+              id="memory-editor-discard-btn"
+              type="button"
+              class="danger-outline-btn"
+              aria-describedby="memory-editor-discard-note"
+              hidden
+            >
+              放弃修改
+            </button>
+            <button id="memory-editor-cancel-btn" type="button" class="subtle-btn">取消</button>
+            <button
+              id="memory-editor-save-keep-btn"
+              type="button"
+              class="subtle-btn"
+              title="保存加密回写并保持窗口打开 (Ctrl+S)"
+            >
+              保存
+            </button>
+            <button id="memory-editor-save-btn" type="submit" class="primary-btn">
+              保存并退出
+            </button>
+          </div>
         </footer>
       </form>
     </dialog>

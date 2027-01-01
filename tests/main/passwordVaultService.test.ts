@@ -983,4 +983,85 @@ describe('PasswordVaultService', () => {
     expect(() => service.getItemPasswordForFileDecryption(withPwd.id)).toThrow()
     service.cleanup()
   })
+
+  it('encrypts recent file records with vault DEK, deduplicates, enforces limit, cleans dangling item refs, and rotates with master password', async () => {
+    let nowMs = 1_710_000_000_000
+    const store = createMemoryStore()
+    const service = new PasswordVaultService({
+      store,
+      platform: 'linux',
+      now: () => ++nowMs,
+      scryptParams: FAST_TEST_SCRYPT
+    })
+
+    await service.initialize({
+      masterPassword: 'RecentFilesMaster#2026',
+      confirmPassword: 'RecentFilesMaster#2026'
+    })
+    const linkedItem = service.createItem({
+      title: '文件加密：prod.env.cai-enc',
+      password: 'LinkedFilePassword#2026',
+      category: 'api-key',
+      tags: ['文件加密']
+    })
+
+    // 1. 记录新加密文件与解密文件，落盘密文中不得包含明文文件路径。
+    const first = service.recordRecentEncryptedFile({
+      filePath: '/secret/team-alpha/prod.env.cai-enc',
+      lastMode: 'memory',
+      lastAction: 'encrypt',
+      lastVaultItemId: linkedItem.id
+    })
+    expect(first.name).toBe('prod.env.cai-enc')
+    expect(first.lastVaultItemId).toBe(linkedItem.id)
+    expect(store.itemsDoc?.encryptedRecentFiles).toBeDefined()
+    expect(JSON.stringify(store.itemsDoc)).not.toContain('/secret/team-alpha/prod.env.cai-enc')
+
+    // 同路径再次记录应复用 ID、更新方式并置顶。
+    const updated = service.recordRecentEncryptedFile({
+      filePath: '/secret/team-alpha/prod.env.cai-enc',
+      lastMode: 'disk',
+      lastAction: 'decrypt'
+    })
+    expect(updated.id).toBe(first.id)
+    expect(updated.lastMode).toBe('disk')
+    expect(updated.lastVaultItemId).toBe(linkedItem.id)
+    expect(service.listRecentEncryptedFiles()).toHaveLength(1)
+
+    // 2. 删除关联密码项后，最近文件记录中残留的 lastVaultItemId 应自动清空。
+    service.deleteItem(linkedItem.id)
+    expect(service.getRecentEncryptedFile(first.id)?.lastVaultItemId).toBeUndefined()
+
+    // 3. 写入超过 10 条时自动裁剪为最近 10 条，并支持改密后重加密保留。
+    for (let i = 1; i <= 11; i++) {
+      service.recordRecentEncryptedFile({
+        filePath: `/secret/batch/file-${i}.cai-enc`,
+        lastMode: 'memory',
+        lastAction: 'decrypt'
+      })
+    }
+    const listBeforeRotate = service.listRecentEncryptedFiles()
+    expect(listBeforeRotate).toHaveLength(10)
+    expect(listBeforeRotate[0].name).toBe('file-11.cai-enc')
+    expect(listBeforeRotate.some((r) => r.name === 'prod.env.cai-enc')).toBe(false)
+
+    await service.changeMasterPassword({
+      currentPassword: 'RecentFilesMaster#2026',
+      newPassword: 'RecentFilesMaster#2027',
+      confirmPassword: 'RecentFilesMaster#2027'
+    })
+    await service.lock()
+    expect(() => service.listRecentEncryptedFiles()).toThrow()
+
+    await service.unlockWithPassword('RecentFilesMaster#2027')
+    expect(service.listRecentEncryptedFiles().map((r) => r.name)[0]).toBe('file-11.cai-enc')
+
+    // 4. 支持单条移除与清空全部。
+    const topId = service.listRecentEncryptedFiles()[0].id
+    expect(service.removeRecentEncryptedFile(topId)).toBe(true)
+    expect(service.listRecentEncryptedFiles()).toHaveLength(9)
+    service.clearRecentEncryptedFiles()
+    expect(service.listRecentEncryptedFiles()).toEqual([])
+    service.cleanup()
+  })
 })

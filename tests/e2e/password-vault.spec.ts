@@ -440,8 +440,8 @@ test('文件加密支持自动生成密码与自动添加密码项到密码箱',
   }
 })
 
-test('解密文件支持从密码箱直接导入与内存模式编辑回写', /**
- * 验证从密码箱直接导入密钥解密到磁盘、内存模式不落盘直接编辑后保存回写以及未保存修改放弃确认。
+test('解密文件支持从密码箱直接导入、最近文件快捷打开与 CodeMirror 内存编辑搜索回写', /**
+ * 验证从密码箱直接导入密钥解密、最近加密/解密文件快捷选中与模式恢复、CodeMirror 6 内存模式搜索替换、原位保存及未保存修改放弃确认。
  * @returns 校验及隔离环境清理后的 Promise。
  */ async () => {
   const info = test.info()
@@ -452,8 +452,12 @@ test('解密文件支持从密码箱直接导入与内存模式编辑回写', /*
   const source = path.join(workDir, 'secrets.json')
   const encrypted = path.join(workDir, 'secrets.json.cai-enc')
   const restored = path.join(workDir, 'secrets-restored.json')
-  const initialContent = '{\n  "token": "v1-initial",\n  "note": "本地密钥"\n}\n'
-  const editedContent = '{\n  "token": "v2-edited-in-memory",\n  "note": "已内存修改回写"\n}\n'
+  const initialContent =
+    '{\n  "token": "v1-initial",\n  "backupToken": "v1-initial",\n  "note": "本地密钥"\n}\n'
+  const replacedContent =
+    '{\n  "token": "v2-rotated",\n  "backupToken": "v2-rotated",\n  "note": "本地密钥"\n}\n'
+  const editedContent =
+    '{\n  "token": "v3-edited-in-memory",\n  "backupToken": "v2-rotated",\n  "note": "已内存修改回写"\n}\n'
   await fs.writeFile(source, initialContent, 'utf8')
 
   const app = await electron.launch({
@@ -470,16 +474,30 @@ test('解密文件支持从密码箱直接导入与内存模式编辑回写', /*
   try {
     await app.evaluate(
       /**
-       * 按步骤提供加密、磁盘解密与内存解密测试路径。
+       * 按步骤提供加密、磁盘解密测试路径，并监听密码箱视图是否存在 CSP 报错。
        * @param electronApi Electron 主进程 API。
        * @param paths 测试源路径与输出路径。
        * @returns 无返回值。
        */
-      ({ dialog }, paths) => {
-        const sources = [paths.source, paths.encrypted, paths.encrypted, paths.encrypted]
+      ({ dialog, app: electronApp }, paths) => {
+        const sources = [paths.source, paths.encrypted]
         const targets = [paths.encrypted, paths.restored]
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [sources.shift()!] })
         dialog.showSaveDialog = async () => ({ canceled: false, filePath: targets.shift()! })
+
+        const cspErrors: string[] = []
+        ;(globalThis as Record<string, unknown>).__vaultCspErrors = cspErrors
+        electronApp.on('web-contents-created', (_event, contents) => {
+          contents.on('console-message', (_e, _level, message, line, sourceId) => {
+            if (
+              contents.getURL().includes('/password-vault/public/index.html') &&
+              !sourceId.startsWith('node:electron/') &&
+              /Content Security Policy/i.test(message)
+            ) {
+              cspErrors.push(`${sourceId}:${line} ${message}`)
+            }
+          })
+        })
       },
       { source, encrypted, restored }
     )
@@ -513,8 +531,18 @@ test('解密文件支持从密码箱直接导入与内存模式编辑回写', /*
     await fs.rm(source)
     const encryptedBeforeEdit = await fs.readFile(encrypted)
 
-    // 2. 切到解密模式，验证检测到匹配密码箱条目并支持一键直接导入解密到磁盘。
-    await fillVaultInput(app, '#file-encryption-mode', 'decrypt')
+    // 2. 切到解密模式，验证刚加密的新文件已出现在最近文件列表，并测试手动选择解密到磁盘。
+    await clickVault(app, '#file-encryption-tab-decrypt')
+    await expect
+      .poll(() =>
+        inVault(
+          app,
+          'document.querySelector("#file-encryption-recent-list .recent-file-name")?.textContent'
+        )
+      )
+      .toBe('secrets.json.cai-enc')
+    await captureVaultView(app, info.outputPath('password-vault-recent-files.png'))
+
     await clickVault(app, '#file-encryption-choose')
     await expect
       .poll(() => inVault(app, 'document.querySelector("#file-encryption-name").textContent'))
@@ -536,15 +564,15 @@ test('解密文件支持从密码箱直接导入与内存模式编辑回写', /*
     expect(await fs.readFile(restored, 'utf8')).toBe(initialContent)
     await fs.rm(restored)
 
-    // 3. 切到内存模式并沿用已从密码箱导入的匹配密钥解密，验证不落盘、可编辑、保存退出自动加密回写。
-    await clickVault(app, '#file-encryption-decrypt-memory')
-    await clickVault(app, '#file-encryption-choose')
+    // 3. 通过点击最近文件直接装载并切到内存模式（不再弹出系统文件选择器），验证 CodeMirror 6 渲染、搜索替换与原位保存。
+    await clickVault(app, '#file-encryption-recent-list .recent-file-item')
     await expect
       .poll(() => inVault(app, 'document.querySelector("#file-encryption-name").textContent'))
       .toBe('secrets.json.cai-enc')
     expect(
       await inVault(app, 'document.querySelector("#file-encryption-decrypt-vault").checked')
     ).toBe(true)
+    await clickVault(app, '#file-encryption-decrypt-memory')
     expect(
       await inVault(app, 'document.querySelector("#file-encryption-submit").textContent')
     ).toBe('解密并编辑')
@@ -554,17 +582,99 @@ test('解密文件支持从密码箱直接导入与内存模式编辑回写', /*
       .poll(() => inVault(app, 'document.querySelector("#memory-editor-dialog").open'))
       .toBe(true)
     expect(await inVault(app, 'document.querySelector("#file-encryption-dialog").open')).toBe(false)
-    expect(await inVault(app, 'document.querySelector("#memory-editor-textarea").value')).toBe(
-      initialContent
+    expect(await inVault(app, 'document.querySelector("#memory-editor-lang-select").value')).toBe(
+      'json'
     )
+    expect(
+      await inVault(
+        app,
+        'document.querySelector("#memory-editor-host").shadowRoot.querySelector(".cm-content").innerText'
+      )
+    ).toContain('v1-initial')
     // 确认工作目录下仅有原加密文件，没有落盘任何明文或临时文件。
     expect(await fs.readdir(workDir)).toEqual(['secrets.json.cai-enc'])
 
-    await fillVaultInput(app, '#memory-editor-textarea', editedContent)
+    // 验证内存编辑器查找与替换功能，并截取带搜索面板的界面。
+    await clickVault(app, '#memory-editor-find-btn')
+    await expect
+      .poll(() =>
+        inVault(
+          app,
+          'Boolean(document.querySelector("#memory-editor-host").shadowRoot.querySelector(".cm-search input[name=\'search\']"))'
+        )
+      )
+      .toBe(true)
+    await inVault(
+      app,
+      `(() => {
+        const sr = document.querySelector('#memory-editor-host').shadowRoot;
+        const input = sr.querySelector(".cm-search input[name='search']");
+        input.value = 'v1-initial';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`
+    )
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#memory-editor-search-count").textContent'))
+      .toContain('2')
+    await captureVaultView(app, info.outputPath('password-vault-memory-editor.png'))
+
+    await inVault(
+      app,
+      `(() => {
+        const sr = document.querySelector('#memory-editor-host').shadowRoot;
+        const replaceInput = sr.querySelector(".cm-search input[name='replace']");
+        replaceInput.value = 'v2-rotated';
+        replaceInput.dispatchEvent(new Event('input', { bubbles: true }));
+        replaceInput.dispatchEvent(new Event('change', { bubbles: true }));
+        sr.querySelector(".cm-search button[name='replaceAll']").click();
+      })()`
+    )
     await expect
       .poll(() => inVault(app, 'document.querySelector("#memory-editor-dirty").hidden'))
       .toBe(false)
-    await captureVaultView(app, info.outputPath('password-vault-memory-editor.png'))
+
+    // 按 Esc 关闭搜索面板不应关闭内存编辑器弹窗。
+    await inVault(
+      app,
+      `(() => {
+        const sr = document.querySelector('#memory-editor-host').shadowRoot;
+        const input = sr.querySelector(".cm-search input[name='search']");
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      })()`
+    )
+    expect(await inVault(app, 'document.querySelector("#memory-editor-dialog").open')).toBe(true)
+    expect(
+      await inVault(app, 'document.querySelector("#memory-editor-host").dataset.searchOpen')
+    ).toBe('false')
+
+    // 点击「保存」保持窗口打开并清除脏标记，再继续修改后「保存并退出」。
+    await clickVault(app, '#memory-editor-save-keep-btn')
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#memory-editor-dirty").hidden'))
+      .toBe(true)
+    expect(await inVault(app, 'document.querySelector("#memory-editor-dialog").open')).toBe(true)
+    expect(
+      await inVault(app, 'document.querySelector("#memory-editor-message").textContent')
+    ).toContain('已重新加密回写原文件')
+
+    // 通过原生选区与插入命令模拟用户继续编辑并保存退出。
+    await app.evaluate(
+      async ({ webContents }, { entry, nextText }) => {
+        const view = webContents
+          .getAllWebContents()
+          .find((item) => !item.isDestroyed() && item.getURL().includes(entry))!
+        await view.executeJavaScript(
+          'document.querySelector("#memory-editor-host").shadowRoot.querySelector(".cm-content").focus()'
+        )
+        view.selectAll()
+        await view.insertText(nextText)
+      },
+      { entry: pluginEntry, nextText: editedContent }
+    )
+    await expect
+      .poll(() => inVault(app, 'document.querySelector("#memory-editor-dirty").hidden'))
+      .toBe(false)
     await clickVault(app, '#memory-editor-save-btn')
     await expect
       .poll(() => inVault(app, 'document.querySelector("#memory-editor-dialog").open'))
@@ -574,24 +684,44 @@ test('解密文件支持从密码箱直接导入与内存模式编辑回写', /*
     expect(encryptedAfterEdit.equals(encryptedBeforeEdit)).toBe(false)
     expect(await fs.readdir(workDir)).toEqual(['secrets.json.cai-enc'])
 
-    // 4. 再次以内存模式打开并验证已保存修改生效，且未保存取消需二次确认后才放弃。
+    // 4. 再次点击最近文件打开：应自动恢复内存模式与关联密码项，校验已保存内容与未保存取消二次确认。
     await clickVault(app, '#file-encryption-btn')
-    await fillVaultInput(app, '#file-encryption-mode', 'decrypt')
-    await clickVault(app, '#file-encryption-decrypt-memory')
-    await clickVault(app, '#file-encryption-choose')
+    await clickVault(app, '#file-encryption-tab-decrypt')
+    await clickVault(app, '#file-encryption-recent-list .recent-file-item')
     await expect
       .poll(() => inVault(app, 'document.querySelector("#file-encryption-name").textContent'))
       .toBe('secrets.json.cai-enc')
-    await clickVault(app, '#file-encryption-vault-suggest-btn')
+    expect(
+      await inVault(app, 'document.querySelector("#file-encryption-decrypt-memory").checked')
+    ).toBe(true)
+    expect(
+      await inVault(app, 'document.querySelector("#file-encryption-decrypt-vault").checked')
+    ).toBe(true)
     await clickVault(app, '#file-encryption-submit')
     await expect
       .poll(() => inVault(app, 'document.querySelector("#memory-editor-dialog").open'))
       .toBe(true)
-    expect(await inVault(app, 'document.querySelector("#memory-editor-textarea").value')).toBe(
-      editedContent
+    const reopenedText = await inVault<string>(
+      app,
+      'document.querySelector("#memory-editor-host").shadowRoot.querySelector(".cm-content").innerText'
     )
+    expect(reopenedText).toContain('v3-edited-in-memory')
+    expect(reopenedText).toContain('已内存修改回写')
+    expect(reopenedText).not.toContain('v1-initial')
+    expect(replacedContent).toContain('v2-rotated')
 
-    await fillVaultInput(app, '#memory-editor-textarea', 'unsaved-temp-change')
+    await app.evaluate(
+      async ({ webContents }, { entry }) => {
+        const view = webContents
+          .getAllWebContents()
+          .find((item) => !item.isDestroyed() && item.getURL().includes(entry))!
+        await view.executeJavaScript(
+          'document.querySelector("#memory-editor-host").shadowRoot.querySelector(".cm-content").focus()'
+        )
+        await view.insertText('unsaved-temp-change')
+      },
+      { entry: pluginEntry }
+    )
     await clickVault(app, '#memory-editor-cancel-btn')
     // 第一次点击取消时应拦截关闭并提示「放弃修改」。
     expect(await inVault(app, 'document.querySelector("#memory-editor-dialog").open')).toBe(true)
@@ -603,9 +733,20 @@ test('解密文件支持从密码箱直接导入与内存模式编辑回写', /*
       .poll(() => inVault(app, 'document.querySelector("#memory-editor-dialog").open'))
       .toBe(false)
     await expect
-      .poll(() => inVault(app, 'document.querySelector("#memory-editor-textarea").value'))
-      .toBe('')
+      .poll(() =>
+        inVault(
+          app,
+          'document.querySelector("#memory-editor-host").shadowRoot.querySelector(".cm-editor") === null'
+        )
+      )
+      .toBe(true)
     expect((await fs.readFile(encrypted)).equals(encryptedAfterEdit)).toBe(true)
+
+    // 确认整个 CodeMirror 6 Shadow DOM 挂载与搜索交互未产生任何 CSP 报错。
+    const cspErrors = await app.evaluate(
+      () => (globalThis as Record<string, unknown>).__vaultCspErrors as string[]
+    )
+    expect(cspErrors).toEqual([])
   } finally {
     await closeVaultTestApp(app)
   }

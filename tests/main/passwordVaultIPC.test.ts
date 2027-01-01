@@ -768,4 +768,213 @@ describe('passwordVault IPC authorization and lifecycle', () => {
       await rm(folder, { recursive: true, force: true })
     }
   }, 20_000)
+
+  it('tracks recent encrypted/decrypted files by ID, supports keepOpen memory saves, and saves as new encrypted copy on conflict', async () => {
+    const folder = await mkdtemp(path.join(os.tmpdir(), 'cai-ipc-recent-'))
+    const source = path.join(folder, 'notes.yaml')
+    const encrypted = path.join(folder, 'notes.yaml.cai-enc')
+    const savedCopy = path.join(folder, 'notes.yaml.copy.cai-enc')
+    const filePassword = 'RecentFileFlowPassword#2026'
+    await writeFile(source, 'env: dev\ntoken: alpha\n', 'utf8')
+
+    const recentRecords: Array<{
+      id: string
+      path: string
+      name: string
+      lastOpenedAt: number
+      lastMode: 'memory' | 'disk'
+      lastAction: 'encrypt' | 'decrypt'
+      lastVaultItemId?: string
+    }> = []
+    let seq = 0
+
+    const service = {
+      onLocked: vi.fn(() => () => {}),
+      onViewHidden: vi.fn(() => () => {}),
+      isUnlocked: vi.fn(() => true),
+      createItem: vi.fn((input: { title: string }) => ({
+        id: 'vault-recent-item',
+        title: input.title,
+        username: '',
+        url: '',
+        category: 'api-key',
+        tags: ['文件加密'],
+        favorite: false,
+        hasPassword: true,
+        hasTotp: false,
+        hasNotes: true,
+        createdAt: 1,
+        updatedAt: 1
+      })),
+      getItemPasswordForFileDecryption: vi.fn((id: string) => ({
+        id,
+        title: '文件加密：notes.yaml.cai-enc',
+        password: filePassword
+      })),
+      listRecentEncryptedFiles: vi.fn(() => recentRecords.map((r) => ({ ...r }))),
+      getRecentEncryptedFile: vi.fn((id: string) => {
+        const found = recentRecords.find((r) => r.id === id)
+        return found ? { ...found } : null
+      }),
+      recordRecentEncryptedFile: vi.fn(
+        (input: {
+          filePath: string
+          lastMode: 'memory' | 'disk'
+          lastAction: 'encrypt' | 'decrypt'
+          lastVaultItemId?: string
+        }) => {
+          const existingIdx = recentRecords.findIndex((r) => r.path === input.filePath)
+          const id = existingIdx >= 0 ? recentRecords[existingIdx].id : `recent-${++seq}`
+          const record = {
+            id,
+            path: input.filePath,
+            name: path.basename(input.filePath),
+            lastOpenedAt: Date.now(),
+            lastMode: input.lastMode,
+            lastAction: input.lastAction,
+            ...(input.lastVaultItemId ? { lastVaultItemId: input.lastVaultItemId } : {})
+          }
+          if (existingIdx >= 0) recentRecords.splice(existingIdx, 1)
+          recentRecords.unshift(record)
+          return { ...record }
+        }
+      ),
+      removeRecentEncryptedFile: vi.fn((id: string) => {
+        const idx = recentRecords.findIndex((r) => r.id === id)
+        if (idx < 0) return false
+        recentRecords.splice(idx, 1)
+        return true
+      }),
+      clearRecentEncryptedFiles: vi.fn(() => {
+        recentRecords.length = 0
+      }),
+      cleanup: vi.fn()
+    } as unknown as PasswordVaultService
+
+    try {
+      registerPasswordVaultIPC({ getPluginInfoByWebContents: mocks.pluginInfo }, service)
+      const handler = mocks.handlers.get('password-vault:invoke')!
+      mocks.pluginInfo.mockReturnValue({
+        isBundledInternal: true,
+        name: 'password-vault',
+        path: pluginPath
+      })
+      const vaultEvent = createAuthorizedEvent()
+      const owner = {
+        id: 1,
+        isVisible: () => true,
+        isMinimized: () => false,
+        isDestroyed: () => false,
+        contentView: { children: [{ webContents: vaultEvent.sender, getVisible: () => true }] }
+      }
+      mocks.getAllWindows.mockReturnValue([owner])
+
+      // 1. 新加密生成的文件应自动加入最近列表，并关联自动创建的密码箱条目。
+      mocks.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [source] })
+      mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: encrypted })
+      await handler(vaultEvent, 'selectEncryptionFile', { mode: 'encrypt' })
+      const encRes = await handler(vaultEvent, 'runFileEncryption', {
+        password: filePassword,
+        confirmation: filePassword,
+        saveToVault: true
+      })
+      expect(encRes.success).toBe(true)
+      await rm(source)
+
+      const listRes = await handler(vaultEvent, 'listRecentEncryptedFiles', {})
+      expect(listRes).toMatchObject({
+        success: true,
+        files: [
+          expect.objectContaining({
+            name: 'notes.yaml.cai-enc',
+            dirHint: folder,
+            lastMode: 'memory',
+            lastAction: 'encrypt',
+            lastVaultItemId: 'vault-recent-item',
+            exists: true
+          })
+        ]
+      })
+
+      // 2. 通过记录 ID 授权选中最近文件，无需打开系统文件选择框即可直接进入内存编辑。
+      const recentId = listRes.files[0].id
+      const selectRes = await handler(vaultEvent, 'selectRecentEncryptedFile', { id: recentId })
+      expect(selectRes).toMatchObject({
+        success: true,
+        id: recentId,
+        name: 'notes.yaml.cai-enc',
+        lastMode: 'memory',
+        lastVaultItemId: 'vault-recent-item'
+      })
+
+      const opened = await handler(vaultEvent, 'openMemoryEncryptedFile', {
+        vaultItemId: 'vault-recent-item'
+      })
+      expect(opened).toMatchObject({
+        success: true,
+        name: 'notes.yaml.cai-enc',
+        content: 'env: dev\ntoken: alpha\n'
+      })
+
+      // 3. keepOpen: true 应刷新原文件基线并保持会话活跃，允许连续多次原位保存。
+      const keepSave1 = await handler(vaultEvent, 'saveMemoryEncryptedFile', {
+        sessionId: opened.sessionId,
+        content: 'env: dev\ntoken: beta\n',
+        keepOpen: true
+      })
+      expect(keepSave1).toEqual({
+        success: true,
+        name: 'notes.yaml.cai-enc',
+        keptOpen: true
+      })
+
+      const keepSave2 = await handler(vaultEvent, 'saveMemoryEncryptedFile', {
+        sessionId: opened.sessionId,
+        content: 'env: dev\ntoken: gamma\n',
+        keepOpen: true
+      })
+      expect(keepSave2).toEqual({
+        success: true,
+        name: 'notes.yaml.cai-enc',
+        keptOpen: true
+      })
+
+      // 4. 模拟外部修改冲突，再通过另存为新加密副本挽救修改并将新文件加入最近列表。
+      await writeFile(encrypted, Buffer.from('external-conflict'))
+      const conflictSave = await handler(vaultEvent, 'saveMemoryEncryptedFile', {
+        sessionId: opened.sessionId,
+        content: 'env: prod\ntoken: rescued\n',
+        keepOpen: true
+      })
+      expect(conflictSave).toMatchObject({ success: false, code: 'FILE_CHANGED' })
+
+      mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: savedCopy })
+      const saveAsRes = await handler(vaultEvent, 'saveAsMemoryEncryptedFile', {
+        sessionId: opened.sessionId,
+        content: 'env: prod\ntoken: rescued\n',
+        keepOpen: false
+      })
+      expect(saveAsRes).toEqual({
+        success: true,
+        name: 'notes.yaml.copy.cai-enc'
+      })
+
+      // 5. 移除原文件后选中原记录应返回 RECENT_FILE_MISSING，并支持删除/清空记录。
+      await rm(encrypted)
+      const missingRes = await handler(vaultEvent, 'selectRecentEncryptedFile', { id: recentId })
+      expect(missingRes).toMatchObject({ success: false, code: 'RECENT_FILE_MISSING' })
+
+      const removeRes = await handler(vaultEvent, 'removeRecentEncryptedFile', { id: recentId })
+      expect(removeRes).toEqual({ success: true, removed: true })
+      const afterRemoveList = await handler(vaultEvent, 'listRecentEncryptedFiles', {})
+      expect(afterRemoveList.files.map((f: { name: string }) => f.name)).toEqual([
+        'notes.yaml.copy.cai-enc'
+      ])
+
+      await handler(vaultEvent, 'clearRecentEncryptedFiles', {})
+      expect((await handler(vaultEvent, 'listRecentEncryptedFiles', {})).files).toEqual([])
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  }, 20_000)
 })

@@ -13,6 +13,7 @@ export default defineConfig(
       'build/**',
       'resources/**',
       'internal-plugins/string-tools/public/vendor/jsonc-parser.mjs',
+      'internal-plugins/password-vault/public/vendor/memory-editor-cm6.mjs',
       'native/**',
       'ztools-api-types/**',
       'ztools-plugin-cli/**'

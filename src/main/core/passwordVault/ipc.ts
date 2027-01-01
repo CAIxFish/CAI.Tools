@@ -8,6 +8,7 @@ import {
   type WebContents
 } from 'electron'
 import { randomUUID } from 'node:crypto'
+import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { PluginManager } from '../../managers/pluginManager'
@@ -22,7 +23,9 @@ import {
   buildEncryptedFileVaultItemInput,
   decryptVaultFileToMemory,
   ENCRYPTED_FILE_EXTENSION,
+  encryptMemoryContentToNewVaultFile,
   encryptMemoryContentToVaultFile,
+  getEncryptedCopyOutputSuggestion,
   getFileOutputSuggestion,
   MAX_MEMORY_EDIT_BYTES,
   transformVaultFile,
@@ -40,6 +43,8 @@ import {
   type VaultCategory,
   type VaultEnvironment,
   type VaultItemSummary,
+  type VaultRecentEncryptedFileRecord,
+  type VaultRecentEncryptedFileSummary,
   type VaultServiceEngine
 } from './types'
 
@@ -69,6 +74,7 @@ interface MemoryFileSession {
   source: string
   name: string
   passwordBuf: Buffer
+  vaultItemId?: string
   hadBom: boolean
   initialSize: number
   initialMtimeMs: number
@@ -154,16 +160,71 @@ export function registerPasswordVaultIPC(
   /**
    * 解析解密所需的独立文件密码：支持直接从已解锁的密码箱条目读取（仅限主进程）。
    * @param input 渲染层传入的解密参数。
-   * @returns 校验通过的文件密码文本。
+   * @returns 校验通过的文件密码文本及所用的密码箱条目 ID（手动输入时为空字符串）。
    * @throws 密码箱锁定、条目无效或密码格式不合法时抛错。
    */
-  function resolveDecryptionPassword(input: Record<string, unknown>): string {
+  function resolveDecryptionSecret(input: Record<string, unknown>): {
+    password: string
+    vaultItemId: string
+  } {
     const vaultItemId = typeof input.vaultItemId === 'string' ? input.vaultItemId.trim() : ''
     if (vaultItemId) {
       const secret = service.getItemPasswordForFileDecryption(vaultItemId)
-      return validateFilePassword('decrypt', secret.password)
+      return {
+        password: validateFilePassword('decrypt', secret.password),
+        vaultItemId
+      }
     }
-    return validateFilePassword('decrypt', input.password)
+    return {
+      password: validateFilePassword('decrypt', input.password),
+      vaultItemId: ''
+    }
+  }
+
+  /**
+   * 将成功加密或解密的文件记录到密码箱加密最近列表，写入异常不掩盖主流程结果。
+   * @param input 最近文件记录载荷。
+   * @returns 无返回值。
+   */
+  function recordRecentFileSafely(input: {
+    filePath: string
+    lastMode: 'memory' | 'disk'
+    lastAction: 'encrypt' | 'decrypt'
+    lastVaultItemId?: string
+  }): void {
+    if (typeof service.recordRecentEncryptedFile !== 'function' || !service.isUnlocked()) return
+    try {
+      service.recordRecentEncryptedFile(input)
+    } catch {
+      // 最近文件持久化异常不应覆盖已完成的加解密成功结果。
+    }
+  }
+
+  /**
+   * 检查最近文件是否存在并构造面向渲染层的脱敏摘要。
+   * @param record 主进程解密持有的最近文件记录。
+   * @returns 附带目录提示与存在性标记的最近文件摘要。
+   */
+  async function toRecentFileSummary(
+    record: VaultRecentEncryptedFileRecord
+  ): Promise<VaultRecentEncryptedFileSummary> {
+    let exists = false
+    try {
+      const info = await stat(record.path)
+      exists = info.isFile()
+    } catch {
+      exists = false
+    }
+    return {
+      id: record.id,
+      name: record.name,
+      dirHint: path.dirname(record.path),
+      lastOpenedAt: record.lastOpenedAt,
+      lastMode: record.lastMode,
+      lastAction: record.lastAction,
+      ...(record.lastVaultItemId ? { lastVaultItemId: record.lastVaultItemId } : {}),
+      exists
+    }
   }
 
   /**
@@ -817,7 +878,81 @@ export function registerPasswordVaultIPC(
             }
             requireVisibleOwner(sender)
             selection.path = result.filePaths[0]
-            return { success: true, name: path.basename(selection.path) }
+            return {
+              success: true,
+              name: path.basename(selection.path),
+              dirHint: path.dirname(selection.path)
+            }
+          }
+          case 'listRecentEncryptedFiles': {
+            if (!service.isUnlocked()) throw new PasswordVaultError('请先解锁密码箱')
+            requireVisibleOwner(event.sender)
+            const records =
+              typeof service.listRecentEncryptedFiles === 'function'
+                ? service.listRecentEncryptedFiles()
+                : []
+            const files = await Promise.all(records.map((record) => toRecentFileSummary(record)))
+            return { success: true, files }
+          }
+          case 'selectRecentEncryptedFile': {
+            if (!service.isUnlocked()) throw new PasswordVaultError('请先解锁密码箱')
+            const sender = event.sender
+            requireVisibleOwner(sender)
+            const id = typeof input.id === 'string' ? input.id.trim() : ''
+            if (!id || typeof service.getRecentEncryptedFile !== 'function') {
+              throw new PasswordVaultError('未找到该最近文件记录。', 'RECENT_FILE_NOT_FOUND')
+            }
+            const record = service.getRecentEncryptedFile(id)
+            if (!record) {
+              throw new PasswordVaultError('未找到该最近文件记录。', 'RECENT_FILE_NOT_FOUND')
+            }
+            // 由主进程校验已记录文件仍存在且为普通文件，始终不接受渲染层传入任意路径。
+            let exists = false
+            try {
+              const info = await stat(record.path)
+              exists = info.isFile()
+            } catch {
+              exists = false
+            }
+            if (!exists) {
+              throw new PasswordVaultError(
+                '该加密文件已移动或被删除，请重新选择文件或移除此记录。',
+                'RECENT_FILE_MISSING'
+              )
+            }
+            cancelFileSelection(sender)
+            fileSelections.set(sender, {
+              mode: 'decrypt',
+              path: record.path,
+              lifetime: new AbortController()
+            })
+            return {
+              success: true,
+              id: record.id,
+              name: record.name,
+              dirHint: path.dirname(record.path),
+              lastMode: record.lastMode,
+              lastAction: record.lastAction,
+              lastVaultItemId: record.lastVaultItemId || ''
+            }
+          }
+          case 'removeRecentEncryptedFile': {
+            if (!service.isUnlocked()) throw new PasswordVaultError('请先解锁密码箱')
+            requireVisibleOwner(event.sender)
+            const id = typeof input.id === 'string' ? input.id.trim() : ''
+            const removed =
+              typeof service.removeRecentEncryptedFile === 'function'
+                ? service.removeRecentEncryptedFile(id)
+                : false
+            return { success: true, removed }
+          }
+          case 'clearRecentEncryptedFiles': {
+            if (!service.isUnlocked()) throw new PasswordVaultError('请先解锁密码箱')
+            requireVisibleOwner(event.sender)
+            if (typeof service.clearRecentEncryptedFiles === 'function') {
+              service.clearRecentEncryptedFiles()
+            }
+            return { success: true }
           }
           case 'runFileEncryption': {
             if (!service.isUnlocked()) throw new PasswordVaultError('请先解锁密码箱')
@@ -827,10 +962,11 @@ export function registerPasswordVaultIPC(
             const source = selection?.path
             if (!selection || !source) throw new PasswordVaultError('请先选择要处理的文件。')
             if (activeFileJob) throw new PasswordVaultError('已有文件正在处理，请稍后重试。')
-            const password =
-              selection.mode === 'decrypt'
-                ? resolveDecryptionPassword(input)
-                : validateFilePassword('encrypt', input.password, input.confirmation)
+            const decryptSecret =
+              selection.mode === 'decrypt' ? resolveDecryptionSecret(input) : null
+            const password = decryptSecret
+              ? decryptSecret.password
+              : validateFilePassword('encrypt', input.password, input.confirmation)
             activeFileJob = selection
             try {
               const result = await windowManager.withBlurHideSuppressed(() =>
@@ -875,6 +1011,22 @@ export function registerPasswordVaultIPC(
                   itemWarning = `已保存加密副本 ${outputName}，但自动添加密码项失败，请手动记录密码。`
                 }
               }
+              // 新生成的加密文件与成功解密的加密文件均记入最近列表，方便下次快捷打开。
+              if (selection.mode === 'encrypt') {
+                recordRecentFileSafely({
+                  filePath: target,
+                  lastMode: 'memory',
+                  lastAction: 'encrypt',
+                  ...(item?.id ? { lastVaultItemId: item.id } : {})
+                })
+              } else {
+                recordRecentFileSafely({
+                  filePath: source,
+                  lastMode: 'disk',
+                  lastAction: 'decrypt',
+                  lastVaultItemId: decryptSecret?.vaultItemId ?? ''
+                })
+              }
               return {
                 success: true,
                 name: outputName,
@@ -898,7 +1050,7 @@ export function registerPasswordVaultIPC(
               throw new PasswordVaultError('请先选择要解密的文件。')
             }
             if (activeFileJob) throw new PasswordVaultError('已有文件正在处理，请稍后重试。')
-            const password = resolveDecryptionPassword(input)
+            const { password, vaultItemId } = resolveDecryptionSecret(input)
             closeMemoryFileSession(sender)
             activeFileJob = selection
             let passwordBuf: Buffer | undefined
@@ -931,6 +1083,7 @@ export function registerPasswordVaultIPC(
                 source,
                 name: path.basename(source),
                 passwordBuf,
+                ...(vaultItemId ? { vaultItemId } : {}),
                 hadBom: decrypted.hadBom,
                 initialSize: decrypted.initialSize,
                 initialMtimeMs: decrypted.initialMtimeMs,
@@ -944,6 +1097,12 @@ export function registerPasswordVaultIPC(
                 }
               })
               passwordBuf = undefined
+              recordRecentFileSafely({
+                filePath: source,
+                lastMode: 'memory',
+                lastAction: 'decrypt',
+                lastVaultItemId: vaultItemId
+              })
               applyOwnerContentProtection(owner, sender.id)
               return {
                 success: true,
@@ -963,6 +1122,7 @@ export function registerPasswordVaultIPC(
             const owner = requireVisibleOwner(sender)
             const session = memoryFileSessions.get(sender)
             const sessionId = typeof input.sessionId === 'string' ? input.sessionId : ''
+            const keepOpen = input.keepOpen === true
             if (
               !session ||
               !sessionId ||
@@ -1005,9 +1165,91 @@ export function registerPasswordVaultIPC(
               session.initialSize = saved.size
               session.initialMtimeMs = saved.mtimeMs
               const fileName = session.name
-              // 回写成功后立即销毁内存会话，确保文件密码缓冲及时擦除。
+              if (keepOpen) {
+                return { success: true, name: fileName, keptOpen: true }
+              }
+              // 回写并退出后立即销毁内存会话，确保文件密码缓冲及时擦除。
               closeMemoryFileSession(sender)
               return { success: true, name: fileName }
+            } finally {
+              activeFileJob = null
+            }
+          }
+          case 'saveAsMemoryEncryptedFile': {
+            if (!service.isUnlocked()) throw new PasswordVaultError('请先解锁密码箱')
+            const sender = event.sender
+            const owner = requireVisibleOwner(sender)
+            const session = memoryFileSessions.get(sender)
+            const sessionId = typeof input.sessionId === 'string' ? input.sessionId : ''
+            const keepOpen = input.keepOpen === true
+            if (
+              !session ||
+              !sessionId ||
+              session.sessionId !== sessionId ||
+              session.ownerId !== owner.id ||
+              session.lifetime.signal.aborted
+            ) {
+              throw new PasswordVaultError(
+                '内存编辑会话已失效，请重新解密文件。',
+                'MEMORY_SESSION_EXPIRED'
+              )
+            }
+            if (typeof input.content !== 'string') {
+              throw new PasswordVaultError('文件内容无效。')
+            }
+            if (Buffer.byteLength(input.content, 'utf8') > MAX_MEMORY_EDIT_BYTES) {
+              throw new PasswordVaultError(
+                '文本内容超过内存模式 10 MB 大小上限。',
+                'FILE_TOO_LARGE'
+              )
+            }
+            if (activeFileJob) throw new PasswordVaultError('已有文件正在处理，请稍后重试。')
+            activeFileJob = {
+              mode: 'encrypt',
+              path: session.source,
+              lifetime: session.lifetime
+            }
+            try {
+              const result = await windowManager.withBlurHideSuppressed(() =>
+                dialog.showSaveDialog(owner, {
+                  title: '另存为新加密文件',
+                  defaultPath: getEncryptedCopyOutputSuggestion(session.source),
+                  filters: [
+                    { name: 'CAI 加密文件', extensions: [ENCRYPTED_FILE_EXTENSION.slice(1)] }
+                  ]
+                })
+              )
+              if (result.canceled || !result.filePath || session.lifetime.signal.aborted) {
+                return { success: true, cancelled: true }
+              }
+              requireVisibleOwner(sender)
+              const target = !result.filePath.toLowerCase().endsWith(ENCRYPTED_FILE_EXTENSION)
+                ? result.filePath + ENCRYPTED_FILE_EXTENSION
+                : result.filePath
+              const saved = await encryptMemoryContentToNewVaultFile(
+                target,
+                input.content,
+                session.passwordBuf.toString('utf8'),
+                session.hadBom,
+                session.lifetime.signal
+              )
+              const outputName = path.basename(target)
+              // 将另存生成的新加密文件也加入最近列表，方便后续直接打开。
+              recordRecentFileSafely({
+                filePath: target,
+                lastMode: 'memory',
+                lastAction: 'encrypt',
+                ...(session.vaultItemId ? { lastVaultItemId: session.vaultItemId } : {})
+              })
+              if (keepOpen) {
+                session.source = target
+                session.name = outputName
+                session.initialSize = saved.size
+                session.initialMtimeMs = saved.mtimeMs
+                return { success: true, name: outputName, keptOpen: true }
+              }
+              closeMemoryFileSession(sender)
+              return { success: true, name: outputName }
             } finally {
               activeFileJob = null
             }
@@ -1070,9 +1312,14 @@ export function registerPasswordVaultIPC(
         // 解析库的异常可能包含输入片段，剪贴板或文本解析路径只返回固定提示。
         if (
           operation === 'selectEncryptionFile' ||
+          operation === 'listRecentEncryptedFiles' ||
+          operation === 'selectRecentEncryptedFile' ||
+          operation === 'removeRecentEncryptedFile' ||
+          operation === 'clearRecentEncryptedFiles' ||
           operation === 'runFileEncryption' ||
           operation === 'openMemoryEncryptedFile' ||
-          operation === 'saveMemoryEncryptedFile'
+          operation === 'saveMemoryEncryptedFile' ||
+          operation === 'saveAsMemoryEncryptedFile'
         ) {
           return { success: false, reason: '无法处理文件，请检查路径和权限。' }
         }

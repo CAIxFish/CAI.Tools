@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import path from 'node:path'
 import {
   buildConnectionPreviews,
   CONNECTION_COPY_FORMAT_LABELS,
@@ -11,9 +12,11 @@ import {
   createKeyCheck,
   decryptAesGcm,
   decryptAuditLog,
+  decryptRecentEncryptedFiles,
   decryptVaultItem,
   encryptAesGcm,
   encryptAuditLog,
+  encryptRecentEncryptedFiles,
   encryptVaultItem,
   generateRandomPassword,
   generateTotpCode,
@@ -43,6 +46,7 @@ import {
   type VaultItemPayload,
   type VaultItemSecret,
   type VaultItemSummary,
+  type VaultRecentEncryptedFileRecord,
   type VaultServiceEngine,
   type VaultSettings,
   type VaultStatus
@@ -51,6 +55,8 @@ const MAX_PASSWORD_ATTEMPTS_BEFORE_LOCKOUT = 5
 const MIN_MASTER_PASSWORD_LENGTH = 15
 const LOCKOUT_DURATIONS_MS = [5000, 15000, 30000, 60000]
 const MAX_AUDIT_LOG_ENTRIES = 200
+const MAX_RECENT_ENCRYPTED_FILES = 10
+const MAX_RECENT_FILE_PATH_LENGTH = 4096
 const MEM_ITEM_AAD_PREFIX = 'cai-password-vault:mem-item:v1:'
 const ALLOWED_AUTO_LOCK_MINUTES = new Set([0, 1, 5, 15, 30])
 const ALLOWED_CLIPBOARD_CLEAR_SECONDS = new Set([0, 15, 30, 60])
@@ -184,6 +190,7 @@ export class PasswordVaultService {
   private vaultKey: Buffer | null = null
   private itemsCache: Map<string, SealedVaultItemEntry> | null = null
   private auditLog: VaultAuditEntry[] = []
+  private recentEncryptedFiles: VaultRecentEncryptedFileRecord[] = []
   private autoLockTimer: ReturnType<typeof setTimeout> | null = null
   private clipboardClearTimer: ReturnType<typeof setTimeout> | null = null
   private pendingClipboardSha256: string | null = null
@@ -325,7 +332,8 @@ export class PasswordVaultService {
       const emptyItems: PersistedVaultItemsDoc = {
         version: 1,
         items: [],
-        encryptedAuditLog: encryptAuditLog(vaultKey, initialAuditLog)
+        encryptedAuditLog: encryptAuditLog(vaultKey, initialAuditLog),
+        encryptedRecentFiles: encryptRecentEncryptedFiles(vaultKey, [])
       }
 
       // 锁定或另一份初始化结果生效后，禁止旧请求发布密钥槽。
@@ -338,6 +346,7 @@ export class PasswordVaultService {
       this.failedAttempts = 0
       this.lockedUntil = 0
       this.auditLog = initialAuditLog
+      this.recentEncryptedFiles = []
       this.activateUnlockedSession(vaultKey, new Map())
       keptInMemory = true
       return this.getStatus()
@@ -384,7 +393,7 @@ export class PasswordVaultService {
         this.recordFailedPasswordAttempt(config)
         throw new PasswordVaultError('主密码错误', 'WRONG_PASSWORD')
       }
-      const { items, auditLog } = this.decryptStoredVaultData(vaultKey)
+      const { items, auditLog, recentFiles } = this.decryptStoredVaultData(vaultKey)
       // 只在验证通过后记录是否符合规则，不保存主密码或具体长度。
       const policy =
         [...masterPassword].length >= MIN_MASTER_PASSWORD_LENGTH
@@ -392,6 +401,7 @@ export class PasswordVaultService {
           : 'update-required'
       this.clearPersistedLockout(config, policy)
       this.auditLog = auditLog
+      this.recentEncryptedFiles = recentFiles
       this.appendAuditEntry('vault_unlocked', '使用主密码解锁密码箱')
       this.activateUnlockedSession(vaultKey, items)
       return this.getStatus()
@@ -427,6 +437,7 @@ export class PasswordVaultService {
       this.itemsCache = null
     }
     this.auditLog = []
+    this.recentEncryptedFiles = []
     for (const listener of this.lockedListeners) {
       try {
         listener()
@@ -445,6 +456,143 @@ export class PasswordVaultService {
     this.requireUnlockedCache()
     this.touchActivity()
     return this.auditLog.map((entry) => ({ ...entry }))
+  }
+
+  /**
+   * 获取已解锁密码箱的最近加密/解密文件列表（按最近打开时间倒序）。
+   * @returns 最近文件记录副本数组。
+   * @throws 当密码箱处于锁定状态时抛错。
+   */
+  public listRecentEncryptedFiles(): VaultRecentEncryptedFileRecord[] {
+    this.requireUnlockedCache()
+    this.touchActivity()
+    return this.recentEncryptedFiles.map((entry) => ({ ...entry }))
+  }
+
+  /**
+   * 根据主进程分配的记录 ID 查询单条最近加密/解密文件记录。
+   * @param id 最近文件记录唯一标识。
+   * @returns 匹配的记录副本；未找到时返回 null。
+   * @throws 当密码箱处于锁定状态时抛错。
+   */
+  public getRecentEncryptedFile(id: string): VaultRecentEncryptedFileRecord | null {
+    this.requireUnlockedCache()
+    this.touchActivity()
+    if (typeof id !== 'string' || !VALID_ITEM_ID_PATTERN.test(id)) return null
+    const found = this.recentEncryptedFiles.find((entry) => entry.id === id)
+    return found ? { ...found } : null
+  }
+
+  /**
+   * 记录或置顶一条最近加密/解密文件路径，并使用密码箱主密钥加密落盘。
+   * @param input 文件路径、最近操作方式与可选关联密码箱条目 ID。
+   * @returns 更新或新建后的最近文件记录副本。
+   * @throws 当密码箱锁定、路径无效或持久化失败时抛错。
+   */
+  public recordRecentEncryptedFile(input: {
+    filePath: string
+    lastMode: 'memory' | 'disk'
+    lastAction: 'encrypt' | 'decrypt'
+    lastVaultItemId?: string
+  }): VaultRecentEncryptedFileRecord {
+    const vaultKey = this.requireUnlockedKey()
+    const cache = this.requireUnlockedCache()
+    const rawPath = typeof input.filePath === 'string' ? input.filePath.trim() : ''
+    if (!rawPath || rawPath.length > MAX_RECENT_FILE_PATH_LENGTH) {
+      throw new PasswordVaultError('最近文件路径无效')
+    }
+    const normalizedPath = path.resolve(rawPath)
+    const dedupeKey = this.normalizeFilePathKey(normalizedPath)
+    const existing = this.recentEncryptedFiles.find(
+      (entry) => this.normalizeFilePathKey(entry.path) === dedupeKey
+    )
+
+    // 若本次显式提供密码项 ID 且该条目仍在密码箱中则更新绑定；空字符串表示用户改用手动密码并解除绑定。
+    let nextVaultItemId: string | undefined = existing?.lastVaultItemId
+    if (input.lastVaultItemId !== undefined) {
+      const candidate = input.lastVaultItemId.trim()
+      nextVaultItemId =
+        candidate && VALID_ITEM_ID_PATTERN.test(candidate) && cache.has(candidate)
+          ? candidate
+          : undefined
+    } else if (nextVaultItemId && !cache.has(nextVaultItemId)) {
+      nextVaultItemId = undefined
+    }
+
+    const record: VaultRecentEncryptedFileRecord = {
+      id: existing?.id ?? crypto.randomUUID(),
+      path: normalizedPath,
+      name: path.basename(normalizedPath) || normalizedPath,
+      lastOpenedAt: this.now(),
+      lastMode: input.lastMode,
+      lastAction: input.lastAction,
+      ...(nextVaultItemId ? { lastVaultItemId: nextVaultItemId } : {})
+    }
+
+    const previousSnapshot = this.recentEncryptedFiles.map((entry) => ({ ...entry }))
+    const remaining = this.recentEncryptedFiles.filter(
+      (entry) => this.normalizeFilePathKey(entry.path) !== dedupeKey
+    )
+    this.recentEncryptedFiles = [record, ...remaining].slice(0, MAX_RECENT_ENCRYPTED_FILES)
+
+    try {
+      this.persistItemsCache(vaultKey, cache)
+    } catch (error) {
+      this.recentEncryptedFiles = previousSnapshot
+      throw error
+    }
+
+    this.touchActivity()
+    return { ...record }
+  }
+
+  /**
+   * 按记录 ID 删除单条最近加密/解密文件记录。
+   * @param id 待移除的记录 ID。
+   * @returns 找到并移除时返回 true，否则返回 false。
+   * @throws 当密码箱锁定或持久化失败时抛错。
+   */
+  public removeRecentEncryptedFile(id: string): boolean {
+    const vaultKey = this.requireUnlockedKey()
+    const cache = this.requireUnlockedCache()
+    if (typeof id !== 'string' || !VALID_ITEM_ID_PATTERN.test(id)) return false
+    const index = this.recentEncryptedFiles.findIndex((entry) => entry.id === id)
+    if (index === -1) return false
+
+    const previousSnapshot = this.recentEncryptedFiles.map((entry) => ({ ...entry }))
+    this.recentEncryptedFiles = this.recentEncryptedFiles.filter((entry) => entry.id !== id)
+    try {
+      this.persistItemsCache(vaultKey, cache)
+    } catch (error) {
+      this.recentEncryptedFiles = previousSnapshot
+      throw error
+    }
+
+    this.touchActivity()
+    return true
+  }
+
+  /**
+   * 清空密码箱内保存的全部最近加密/解密文件记录。
+   * @returns 无返回值。
+   * @throws 当密码箱锁定或持久化失败时抛错。
+   */
+  public clearRecentEncryptedFiles(): void {
+    const vaultKey = this.requireUnlockedKey()
+    const cache = this.requireUnlockedCache()
+    if (this.recentEncryptedFiles.length === 0) {
+      this.touchActivity()
+      return
+    }
+    const previousSnapshot = this.recentEncryptedFiles.map((entry) => ({ ...entry }))
+    this.recentEncryptedFiles = []
+    try {
+      this.persistItemsCache(vaultKey, cache)
+    } catch (error) {
+      this.recentEncryptedFiles = previousSnapshot
+      throw error
+    }
+    this.touchActivity()
   }
 
   /**
@@ -882,13 +1030,22 @@ export class PasswordVaultService {
     const existing = this.requireItem(cache, id)
 
     const auditSnapshot = [...this.auditLog]
+    const recentFilesSnapshot = this.recentEncryptedFiles.map((entry) => ({ ...entry }))
     this.appendAuditEntry('item_deleted', `删除条目：${existing.title}`)
     cache.delete(id)
+    // 移除最近文件记录中指向已删除条目的关联，避免残留无效引用。
+    this.recentEncryptedFiles = this.recentEncryptedFiles.map((entry) => {
+      if (entry.lastVaultItemId !== id) return entry
+      const next = { ...entry }
+      delete next.lastVaultItemId
+      return next
+    })
     try {
       this.persistItemsCache(vaultKey, cache)
     } catch (error) {
       cache.set(id, existing)
       this.auditLog = auditSnapshot
+      this.recentEncryptedFiles = recentFilesSnapshot
       throw error
     }
 
@@ -1192,7 +1349,8 @@ export class PasswordVaultService {
       const nextItemsDoc: PersistedVaultItemsDoc = {
         version: 1,
         items: nextPersistedItems,
-        encryptedAuditLog: encryptAuditLog(nextVaultKey, nextAuditLog)
+        encryptedAuditLog: encryptAuditLog(nextVaultKey, nextAuditLog),
+        encryptedRecentFiles: encryptRecentEncryptedFiles(nextVaultKey, this.recentEncryptedFiles)
       }
       const nextConfig: PersistedVaultConfig = {
         version: 1,
@@ -1618,13 +1776,24 @@ export class PasswordVaultService {
   }
 
   /**
-   * 使用当前主密钥解密数据库中的全部加密条目与加密审计日志，条目敏感字段按条重新密封入内存。
+   * 规范化文件路径用于最近记录去重，Windows 平台下忽略大小写差异。
+   * @param filePath 绝对文件路径。
+   * @returns 用于去重比对的规范化键。
+   */
+  private normalizeFilePathKey(filePath: string): string {
+    const resolved = path.resolve(filePath)
+    return this.isWindows ? resolved.toLowerCase() : resolved
+  }
+
+  /**
+   * 使用当前主密钥解密数据库中的全部加密条目、审计日志与最近文件记录，条目敏感字段按条重新密封入内存。
    * @param vaultKey 已通过校验的 32 字节主密钥。
-   * @returns 按条密封后的内存 Map 与审计日志数组。
+   * @returns 按条密封后的内存 Map、审计日志与最近文件记录数组。
    */
   private decryptStoredVaultData(vaultKey: Buffer): {
     items: Map<string, SealedVaultItemEntry>
     auditLog: VaultAuditEntry[]
+    recentFiles: VaultRecentEncryptedFileRecord[]
   } {
     const doc = this.getStore().getItems()
     const cache = new Map<string, SealedVaultItemEntry>()
@@ -1647,11 +1816,18 @@ export class PasswordVaultService {
       ? decryptAuditLog(vaultKey, doc.encryptedAuditLog).slice(0, MAX_AUDIT_LOG_ENTRIES)
       : []
 
-    return { items: cache, auditLog }
+    const recentFiles = doc?.encryptedRecentFiles
+      ? decryptRecentEncryptedFiles(vaultKey, doc.encryptedRecentFiles).slice(
+          0,
+          MAX_RECENT_ENCRYPTED_FILES
+        )
+      : []
+
+    return { items: cache, auditLog, recentFiles }
   }
 
   /**
-   * 将内存中的条目与审计日志全量加密并写入设备数据库。
+   * 将内存中的条目、审计日志与最近文件记录全量加密并写入设备数据库。
    * @param vaultKey 32 字节密码箱主密钥。
    * @param cache 当前按条密封的条目缓存。
    * @returns 无返回值。
@@ -1683,7 +1859,8 @@ export class PasswordVaultService {
       !this.getStore().putItems({
         version: 1,
         items,
-        encryptedAuditLog: encryptAuditLog(vaultKey, this.auditLog)
+        encryptedAuditLog: encryptAuditLog(vaultKey, this.auditLog),
+        encryptedRecentFiles: encryptRecentEncryptedFiles(vaultKey, this.recentEncryptedFiles)
       })
     ) {
       throw new PasswordVaultError('保存密码条目失败，请重试')

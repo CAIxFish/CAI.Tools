@@ -8,7 +8,8 @@ import {
   type ScryptParams,
   type TotpResult,
   type VaultAuditEntry,
-  type VaultItemPayload
+  type VaultItemPayload,
+  type VaultRecentEncryptedFileRecord
 } from './types'
 
 export const DEFAULT_SCRYPT_PARAMS: ScryptParams = {
@@ -24,6 +25,7 @@ export const PASSWORD_SLOT_AAD = 'cai-password-vault:key-slot:password:v1'
 export const KEY_CHECK_AAD = 'cai-password-vault:key-check:v1'
 export const ITEM_AAD_PREFIX = 'cai-password-vault:item:v1:'
 export const AUDIT_LOG_AAD = 'cai-password-vault:audit-log:v1'
+export const RECENT_FILES_AAD = 'cai-password-vault:recent-files:v1'
 
 const MIN_SCRYPT_N = 1024
 const MAX_SCRYPT_N = 1048576
@@ -323,6 +325,66 @@ export function decryptAuditLog(vaultKey: Buffer, blob: EncryptedBlob): VaultAud
       throw error
     }
     throw new PasswordVaultError('密码箱审计日志解析失败', 'CORRUPTED_VAULT')
+  } finally {
+    plainBuf.fill(0)
+  }
+}
+
+/**
+ * 使用密码箱主密钥加密最近加密/解密文件记录列表。
+ * @param vaultKey 32 字节密码箱主密钥。
+ * @param records 待加密的最近文件记录数组。
+ * @returns AES-256-GCM 密文对象。
+ */
+export function encryptRecentEncryptedFiles(
+  vaultKey: Buffer,
+  records: VaultRecentEncryptedFileRecord[]
+): EncryptedBlob {
+  const encoded = Buffer.from(JSON.stringify(records), 'utf8')
+  try {
+    return encryptAesGcm(vaultKey, encoded, RECENT_FILES_AAD)
+  } finally {
+    encoded.fill(0)
+  }
+}
+
+/**
+ * 解密最近加密/解密文件记录列表并过滤非法结构。
+ * @param vaultKey 32 字节密码箱主密钥。
+ * @param blob 加密的最近文件记录载荷。
+ * @returns 解析出的合法最近文件记录数组。
+ * @throws 当密文损坏或记录结构异常时抛出异常。
+ */
+export function decryptRecentEncryptedFiles(
+  vaultKey: Buffer,
+  blob: EncryptedBlob
+): VaultRecentEncryptedFileRecord[] {
+  const plainBuf = decryptAesGcm(vaultKey, blob, RECENT_FILES_AAD)
+  try {
+    const parsed = JSON.parse(plainBuf.toString('utf8')) as unknown
+    if (!Array.isArray(parsed)) {
+      throw new PasswordVaultError('密码箱最近文件记录格式损坏', 'CORRUPTED_VAULT')
+    }
+    return parsed.filter(
+      (item): item is VaultRecentEncryptedFileRecord =>
+        !!item &&
+        typeof item === 'object' &&
+        typeof (item as VaultRecentEncryptedFileRecord).id === 'string' &&
+        typeof (item as VaultRecentEncryptedFileRecord).path === 'string' &&
+        typeof (item as VaultRecentEncryptedFileRecord).name === 'string' &&
+        typeof (item as VaultRecentEncryptedFileRecord).lastOpenedAt === 'number' &&
+        ((item as VaultRecentEncryptedFileRecord).lastMode === 'memory' ||
+          (item as VaultRecentEncryptedFileRecord).lastMode === 'disk') &&
+        ((item as VaultRecentEncryptedFileRecord).lastAction === 'encrypt' ||
+          (item as VaultRecentEncryptedFileRecord).lastAction === 'decrypt') &&
+        ((item as VaultRecentEncryptedFileRecord).lastVaultItemId === undefined ||
+          typeof (item as VaultRecentEncryptedFileRecord).lastVaultItemId === 'string')
+    )
+  } catch (error) {
+    if (error instanceof PasswordVaultError) {
+      throw error
+    }
+    throw new PasswordVaultError('密码箱最近文件记录解析失败', 'CORRUPTED_VAULT')
   } finally {
     plainBuf.fill(0)
   }
